@@ -150,9 +150,13 @@ def bridget_preset() -> CelParams:
 
 
 class PBRParams(BaseModel):
-    """Conventional physically-based rendering settings."""
+    """Conventional physically-based rendering settings.
 
-    engine: str = Field(default="CYCLES")
+    EEVEE is the project default. Cycles remains available by setting
+    ``engine="CYCLES"`` explicitly, but nothing selects it implicitly.
+    """
+
+    engine: str = Field(default="BLENDER_EEVEE")
     samples: int = Field(default=128, ge=1)
     resolution: Tuple[int, int] = Field(default=(1920, 1080))
     view_transform: str = Field(default="AgX")

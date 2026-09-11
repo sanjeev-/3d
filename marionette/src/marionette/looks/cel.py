@@ -291,16 +291,26 @@ class CelLook(Look):
         if material is None:
             material = bpy.data.materials.new("Marionette_Outline")
         material.use_nodes = True
-        # Backface culling off: the inverted hull is *only* backfaces.
         material.use_backface_culling = False
 
         g = NodeGraph(OWNER + ".outline")
+        # The hull's normals are flipped, so its camera-facing half reads as
+        # backfacing and must disappear — otherwise the shell covers the
+        # character instead of ringing it. Doing that with a Backfacing-driven
+        # Transparent BSDF rather than `use_backface_culling` keeps the outline
+        # working in Cycles, where that material flag is ignored entirely.
+        geometry = g.node("ShaderNodeNewGeometry", "geometry", location=(-360, -120))
         emission = g.node(
-            "ShaderNodeEmission", "emission", location=(0, 0),
+            "ShaderNodeEmission", "emission", location=(-180, 60),
             inputs={"Color": (0.0, 0.0, 0.0, 1.0), "Strength": 1.0},
         )
-        output = g.node("ShaderNodeOutputMaterial", "output", adopt=True, location=(200, 0))
-        g.link(emission.out("Emission"), output.inp("Surface"))
+        transparent = g.node("ShaderNodeBsdfTransparent", "transparent", location=(-180, -80))
+        mix = g.node("ShaderNodeMixShader", "mix", location=(20, 0))
+        g.link(geometry.out("Backfacing"), mix.inp("Fac"))
+        g.link(emission.out("Emission"), mix.inp(1))
+        g.link(transparent.out("BSDF"), mix.inp(2))
+        output = g.node("ShaderNodeOutputMaterial", "output", adopt=True, location=(220, 0))
+        g.link(mix.out("Shader"), output.inp("Surface"))
         g.build(material.node_tree, clear_others=True)
         return material
 

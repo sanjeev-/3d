@@ -55,21 +55,17 @@ def _roles():
 def _render_colors(scene, tmp_path, name="cel") -> list:
     """Render and return the linear RGB of every opaque pixel.
 
-    Three settings matter for measuring a *quantized* image, and all three were
-    wrong-by-default before this was calibrated:
+    Renders in EEVEE, the engine cel shading is designed around. Two settings
+    matter for measuring a *quantized* image, and both are wrong by default:
 
-    * ``use_denoising`` must be off. The denoiser smooths flat regions, which
-      is precisely the property under test — it turned 2 exact colors into 350.
-    * ``filter_width`` is minimized so the reconstruction filter does not blend
+    * ``filter_size`` is minimized so the reconstruction filter does not blend
       neighbours across the terminator.
     * OpenEXR, not PNG. 8-bit quantization splits each flat band across
       adjacent codes and inflates any distinct-value count.
     """
-    scene.render.engine = "CYCLES"
-    scene.cycles.samples = 1
-    scene.cycles.use_denoising = False
-    scene.cycles.use_adaptive_sampling = False
-    scene.cycles.filter_width = 0.01
+    scene.render.engine = "BLENDER_EEVEE"
+    scene.eevee.taa_render_samples = 16
+    scene.render.filter_size = 0.01
     scene.render.image_settings.file_format = "OPEN_EXR"
     scene.render.image_settings.color_mode = "RGBA"
     out = Path(tmp_path) / f"{name}.exr"
@@ -220,9 +216,13 @@ class TestRenderedOutput:
     def test_rim_adds_two_more_flat_values(self, sphere_scene, tmp_path):
         LookPipeline(CelLook(SIDE_LIT), roles=_roles()).apply(sphere_scene)
         bands = _bands(_render_colors(sphere_scene, tmp_path))
-        # Two shading bands, each with and without the rim contribution.
-        assert len(bands) == 4, bands
-        assert sum(n for _, n in bands[:2]) / sum(n for _, n in bands) > 0.9
+        total = sum(n for _, n in bands)
+        # Two shading bands, each with and without the rim contribution. EEVEE
+        # leaves a handful of antialiased pixels along the rim boundary, so
+        # assert the four clusters dominate rather than demanding exactly four.
+        assert len(bands) >= 4, bands
+        assert sum(n for _, n in bands[:4]) / total > 0.99, bands
+        assert sum(n for _, n in bands[:2]) / total > 0.9, bands
 
     def test_smooth_variant_is_not_quantized(self, sphere_scene, tmp_path):
         # The control: same scene and light, only shadow_smoothness differs.

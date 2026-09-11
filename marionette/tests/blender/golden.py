@@ -6,16 +6,18 @@ assertion still passes while every cel material in the project shifts hue.
 Shared node groups sit under many looks, so that class of regression is the one
 most likely to escape — this is the cheap answer to "did I break the look?".
 
-Three render settings are wrong by default for this purpose, and all three were
-found the hard way while calibrating the CelLook render tests:
+Rendering is EEVEE, which is the project default and the engine cel shading is
+designed around — inverted-hull outlines, Shader-to-RGB and screen-space
+effects all depend on rasterization semantics that Cycles does not share.
 
-* ``use_denoising`` smooths flat regions — it turned 2 exact colors into 350.
-* the default 1.5px reconstruction filter blends neighbours across the
-  terminator, so flat bands acquire hundreds of intermediate values.
+Two defaults are wrong for measuring a *quantized* image:
+
+* the 1.5px reconstruction filter blends neighbours across the terminator, so
+  flat bands acquire a fringe of intermediate values;
 * 8-bit PNG splits each flat band across adjacent codes.
 
-So: denoise off, minimal filter, float EXR. A fixed seed and disabled adaptive
-sampling keep repeat runs identical.
+So: minimal filter size, float EXR. EEVEE's fixed sample count makes repeat
+runs identical without any extra seeding.
 """
 
 from pathlib import Path
@@ -102,7 +104,7 @@ def _place_camera(scene, view_index: int):
     bpy.context.view_layer.update()
 
 
-def render_view(scene, view_index: int, out_path: Path, samples: int = 1):
+def render_view(scene, view_index: int, out_path: Path, samples: int = 16):
     """Render one turntable view with deterministic, quantization-safe settings.
 
     These are applied *after* the look has configured the scene, so every look
@@ -110,12 +112,11 @@ def render_view(scene, view_index: int, out_path: Path, samples: int = 1):
     """
     _place_camera(scene, view_index)
 
-    scene.render.engine = "CYCLES"
-    scene.cycles.samples = samples
-    scene.cycles.seed = 0
-    scene.cycles.use_denoising = False
-    scene.cycles.use_adaptive_sampling = False
-    scene.cycles.filter_width = 0.01
+    scene.render.engine = "BLENDER_EEVEE"
+    scene.eevee.taa_render_samples = samples
+    # Engine-agnostic pixel filter. The 1.5px default blends neighbours across
+    # the terminator, so flat bands acquire a fringe of intermediate values.
+    scene.render.filter_size = 0.01
     scene.render.image_settings.file_format = "OPEN_EXR"
     scene.render.image_settings.color_mode = "RGBA"
     scene.render.image_settings.color_depth = "32"
