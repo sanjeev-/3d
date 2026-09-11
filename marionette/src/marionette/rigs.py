@@ -56,6 +56,11 @@ class SceneBounds:
     def from_scene(cls, scene=None, skip_dim: Optional[float] = None) -> "SceneBounds":
         """Compute bounds from mesh objects in a live scene. Requires bpy.
 
+        Only objects that will actually render are considered — see
+        :func:`render_visible_objects`. Rig control widgets are the reason:
+        a Rigify root widget is a flat disc several metres across, and
+        including it pushes any bounds-framed camera far too far back.
+
         Args:
             skip_dim: Ignore meshes whose largest dimension exceeds this, so
                 floors and backdrops do not swamp the subject.
@@ -65,7 +70,7 @@ class SceneBounds:
 
         target = scene or bpy.context.scene
         points: List[Vec3] = []
-        for obj in target.objects:
+        for obj in render_visible_objects(target):
             if obj.type != "MESH":
                 continue
             corners = [obj.matrix_world @ mathutils.Vector(c) for c in obj.bound_box]
@@ -79,6 +84,45 @@ class SceneBounds:
                     continue
             points.extend((v.x, v.y, v.z) for v in corners)
         return cls.from_points(points)
+
+
+
+def render_visible_objects(scene=None, view_layer=None):
+    """Objects that will actually appear in a render of ``scene``. Requires bpy.
+
+    Blender hides things three different ways, and a naive ``scene.objects``
+    walk sees all of them: an object can be flagged ``hide_render``, its
+    collection can be flagged ``hide_render``, or the collection can be
+    excluded from the view layer entirely. Rigify parks control widgets in a
+    collection that uses the last two, so they are invisible in renders but
+    very much present in ``bpy.data.objects``.
+    """
+    import bpy  # noqa: PLC0415
+
+    target = scene or bpy.context.scene
+    layer = view_layer or (bpy.context.view_layer if scene is None else target.view_layers[0])
+
+    renderable: set = set()
+
+    def walk(layer_collection, parent_ok: bool):
+        ok = (
+            parent_ok
+            and not layer_collection.exclude
+            and not layer_collection.collection.hide_render
+        )
+        if ok:
+            renderable.add(layer_collection.collection.name)
+        for child in layer_collection.children:
+            walk(child, ok)
+
+    walk(layer.layer_collection, True)
+
+    return [
+        obj
+        for obj in target.objects
+        if not obj.hide_render
+        and any(coll.name in renderable for coll in obj.users_collection)
+    ]
 
 
 class LightRig(ABC):

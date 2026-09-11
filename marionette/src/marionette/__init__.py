@@ -31,6 +31,7 @@ from .rigs import (
     ThreePointRig,
     lights_setup_script,
     orbit_positions,
+    render_visible_objects,
 )
 from .shading import (
     MaterialRole,
@@ -117,6 +118,7 @@ __all__ = [
     # rigs
     "LightRig", "SceneBounds", "ThreePointRig", "ArcRig", "DirectionProxyRig",
     "HDRIRig", "orbit_positions", "lights_setup_script",
+    "render_visible_objects",
     # shading
     "NodeGraph", "MaterialRole", "RoleMap", "Selector", "ObjectInfo",
     "anime_character_roles",
