@@ -1,0 +1,16 @@
+# Add patterns of files dvc should ignore, which could improve
+# the performance. Learn more at
+# https://dvc.org/doc/user-guide/dvcignore
+
+# Blender autosave/backup copies
+*.blend1
+*.blend2
+*.blend@
+# macOS metadata
+.DS_Store
+._*
+# DaVinci Resolve regenerable media (point Working Folders here or elsewhere; never upload)
+**/CacheClip/
+**/ProxyMedia/
+**/OptimizedMedia/
+**/.gallery/

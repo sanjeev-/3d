@@ -1,9 +1,16 @@
+modal>=0.63.0
+pydantic>=2.0.0
+pyyaml>=6.0
 click>=8.0.0
 rich>=13.0.0
-pyyaml>=6.0
-modal>=0.55.0
 
 [dev]
-pytest>=7.0.0
-black>=22.0.0
+pytest>=7.0
+black>=23.0
 ruff>=0.1.0
+
+[phonemes]
+g2p_en>=2.1.0
+
+[whisper]
+openai>=1.0.0

@@ -2,7 +2,32 @@
   "permissions": {
     "allow": [
       "Bash(mkdir:*)",
-      "Bash(chmod:*)"
+      "Bash(chmod:*)",
+      "Bash(git -C /Users/sanjeev/Documents/3d status --short)",
+      "WebSearch",
+      "WebFetch(domain:github.com)",
+      "Bash(py310-3d/bin/python -c \"import modal; print\\(modal.__version__\\)\")",
+      "Bash(py310-3d/bin/modal token *)",
+      "Bash(py310-3d/bin/modal profile *)",
+      "Bash(py310-3d/bin/python scripts/utils/image_to_glb_trellis2.py --input shared/assets/models/sl/objects/palmyra_tree.webp --output renders/glb/)",
+      "Bash(tee /tmp/trellis2_palmyra.log)",
+      "Bash(py310-3d/bin/python *)",
+      "Bash(curl *)",
+      "Bash(gh release *)",
+      "Bash(py310-3d/bin/modal secret *)",
+      "Bash(gh api *)",
+      "Bash(gh search *)",
+      "Bash(py310-3d/bin/modal volume *)",
+      "Bash(py310-3d/bin/pip install *)",
+      "Bash(python -c \"import modal; print\\('modal', modal.__version__\\)\")",
+      "Bash(/Users/sanjeev/Documents/3d/py310-3d/bin/python -c \"import modal; print\\(modal.__version__\\)\")",
+      "Bash(/Users/sanjeev/Documents/3d/py310-3d/bin/python *)",
+      "Bash(/Applications/Blender.app/Contents/MacOS/Blender --background /Users/sanjeev/Documents/blenderclass/character_modeling/fruit_bowl.blend --python-expr ' *)",
+      "Bash(/Users/sanjeev/Documents/3d/py310-3d/bin/pip install *)",
+      "Bash(python -c \"import os; print\\('KEY set:', bool\\(os.environ.get\\('OPENAI_API_KEY'\\)\\)\\)\")",
+      "Bash(say \"hello marionette, this is a test\" -o /private/tmp/claude-501/-Users-sanjeev-Documents-3d/c4ae7f65-50d2-487c-bf40-7706b34a7ba5/scratchpad/hello.aiff)",
+      "Bash(afconvert -f WAVE -d LEI16 /private/tmp/claude-501/-Users-sanjeev-Documents-3d/c4ae7f65-50d2-487c-bf40-7706b34a7ba5/scratchpad/hello.aiff /private/tmp/claude-501/-Users-sanjeev-Documents-3d/c4ae7f65-50d2-487c-bf40-7706b34a7ba5/scratchpad/hello.wav)",
+      "Read(//Users/sanjeev/**)"
     ],
     "deny": [],
     "ask": []

@@ -1,0 +1,8 @@
+[cache]
+    type = "reflink,copy"
+[core]
+    autostage = true
+['remote "common"']
+    url = s3://12thststudio-3d/common
+['remote "poc_mystery_remake"']
+    url = s3://12thststudio-3d/poc_mystery_remake

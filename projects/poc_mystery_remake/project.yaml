@@ -1,0 +1,8 @@
+title: Poc Mystery Remake
+fps: 24
+resolution:
+- 1920
+- 1080
+render_engine: BLENDER_EEVEE
+look: null
+common_assets: []

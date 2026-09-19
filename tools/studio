@@ -1,0 +1,4 @@
+#!/bin/sh
+# Run the studio tool with the project venv (which has DVC installed).
+here="$(cd "$(dirname "$0")" && pwd)"
+exec "$here/../.venv313/bin/python" "$here/studio.py" "$@"

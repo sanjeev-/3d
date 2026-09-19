@@ -9,3 +9,6 @@ ffmpeg-python>=0.2.0
 # Utilities
 colorama>=0.4.6  # Colored terminal output
 tqdm>=4.65.0     # Progress bars
+
+# Large-file storage (projects/* <-> s3://12thststudio-3d)
+dvc[s3]>=3.67

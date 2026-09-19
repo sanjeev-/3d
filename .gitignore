@@ -17,12 +17,49 @@ py310-3d/
 *.blend~
 *.blend@
 
-# Renders (keep structure, ignore content)
-movies/*/renders/frames/*
-movies/*/renders/final/*.png
-movies/*/renders/final/*.exr
-!movies/*/renders/frames/.gitkeep
-!movies/*/renders/final/.gitkeep
+# Large binaries never go to git: they belong in DVC (tools/studio sync).
+# DVC also writes per-folder .gitignore files once a folder is tracked; these
+# rules are the backstop, and .githooks/pre-commit rejects anything over 1 MB.
+*.blend
+*.procreate
+*.pur
+*.glb
+*.gltf
+*.fbx
+*.obj
+*.usd
+*.usda
+*.usdc
+*.usdz
+*.abc
+*.exr
+*.hdr
+*.psd
+*.tif
+*.tiff
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.m4a
+*.mp3
+*.wav
+*.aiff
+*.flac
+*.drp
+*.dra
+# Golden test images are tiny and must stay in git (see .gitattributes)
+!marionette/tests/golden/*.exr
+# Images are only bulk data inside projects (boards, refs, textures)
+projects/**/*.png
+projects/**/*.jpg
+projects/**/*.jpeg
+projects/**/*.webp
+
+# DaVinci Resolve caches (regenerable)
+CacheClip/
+ProxyMedia/
+OptimizedMedia/
 
 # OS
 .DS_Store
@@ -47,3 +84,9 @@ logs/
 # Temporary files
 *.tmp
 *.temp
+
+# Local-only marker written by `tools/studio clear`
+projects/*/.closed
+
+# Local experiments; never pushed
+scratch/
