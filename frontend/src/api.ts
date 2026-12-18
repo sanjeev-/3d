@@ -53,9 +53,6 @@ export type ScreenplayImport = {
   scenes: ScriptScene[]; removed: { id: string; heading: string; previous_order: number }[];
   characters: { name: string; scenes: number[] }[]; locations: { name: string; scenes: number[] }[];
 };
-export type Beat = { key: string; name: string; description: string; notes: string; scenes: string[] };
-export type BeatSheet = { framework: string; beats: Beat[]; updated: string | null };
-export type Frameworks = Record<string, { name: string; beats: { key: string; name: string; description: string }[] }>;
 
 /** Multipart upload (the API client above is JSON-only). */
 export async function upload<T>(path: string, form: FormData): Promise<T> {

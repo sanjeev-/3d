@@ -5,7 +5,7 @@ import { api, type FileEntry } from "../api";
 // Until each view is built, show what the project already holds in that area of its tree.
 const VIEWS: Record<string, { title: string; phase: string; about: string }> = {
   scenes: { title: "Scenes", phase: "4", about: "The Scene workspace: script, timeline, plan and Draft / Look / Rendered previews." },
-  screenplay: { title: "Script", phase: "3", about: "The screenplay imported from Scrivener, the beat sheet and the script doctor." },
+  screenplay: { title: "Script", phase: "3", about: "The screenplay imported from Scrivener and the script doctor." },
   characters: { title: "Characters", phase: "6", about: "Base models, project characters, the script cross-check and Update character." },
   settings: { title: "Settings", phase: "6", about: "The film's locations and environments, cross-checked against scene headings." },
   style: { title: "Style", phase: "9", about: "Look, base models, materials, palette and the style guide every agent reads." },

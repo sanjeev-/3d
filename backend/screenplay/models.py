@@ -1,7 +1,8 @@
 """The project's screenplay as Dolly knows it: each import from Scrivener is a snapshot; the latest is current.
 
-Scenes keep a stable ``dolly_id`` across imports (matched by heading, content and position), so the beat sheet, shots
-and later the scene workspace can point at a scene even as the writer edits it in Scrivener.
+Scenes keep a stable ``dolly_id`` across imports (matched by heading, content and position), so shots and the scene
+workspace can point at a scene even as the writer edits it in Scrivener. The screenplay itself is the only source of
+story structure; Dolly keeps no separate beat sheet.
 """
 import uuid
 
@@ -67,11 +68,3 @@ class RemovedScene(models.Model):
     dolly_id = models.UUIDField()
     heading = models.CharField(max_length=500, blank=True)
     previous_order = models.PositiveIntegerField()
-
-
-class BeatSheet(models.Model):
-    project = models.OneToOneField(Project, on_delete=models.CASCADE, related_name="beat_sheet")
-    framework = models.CharField(max_length=40, default="three_act")
-    beats = models.JSONField(default=list)     # [{"key", "name", "description", "notes", "scenes": [dolly_id, ...]}]
-    updated = models.DateTimeField(auto_now=True)
-    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)

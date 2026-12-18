@@ -46,7 +46,8 @@ packages in git, and the work happens in Claude Code sessions in a terminal. Tha
   reviewed and applied scene by scene.
 - **Direct scenes like a director.** See a scene's dialogue, characters, actions and cameras on one timeline, with an
   instant draft preview, a fast true-look frame, and full renders.
-- **Internal screenplay:** a structured, queryable script with a beat sheet, imported from Scrivener on demand.
+- **Internal screenplay:** a structured, queryable script imported from Scrivener on demand. The screenplay is the only
+  source of story structure; there is no separate beat sheet.
   Approved edits are saved back by button.
 - **Invisible versioning.** All project content is versioned inside Dolly; users never see git, GitHub or DVC.
 - **Standard storage.** Postgres holds all metadata (projects, revisions, jobs, accounts) and is backed up. S3
@@ -75,7 +76,7 @@ packages in git, and the work happens in Claude Code sessions in a terminal. Tha
 | **Character** | A person in the film, derived from a style's base model. | `characters/<slug>/<slug>.blend` + `character.json` |
 | **Setting** | A location or environment (the film sense of "setting"), such as the lounge. | `settings/<slug>/<slug>.blend` + `setting.json` |
 | **Style** | How characters and environments look: base models, materials, look parameters, lighting rules, palette, guide. | `style/style.json` + `style/base/*.blend` + `style/materials.blend` |
-| **Screenplay** | Dolly's structured script: scenes → elements, plus beat sheet and doctor notes. | `screenplay/screenplay.json` (+ `source.scriv/`) |
+| **Screenplay** | Dolly's structured script: scenes → elements, plus doctor notes. | `screenplay/screenplay.json` (+ `source.scriv/`) |
 | **Job** | Any async work: agent task, render, import, thumbnail, Scrivener save. | Postgres (live); events archived to S3 |
 
 ## 5. UI
@@ -119,7 +120,7 @@ packages in git, and the work happens in Claude Code sessions in a terminal. Tha
   - The selected rail item is hand-circled and bold ink. The design system's "one doodle" law counts per panel, so
     the rail's circle doesn't use up the workspace's.
   - The design system's mode switcher pattern (Object, Edit, Pose, Draw) is reused for sub-tabs inside a view, such
-    as Script: *Screenplay · Beat sheet · Notes*.
+    as Script: *Screenplay · Notes*.
   - Each view has one primary button, with the marigold dot.
 
 ### 5.2 Views
@@ -148,11 +149,9 @@ packages in git, and the work happens in Claude Code sessions in a terminal. Tha
 - **Scene agent:** for look-only tasks on this scene, and for preview renders from your cameras.
 
 **Script**
-- Sub-tabs: *Screenplay · Beat sheet · Notes*.
+- Sub-tabs: *Screenplay · Notes*.
 - **Screenplay:** read-only formatted reader. It has Import from Scrivener (with a per-scene diff of what changed),
   and Save to Scrivener (enabled when approved edits are waiting).
-- **Beat sheet:** beats in the chosen story framework (three-act, Save the Cat, Story Circle, …), each linked to
-  screenplay scenes. You can edit it, and the doctor can propose changes.
 - **Notes:** the doctor's analysis, stored with the screenplay revision it was run on, and marked stale after an
   import that changes those scenes. It covers:
   - themes
@@ -162,7 +161,7 @@ packages in git, and the work happens in Claude Code sessions in a terminal. Tha
   - a list of story issues, each pointing at scenes
 - **Script doctor (agent panel):** discuss the script, ask for analysis, and request edits. Edits come back as
   per-scene suggestions to approve.
-  - It can read the screenplay, beat sheet, notes, characters and settings, plus a built-in story-structure library
+  - It can read the screenplay, notes, characters and settings, plus a built-in story-structure library
     (framework descriptions and common story problems).
 
 **Characters**
@@ -346,7 +345,7 @@ style/style.json   style/materials.blend   style/base/<type>.blend   style/refs/
 characters/<slug>/<slug>.blend   characters/<slug>/character.json   characters/<slug>/refs/…
 settings/<slug>/<slug>.blend     settings/<slug>/setting.json
 scenes/<scene>/<scene>.blend     scenes/<scene>/scene.json
-screenplay/screenplay.json   screenplay/beats.json   screenplay/notes/<rev>.json   screenplay/source.scriv/…
+screenplay/source/<name>.scriv/…   (parsed scenes and notes live in Postgres)
 ```
 
 ### 6.3 Versioning: Postgres for metadata, S3 for file contents
@@ -443,11 +442,11 @@ Mac: Dolly helper (localhost) ── Blender add-on, Scrivener import/save
   - an OpenAI model
 
   Because tools are served over MCP, any provider gets the same tools without adapter code.
-- **Read tools:** screenplay, beats and notes queries; list scenes, characters and settings; inspect a `.blend`; the
+- **Read tools:** screenplay and notes queries; list scenes, characters and settings; inspect a `.blend`; the
   story-structure library.
 - **Write tools.** These add to the job's changeset, scoped to its target:
   - **Fixed marionette operations:** apply look, set material, recolour from palette, set-light mood, swap a costume
-    piece, edit scene text, edit beats.
+    piece, edit scene text.
   - **Sandboxed `bpy`**, for anything the fixed operations don't cover ("make the lounge feel like late-night
     rain"). The script runs in a Blender worker against the materialised target, and every result is checked by
     preview before it's proposed.
@@ -575,7 +574,7 @@ Postgres is the source of truth for all of these. S3 holds only file contents, r
 | Accounts | `Org`, `User`, `Membership` (one org per user for now; every query org-scoped) |
 | Projects | `Project` (meta, technical defaults, colour scheme) |
 | Storage | `Blob`, `Revision`, `RevisionEntry`, `Changeset`, `ChangesetItem` (approval state, affected scenes) |
-| Screenplay | `Screenplay`, `ScriptScene`, `Element`, `Beat`, `DoctorNote`, `ScrivenerSave` |
+| Screenplay | `ScreenplayImport`, `ScriptScene`, `ScriptElement`, `RemovedScene`, later `DoctorNote`, `ScrivenerSave` |
 | Production | `Scene` (↔ `ScriptScene`s, setting, characters, status), `SceneSheet` (per scene revision), `Camera` and `Shot` (from the sheet), `DialogueTiming`, `PendingEdit` (the unapplied operation list, per user and scene), `Character` (+ aliases, base version), `Setting` |
 | Style | `Style` (cloned-from), `BaseModel`, `ReferenceImage`, `Palette` |
 | Jobs | `Job`, `JobEvent`, `AgentMessage` |
@@ -653,7 +652,7 @@ read-only until each project is verified.
 | 0 | Repo and migration | **Done 2026-12-17.** `core/` (`dolly_core`: storage + importer + `dolly` CLI). `dolly import` with dependency scan, `.blend` relinking and headless verification. `served`, `the_stranger` and `poc_mystery_remake` are imported (blobs in `dolly-dev/`, revision 1 in Postgres); a partial download of `sh010` opens with every link resolved. |
 | 1 | Storage and backend | **Done 2026-12-18.** `backend/` Django 5.2 + DRF, configured only by env vars, with Postgres 16 (docker compose, port 5433, container `dolly-db`). Postgres holds projects, orgs and revisions (path → hash per file). Commits lock the project row and reject stale heads and missing blobs; tested with two concurrent writers. `manage.py import_project` (stage, verify, upload blobs, record revision 1) and `adduser`. Session login/logout with CSRF, org scoping on every project query, and a read API for projects, revisions, files and a per-area summary. Nightly `pg_dump` backup to S3 via launchd; restore tested. The prod image (`backend/Dockerfile`) builds. |
 | 2 | Shell and Jobs | **Done 2026-12-18.** `frontend/`: Vite + React 18 + TypeScript + TanStack Query, built to `DOLLY_DESIGN_SYSTEM.md` (tokens, hand-drawn take circle on the rail, mini loop row while jobs run, Dolly mascot). Login → Projects → project shell (name top left opens Meta; rail: Scenes, Script, Characters/Settings, Style, Jobs). Scenes/Script/Characters/Settings/Style show what the project holds until their phases land. Jobs view: status, last update and age, progress, duration, cancel and retry, and an event history panel, all live over SSE. `backend/jobs`: `Job`/`JobEvent` in Postgres, `consume_events` (SQS → Postgres, idempotent), stuck detection (3 min without a heartbeat, confirmed with Modal), cancel via the S3 inbox. `workers/`: `dolly_worker.events` reporter and a `demo.sleep` job (app `dolly-workers`). Verified live: done, failed, cancelled, and Running → Done in the browser without reloading. `tools/dolly-dev` runs the whole stack. |
-| 3 | Screenplay | **Done 2026-12-18.** `dolly_core.screenplay`: reads a `.scriv` (every script-mode document in the Draft folder, in binder order) into scenes and typed elements, matching the FDX answer key 129/129; heading parsing (int/ext, location, time); cue names; lint; Fountain export; FDX reader; scene matching across imports (text, heading, position) so scene IDs stay stable; element-level diffs. `backend/screenplay`: each import is a snapshot (`ScreenplayImport` → `ScriptScene` → `ScriptElement`, plus `RemovedScene`); import from the project's own `.scriv`, or upload a `.scriv` folder from the browser (which also commits it as a new project revision); beat sheet with three frameworks; Fountain download. Script view: Screenplay (scene list with change markers, formatted reader, show-what-changed diff), Beat sheet (link scenes, notes), Notes (characters, locations, formatting checks). |
+| 3 | Screenplay | **Done 2026-12-18** (beat sheet removed the same day: the screenplay is the source of truth). `dolly_core.screenplay`: reads a `.scriv` (every script-mode document in the Draft folder, in binder order) into scenes and typed elements, matching the FDX answer key 129/129; heading parsing (int/ext, location, time); cue names; lint; Fountain export; FDX reader; scene matching across imports (text, heading, position) so scene IDs stay stable; element-level diffs. `backend/screenplay`: each import is a snapshot (`ScreenplayImport` → `ScriptScene` → `ScriptElement`, plus `RemovedScene`); import from the project's own `.scriv`, or upload a `.scriv` folder from the browser (which also commits it as a new project revision); Fountain download. Script view: Screenplay (scene list with change markers, formatted reader, show-what-changed diff), Notes (characters, locations, formatting checks). |
 | 4 | Blender workers + Scene sheet | Materialise, cache volume, thumbnails; `scene.extract_sheet`, `derive.glb`, `derive.plan`, warm `render.look_frame`, `render.playblast`; Scenes list |
 | 4b | Scene workspace (read) | Script column, timeline, plan view, viewer with Draft / Look / Rendered, all tied to the playhead; dialogue alignment |
 | 4c | Scene workspace (edit) | Typed edit operations, pending list with undo/redo, Draft showing pending edits, `scene.apply_edits`, Look with pending edits |

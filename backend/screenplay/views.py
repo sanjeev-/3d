@@ -7,10 +7,9 @@ from rest_framework.response import Response
 
 from accounts.models import orgs_for
 from dolly_core.config import store_from_env
-from dolly_core.screenplay.frameworks import FRAMEWORKS
 from dolly_core.screenplay.model import Element, Scene, Screenplay, to_fountain
 from projects.models import Project
-from .models import BeatSheet, ScreenplayImport
+from .models import ScreenplayImport
 from .services import current_import, import_from_project, import_upload
 
 
@@ -87,39 +86,3 @@ def fountain(request, slug):
     resp = HttpResponse(to_fountain(sp), content_type="text/plain; charset=utf-8")
     resp["Content-Disposition"] = f'attachment; filename="{imp.title or slug}.fountain"'
     return resp
-
-
-@api_view(["GET"])
-def frameworks(request):
-    return Response({k: {"name": v["name"], "beats": [{"key": b[0], "name": b[1], "description": b[2]} for b in v["beats"]]}
-                     for k, v in FRAMEWORKS.items()})
-
-
-def blank_beats(framework):
-    return [{"key": k, "name": n, "description": d, "notes": "", "scenes": []} for k, n, d in FRAMEWORKS[framework]["beats"]]
-
-
-@api_view(["GET", "PUT"])
-def beats(request, slug):
-    """GET the project's beat sheet (a blank three-act one if none yet). PUT {framework, beats}: switching framework
-    without beats starts that framework blank."""
-    p = project_for(request, slug)
-    sheet = BeatSheet.objects.filter(project=p).first()
-    if request.method == "GET":
-        if not sheet:
-            return Response({"framework": "three_act", "beats": blank_beats("three_act"), "updated": None})
-        return Response({"framework": sheet.framework, "beats": sheet.beats, "updated": sheet.updated})
-    fw = request.data.get("framework", "three_act")
-    if fw not in FRAMEWORKS:
-        return Response({"detail": f"unknown framework {fw}"}, status=status.HTTP_400_BAD_REQUEST)
-    items = request.data.get("beats")
-    if items is None:
-        items = blank_beats(fw)
-    if not isinstance(items, list) or not all(isinstance(b, dict) and b.get("name") for b in items):
-        return Response({"detail": "beats must be a list of {name, ...}"}, status=status.HTTP_400_BAD_REQUEST)
-    clean = [{"key": str(b.get("key") or i), "name": str(b["name"])[:200], "description": str(b.get("description", ""))[:2000],
-              "notes": str(b.get("notes", ""))[:10000], "scenes": [str(x) for x in b.get("scenes", [])][:200]}
-             for i, b in enumerate(items)]
-    sheet, _ = BeatSheet.objects.update_or_create(project=p, defaults={"framework": fw, "beats": clean,
-                                                                      "updated_by": request.user})
-    return Response({"framework": sheet.framework, "beats": sheet.beats, "updated": sheet.updated})

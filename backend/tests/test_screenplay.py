@@ -103,23 +103,8 @@ def test_upload_rejects_non_scriv(client_and_project, tmp_path):
     assert folder_upload(c, "poc", junk).status_code == 400
 
 
-def test_beats_default_save_and_switch(client_and_project):
-    c, _ = client_and_project
-    d = c.get("/api/projects/poc/beats/").json()
-    assert d["framework"] == "three_act" and d["beats"][0]["name"] == "Setup"
-    d["beats"][0]["notes"] = "Viktor waits"
-    d["beats"][0]["scenes"] = ["abc"]
-    r = c.put("/api/projects/poc/beats/", d, format="json").json()
-    assert r["beats"][0]["notes"] == "Viktor waits" and r["beats"][0]["scenes"] == ["abc"]
-    r = c.put("/api/projects/poc/beats/", {"framework": "save_the_cat"}, format="json").json()
-    assert r["framework"] == "save_the_cat" and len(r["beats"]) == 15
-    assert c.put("/api/projects/poc/beats/", {"framework": "nope"}, format="json").status_code == 400
-    assert len(c.get("/api/beat-frameworks/").json()) == 3
-
-
 def test_screenplay_is_org_scoped(client_and_project):
     c, _ = client_and_project
     other = Project.objects.create(slug="other", org=Org.objects.create(slug="x", name="X"), title="Other")
     assert c.get(f"/api/projects/{other.slug}/screenplay/").status_code == 404
     assert c.post(f"/api/projects/{other.slug}/screenplay/import/", {"source": "project"}, format="json").status_code == 404
-    assert c.get(f"/api/projects/{other.slug}/beats/").status_code == 404

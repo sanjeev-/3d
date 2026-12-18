@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "react-router-dom";
-import { api, upload, type BeatSheet, type DiffOp, type Frameworks, type ScreenplayImport, type ScriptScene } from "../api";
+import { api, upload, type DiffOp, type ScreenplayImport, type ScriptScene } from "../api";
 import { TakeCircle } from "../doodles";
 import { ago } from "../time";
 
-type Tab = "screenplay" | "beats" | "notes";
-const TABS: [Tab, string][] = [["screenplay", "Screenplay"], ["beats", "Beat sheet"], ["notes", "Notes"]];
+type Tab = "screenplay" | "notes";
+const TABS: [Tab, string][] = [["screenplay", "Screenplay"], ["notes", "Notes"]];
 
 export function useScreenplay(slug: string) {
   return useQuery({ queryKey: ["screenplay", slug],
@@ -37,8 +37,7 @@ export default function Script() {
         <ImportButton slug={slug} current={sp.data ?? null} />
       </div>
       {sp.isLoading ? null : sp.isError ? <p className="error">{(sp.error as Error).message}</p> : !sp.data ? <Empty /> :
-        tab === "screenplay" ? <Reader sp={sp.data} /> :
-        tab === "beats" ? <Beats slug={slug} sp={sp.data} /> : <Notes sp={sp.data} />}
+        tab === "screenplay" ? <Reader sp={sp.data} /> : <Notes sp={sp.data} />}
     </div>
   );
 }
@@ -172,61 +171,6 @@ function DiffView({ ops }: { ops: DiffOp[] }) {
       {o.new.map((e, j) => <p key={"n" + j} className={`el ${e.type}${o.op === "equal" ? "" : " ins"}`}>{e.text}</p>)}
     </div>
   ))}</>;
-}
-
-function Beats({ slug, sp }: { slug: string; sp: ScreenplayImport }) {
-  const qc = useQueryClient();
-  const sheet = useQuery({ queryKey: ["beats", slug], queryFn: () => api<BeatSheet>(`/projects/${slug}/beats/`) });
-  const fws = useQuery({ queryKey: ["frameworks"], queryFn: () => api<Frameworks>("/beat-frameworks/"), staleTime: Infinity });
-  const [draft, setDraft] = useState<BeatSheet | null>(null);
-  useEffect(() => { if (sheet.data) setDraft(sheet.data); }, [sheet.data]);
-  const save = useMutation({
-    mutationFn: (b: Partial<BeatSheet>) => api<BeatSheet>(`/projects/${slug}/beats/`, { method: "PUT", json: b }),
-    onSuccess: (b) => { qc.setQueryData(["beats", slug], b); setDraft(b); },
-  });
-  const byId = useMemo(() => new Map(sp.scenes.map((s) => [s.id, s])), [sp]);
-  if (!draft || !fws.data) return null;
-  const dirty = JSON.stringify(draft) !== JSON.stringify(sheet.data);
-  const setBeat = (i: number, patch: Partial<BeatSheet["beats"][number]>) =>
-    setDraft({ ...draft, beats: draft.beats.map((b, j) => (j === i ? { ...b, ...patch } : b)) });
-  return (
-    <div style={{ maxWidth: 980 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 24 }}>
-        <label style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <span className="label" style={{ margin: 0 }}>FRAMEWORK</span>
-          <select className="select" value={draft.framework} onChange={(e) => {
-            if (!dirty || confirm("Switch framework? Unsaved beat notes will be lost.")) save.mutate({ framework: e.target.value });
-          }}>
-            {Object.entries(fws.data).map(([k, f]) => <option key={k} value={k}>{f.name}</option>)}
-          </select>
-        </label>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          {sheet.data?.updated && <span className="mono">saved {ago(sheet.data.updated)}</span>}
-          <button className="btn btn-primary" disabled={!dirty || save.isPending} onClick={() => save.mutate(draft)}>Save beats</button>
-        </div>
-      </div>
-      {draft.beats.map((b, i) => (
-        <section key={b.key + i} style={{ display: "grid", gridTemplateColumns: "220px 1fr", gap: 24, padding: "20px 0", borderTop: "var(--hairline)" }}>
-          <div><h3 style={{ fontSize: 20 }}>{b.name}</h3><p className="muted" style={{ fontSize: 14, margin: "6px 0 0" }}>{b.description}</p></div>
-          <div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
-              {b.scenes.map((id) => (
-                <span key={id} className="chip">{byId.get(id) ? sceneLabel(byId.get(id)!) : "scene no longer in the script"}
-                  <button className="btn-text" style={{ border: 0, background: "none", cursor: "pointer", padding: 0 }}
-                    aria-label="Remove scene" onClick={() => setBeat(i, { scenes: b.scenes.filter((x) => x !== id) })}>×</button>
-                </span>
-              ))}
-              <select className="select" value="" onChange={(e) => e.target.value && setBeat(i, { scenes: [...b.scenes, e.target.value] })}>
-                <option value="">Add a scene…</option>
-                {sp.scenes.filter((s) => !b.scenes.includes(s.id)).map((s) => <option key={s.id} value={s.id}>{sceneLabel(s)}</option>)}
-              </select>
-            </div>
-            <textarea className="notes" placeholder="Notes" value={b.notes} onChange={(e) => setBeat(i, { notes: e.target.value })} />
-          </div>
-        </section>
-      ))}
-    </div>
-  );
 }
 
 function Notes({ sp }: { sp: ScreenplayImport }) {
