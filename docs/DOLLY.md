@@ -1,0 +1,654 @@
+# Dolly — design document
+
+*Status: draft, agreed in planning 2026-12-17. No code written yet.*
+*Visual design: see [DOLLY_DESIGN_SYSTEM.md](DOLLY_DESIGN_SYSTEM.md). Mascot: a stylized baby sheep with a camera strapped to it.*
+
+## 1. Summary
+
+Dolly is a web app for making audio-visual films with Blender as the backbone. It is four things:
+
+- a **browser** over a film project: scenes, script, characters, settings, style, jobs;
+- an **agent** that works asynchronously in the cloud (Modal), so you can close the laptop and come back to finished
+  work;
+- a **review** surface where you approve or reject what the agent did, item by item;
+- a **director's scene workspace**: script, timeline, top-down plan and a three-level preview, where you place
+  cameras, retime cuts and adjust blocking. Fine work (posing, animation cleanup) hands off to desktop Blender.
+
+The script is written in Scrivener. Dolly imports it on demand and can save your approved edits back. All project
+content and its version history live in AWS, and users never see git. Dolly is built for one user first but designed
+so other users can bring their own projects and styles. It is marionette repurposed: the existing library becomes the
+engine behind the app.
+
+## 2. Motivation
+
+Today a project is a folder in this repo. Large files go to S3 through DVC and `tools/studio.py`, scripts are `.scriv`
+packages in git, and the work happens in Claude Code sessions in a terminal. That works for one person at a desk, but:
+
+- work stops when the laptop closes;
+- git and DVC are visible plumbing the user has to manage;
+- the script's content (scenes, characters, dialogue) isn't something the tools can query;
+- nothing about it carries over to another user.
+
+## 3. Priorities, goals and non-goals
+
+### Priorities (in order)
+
+1. A clean, effective UI that works seamlessly behind the scenes.
+2. Built for one user working locally, but easy to deploy to production as a web app.
+3. Built on Blender, with the script coming from Scrivener.
+
+### Goals
+
+- **Clean UI:** project view → scene-centred workspace, following the design system.
+- **Agent jobs** (character updates, set changes, script doctoring, renders) run on Modal, report live status, and
+  survive the laptop closing.
+- **The scene is the unit of work.** Each scene is one `.blend` file containing its animation, and changes are
+  reviewed and applied scene by scene.
+- **Direct scenes like a director.** See a scene's dialogue, characters, actions and cameras on one timeline, with an
+  instant draft preview, a fast true-look frame, and full renders.
+- **Internal screenplay:** a structured, queryable script with a beat sheet, imported from Scrivener on demand.
+  Approved edits are saved back by button.
+- **Invisible versioning.** All project content is versioned inside Dolly; users never see git, GitHub or DVC.
+- **AWS is the source of truth.** S3 holds the files, the manifests and the change log. Postgres is a rebuildable
+  index. Local downloads are optional.
+- **Pluggable agents.** Claude Agent SDK by default, with Claude Code (headless) and OpenAI models as alternatives,
+  chosen per job.
+- **Local development that deploys to AWS ECS (or EKS) without rework.**
+
+### Non-goals
+
+- **The agent does not direct.** Camera placement, composition, animation timing, pacing, sound and editing are
+  yours. The agent's tools don't include those operations at all.
+- No general 3D editing in the browser. The web UI edits only director-level things (cameras, cuts, marks, clip
+  timing, dialogue timing); modelling, posing and animation stay in desktop Blender.
+- No replacement for Scrivener as the writing tool.
+- No real-time sync of the script, and no collaborative real-time `.blend` editing.
+- No public sign-up or billing in the MVP. Auth is a plain login/logout.
+
+## 4. Concepts
+
+| Concept | What it is | Canonical file |
+|---|---|---|
+| **Project** | One film. Has a meta record, a style, scenes, characters, settings. | `project.json` |
+| **Scene** | The unit of work. One scene `.blend`, linked to one or more screenplay scenes. Contains your cameras (shots), staging and animation, and links in a setting and characters. | `scenes/<scene>/<scene>.blend` + `scene.json` |
+| **Scene sheet** | A director-level summary read out of a scene `.blend`: timed dialogue, characters and their clips, cameras and their moves. A view of the `.blend`, never a second truth. | derived: `scene_sheet.json` |
+| **Character** | A person in the film, derived from a style's base model. | `characters/<slug>/<slug>.blend` + `character.json` |
+| **Setting** | A location or environment (the film sense of "setting"), such as the lounge. | `settings/<slug>/<slug>.blend` + `setting.json` |
+| **Style** | How characters and environments look: base models, materials, look parameters, lighting rules, palette, guide. | `style/style.json` + `style/base/*.blend` + `style/materials.blend` |
+| **Screenplay** | Dolly's structured script: scenes → elements, plus beat sheet and doctor notes. | `screenplay/screenplay.json` (+ `source.scriv/`) |
+| **Job** | Any async work: agent task, render, import, thumbnail, Scrivener save. | records in the event log |
+
+## 5. UI
+
+### 5.1 Navigation
+
+```
+┌───────────────────────────────────────────────────────────────────────────┐
+│ The Stranger ▾                                             ● 2 jobs   ◯ me│
+├──────────────┬────────────────────────────────────────────────────────────┤
+│  Scenes      │                                                            │
+│  Script      │                       workspace                            │
+│              │                                                            │
+│  Characters  │         (the selected view; the agent panel slides         │
+│  Settings    │          in from the right, scoped to this view)           │
+│              │                                                            │
+│  Style       │                                                            │
+│              │                                                            │
+│  Jobs        │                                                            │
+└──────────────┴────────────────────────────────────────────────────────────┘
+```
+
+- **Login → Projects.** A simple login and logout (Django sessions). After login you land on the **Projects** view:
+  a grid of project cards (title, log-line, latest scene thumbnail) and **New project**. A new project can clone the
+  style from an existing project.
+- **Inside a project:**
+  - The project name sits top left. Clicking it opens **Meta**; its menu switches projects.
+  - The left rail lists, in order: **Scenes** (default), **Script**, **Characters** and **Settings** (grouped),
+    **Style**, **Jobs**.
+  - The workspace fills the right side.
+  - The top bar shows a running-jobs chip, using the design system's mini loop row while anything is running.
+- **Agent panel.** Each view has its own agent, which slides in from the right of the workspace:
+  - the scene agent in Scenes
+  - the script doctor in Script
+  - the character agent in Characters
+  - the setting agent in Settings
+  - the style agent in Style
+
+  Starting a task creates a Job, so you can close the panel, or the laptop, and follow it in Jobs.
+- **Design system mapping:**
+  - The selected rail item is hand-circled and bold ink. The design system's "one doodle" law counts per panel, so
+    the rail's circle doesn't use up the workspace's.
+  - The design system's mode switcher pattern (Object, Edit, Pose, Draw) is reused for sub-tabs inside a view, such
+    as Script: *Screenplay · Beat sheet · Notes*.
+  - Each view has one primary button, with the marigold dot.
+
+### 5.2 Views
+
+**Meta**
+- Title, log-line, synopsis, genre, format, runtime target.
+- The project's technical defaults: fps, resolution, render engine (EEVEE), colour management.
+- The project's colour scheme (see Style).
+
+**Scenes** *(main view)*
+- **The list.** Scenes in script order, each showing:
+  - a thumbnail from its first camera
+  - the screenplay scenes it covers
+  - its setting
+  - the characters present
+  - its status: *not staged · staged · cameras placed · previewed · rendered*
+  - its latest render
+- **Opening a scene opens the Scene workspace** (section 5.3). Its secondary tabs list:
+  - which characters and setting it links in, and at which version
+  - the scene's history (revisions) with restore
+  - pending changes waiting for your approval
+- **Open in Blender** hands off to the local helper (section 7.7) for anything the workspace doesn't edit.
+- **Create scene from script.** From an unstaged screenplay scene, a job builds a scene `.blend`. It links in the
+  setting (per the `AGENTS.md` rules) and the characters present (as collections, with library overrides for
+  posing). It adds no cameras; you place those.
+- **Scene agent:** for look-only tasks on this scene, and for preview renders from your cameras.
+
+**Script**
+- Sub-tabs: *Screenplay · Beat sheet · Notes*.
+- **Screenplay:** read-only formatted reader. It has Import from Scrivener (with a per-scene diff of what changed),
+  and Save to Scrivener (enabled when approved edits are waiting).
+- **Beat sheet:** beats in the chosen story framework (three-act, Save the Cat, Story Circle, …), each linked to
+  screenplay scenes. You can edit it, and the doctor can propose changes.
+- **Notes:** the doctor's analysis, stored with the screenplay revision it was run on, and marked stale after an
+  import that changes those scenes. It covers:
+  - themes
+  - character arcs
+  - how the script maps to the structure
+  - pacing by page count
+  - a list of story issues, each pointing at scenes
+- **Script doctor (agent panel):** discuss the script, ask for analysis, and request edits. Edits come back as
+  per-scene suggestions to approve.
+  - It can read the screenplay, beat sheet, notes, characters and settings, plus a built-in story-structure library
+    (framework descriptions and common story problems).
+
+**Characters**
+- **Base models.** At the top, the base models of the project's style (for example *adult, child*), with
+  turnarounds.
+- **Project characters.** A grid with a turnaround thumbnail, a 3D preview (GLB viewer), and the scenes each one
+  appears in.
+- **Cross-reference with the script:**
+  - *In script, no character yet:* names from screenplay character cues that have no character. Shows the scene
+    count and first appearance, with **Create from base**.
+  - *Character not in script:* characters with no cues.
+  - Cue extensions are normalised (`(V.O.)`, `(O.S.)`, `(CONT'D)`), and each character has an alias list, for
+    example *YOUNG BRIDGET → Bridget*.
+- **Character editor.** An appearance form (hair, build, skin, costume, props, palette slots from the style),
+  reference images, and free-text notes.
+  - **Primary action: Update character**, which starts an agent job on Modal. You pick the provider: Claude Agent
+    SDK (default), Claude Code, or an OpenAI model.
+  - The result is a set of pending changes with before/after turnarounds, plus the list of scenes that will pick up
+    the change (characters are linked into every scene they appear in).
+
+**Settings** (environments)
+- **Cross-reference with the script.** The same as Characters, but using locations parsed from scene headings
+  (`INT. LOUNGE – NIGHT` → *Lounge*, with time-of-day variants).
+- **A setting's detail page:**
+  - a 3D preview
+  - its top-level collections (what scenes link in)
+  - world
+  - set-wide lights
+  - materials
+  - the settings of its `.blend`: render, colour management, world, units
+- **Setting agent:** set dressing, materials and lighting mood. Pending changes show a preview from each affected
+  scene's cameras.
+
+**Style**
+- **What a style covers:**
+  - base models
+  - a shared material library
+  - the marionette look and its parameters (e.g. cel)
+  - environment rules (lighting mood, material vocabulary, level of clutter)
+  - a palette
+  - reference images
+  - a written style guide that every agent job reads
+- **Project colour scheme.** The project can keep its own colour scheme on top of the style's palette.
+- **Clone from another project.** This makes a deep copy, recording where it came from (*cloned from Served @ rev
+  41*). Later edits to either style don't affect the other.
+- **Style check.** Previews are compared against approved reference stills, the golden-image approach from
+  `marionette/tests/golden`.
+
+**Jobs**
+- **Every job, of every type:** agent tasks, renders, imports, thumbnails, GLB exports, Scrivener saves.
+- **For each job:** type, target (scene, character, …), provider, status, started, **last update** (time and
+  message), duration, cost, and a log stream.
+- **Statuses:** queued · running · **stuck** · waiting for approval · done · failed · cancelled.
+- **Stuck detection.** Running jobs send a heartbeat every 30 s. A job with no heartbeat for 3 minutes (configurable)
+  is marked *stuck*, after Django checks the Modal call's own status.
+- **Actions:** cancel, retry, open result, open pending changes.
+
+### 5.3 The Scene workspace
+
+The main screen of Dolly: one scene, seen the way a director thinks about it.
+
+```
+┌ sc03 · Lounge, night ─────────────────────────────── ● Apply 4 edits ─┐
+│ SCRIPT                 │ VIEWER                      │ PLAN (top-down) │
+│ INT. LOUNGE – NIGHT    │ ┌─────────────────────────┐ │   ┌──────────┐  │
+│ Bridget waits by the   │ │                         │ │   │  ▲cam2   │  │
+│ window.                │ │   through camera 2      │ │   │   ⟋      │  │
+│ BRIDGET                │ │   at frame 112          │ │   │ ●B   ●T  │  │
+│  He's late. ◀ now      │ │                         │ │   │  ◠◠◠ path│  │
+│ THOMAS                 │ └─────────────────────────┘ │   └──────────┘  │
+│  Traffic.              │ Draft · Look · Rendered     │                 │
+├────────────────────────┴─────────────────────────────┴─────────────────┤
+│ TIMELINE  0      24      48      72      96     120    144    168      │
+│ Dialogue  [He's late.]       [Traffic.]          [You said eight.]    │
+│ Bridget   [waits at window……][turns]  [crosses to door……………]          │
+│ Thomas            [enters……][stops]                                    │
+│ Camera    [cam1 static······]|[cam2 dolly in ●───●───●]|[cam1……]       │
+│                                   ▲ playhead                           │
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+Everything is tied to the playhead. Scrubbing the timeline highlights the current script line, moves the characters
+and the camera frustum on the plan, and updates the viewer.
+
+**Script column**
+- The screenplay text for this scene, aligned to time.
+- Dialogue lines are timed from the dialogue audio, using marionette's `transcribe.py` and `phonemes.py`. Untimed
+  lines show as *not yet placed*.
+- Action lines are tied to the matching character clips.
+- Clicking a line jumps the playhead to it.
+
+**Timeline**
+- **Dialogue track:** lines as clips.
+- **One track per character:** their action clips (NLA strips and mocap takes in the `.blend`).
+- **Camera track:** shots as segments, with cuts between them, keyframes as dots on moves, and the move type (static,
+  dolly, pan, …) read from the keys.
+- **Styling:** follows the design system's timeline: dot keyframes, a marigold dot for the selected key, and the
+  loop-playback arc.
+
+**Plan view**
+- A top-down floor plan of the setting: the set's floor outline, character marks, each camera's frustum, and camera
+  paths.
+- The camera paths are the view's one doodle: solid ink for the part of the path already played, dashed for the rest.
+- You can:
+  - drag a camera's position or aim
+  - change a camera's focal length (the frustum updates)
+  - drag a character's mark
+
+**Viewer, with three levels of preview**
+
+| Level | What it is | Speed | How |
+|---|---|---|---|
+| **Draft** | Live 3D through any camera (or a free orbit), scrubbable | Instant | three.js view of a GLB exported from the scene `.blend`: simplified geometry, baked animation, an approximation of the look. Your pending edits show here straight away, before they're applied. |
+| **Look** | One EEVEE frame at the playhead in the real style | A few seconds | A warm Modal Blender worker with the scene already loaded |
+| **Rendered** | A low-res playblast of the scene, then final renders | Minutes | Render jobs, shown here and in Jobs |
+
+**Editing**
+- **Edits are recorded as a list of operations** while you work:
+  - *set camera key*
+  - *move cut*
+  - *reorder shots*
+  - *move mark*
+  - *move or retime clip*
+  - *choose take*
+  - *set dialogue timing*
+
+  They show at once in Draft and on the timeline, and the top bar counts them.
+- **Apply N edits** (the view's primary button) sends them to a Blender worker. It applies them to the `.blend`,
+  re-extracts the Scene sheet and commits a new scene revision. These are your own edits, so there's no approval
+  step.
+- **Discard** throws the pending list away. Undo and redo work on the pending list; after applying, scene history
+  restores earlier revisions.
+- **Look requests use the pending edits.** A Look frame requested while edits are pending is rendered with them
+  applied to a temporary copy, so what you see matches what you'd get.
+
+**Split between the web UI and Blender**
+
+| In the web UI (quick, director-level) | In Blender (Open in Blender) |
+|---|---|
+| Camera position, aim, focal length, keyframes | Complex camera rigs and constraints |
+| Cut points and shot order | Character posing, facial animation, cleanup |
+| Character marks; moving or retiming action clips | New animation and mocap fixes |
+| Dialogue timing | Set dressing details beyond what agents do |
+| Choosing which mocap take or action plays | Anything else |
+
+The agent never touches cameras or timing. This workspace is where you do that, without leaving Dolly.
+
+## 6. Storage: formats and layout
+
+### 6.1 Format rules
+
+1. **Anything Blender-made stays `.blend`.** That covers scenes, characters, settings, base models and the material
+   library. glTF/USD/FBX can't round-trip rigs, drivers, shape keys, geometry nodes or EEVEE materials, so they're
+   never canonical.
+2. **What the UI edits is a JSON spec next to the `.blend`.** Examples are `character.json` (appearance form,
+   aliases, references) and `setting.json`.
+   - The spec records which `.blend` version it was last applied to. If you edit the spec without running a job, the
+     UI shows *spec changed, not yet applied*.
+   - Agents turn spec changes into `.blend` changes.
+3. **Derived files are cached, not versioned as source.** These are thumbnails, turnarounds, Scene sheets, GLB files
+   for the browser's 3D previews, plan-view floor outlines, preview renders and MP4s. Each one is keyed by the hash of what it came from and
+   regenerated on demand. Final renders are kept as outputs.
+4. **Linking follows `AGENTS.md`:**
+   - A scene links its setting's top-level collections (never the setting's `Scene` collection) and the setting's
+     World.
+   - Characters are linked as collections, with library overrides in the scene for posing.
+   - Characters and settings link the style's material library.
+   - All paths are relative.
+
+   So a change to a character, setting or material propagates to every scene. That's why the review screen shows
+   every affected scene.
+5. **Characters copy their base; they don't link it.** A character is created by appending the base model and
+   recording its base version. If the base changes later, existing characters don't silently change; a **Rebase**
+   job is offered instead.
+
+### 6.2 Project layout (as materialised for Blender)
+
+```
+project.json
+style/style.json   style/materials.blend   style/base/<type>.blend   style/refs/…
+characters/<slug>/<slug>.blend   characters/<slug>/character.json   characters/<slug>/refs/…
+settings/<slug>/<slug>.blend     settings/<slug>/setting.json
+scenes/<scene>/<scene>.blend     scenes/<scene>/scene.json
+screenplay/screenplay.json   screenplay/beats.json   screenplay/notes/<rev>.json   screenplay/source.scriv/…
+```
+
+### 6.3 Versioning, with S3 as the source of truth
+
+- **Blobs.** Every file is stored in S3 under its SHA-256 hash, which makes it immutable and deduplicated.
+- **Manifests.** A project **revision** is a manifest JSON in S3 mapping each path to a blob hash. A `head` pointer
+  says which revision is current, and is updated with a conditional write so two writers can't clobber each other.
+- **Changesets** are the unit you review. Each one targets **one thing**: a scene, character, setting, style or the
+  screenplay. It's stored as JSON in S3 against a base revision.
+  - Approving items applies them onto the current head. If the paths it touches haven't changed since its base, it
+    just applies. Otherwise it's a conflict and you choose.
+  - Jobs on different scenes therefore never block each other.
+- **Your own edits.** Saving from desktop Blender (via the helper) commits directly as a revision attributed to you.
+  You don't approve your own work.
+- **The event log.** An append-only log in S3 records every revision, changeset, job and status change.
+- **Postgres** is an index of all of the above, for fast queries and search. It is rebuilt from S3 at any time
+  (`dolly reindex`). If the laptop's database is lost, nothing is lost.
+- **Cost.** A lifecycle rule moves blobs no revision references to Infrequent Access after 30 days. Meta shows the
+  storage used.
+
+## 7. Architecture
+
+```
+React + TS (Vite) ──HTTP / SSE── Django (DRF) ── Postgres (index)
+                                    │   ▲
+                             spawn  │   │ events (SQS → Django consumer)
+                                    ▼   │
+             Modal: job runner (CPU) ── MCP tool server ── agent provider (Claude Agent SDK │ Claude Code │ OpenAI)
+                                    │ spawns
+                                    ▼
+             Modal: Blender workers (headless Blender 5.1.1, CPU/GPU)
+                                    │
+                                   S3  (blobs, manifests, changesets, event log)
+
+Mac: Dolly helper (localhost) ── Blender add-on, Scrivener import/save
+```
+
+### 7.1 Async that survives a closed laptop
+
+- Django only **starts** jobs (Modal `spawn`) and reads results. Workers never call Django.
+- Workers read and write S3 directly (manifests, blobs, changesets) and push events (progress, heartbeats, results) to
+  **SQS**. If the laptop is closed, events wait in the queue and Django's consumer catches up when it comes back.
+  Local and prod behave the same.
+- **Messages to a running agent** go through a second queue, `dolly-<env>-commands`. The job polls it between turns.
+- **Browser updates** use server-sent events from Django, fed by Postgres. There's no Redis or Channels.
+- **Cost.** Queues `dolly-<env>-events` and `dolly-<env>-commands` each have a dead-letter queue. With long polling
+  and 30 s heartbeats, a solo user stays within SQS's free tier.
+
+### 7.2 Jobs
+
+- One `Job` shape for everything: type, target, provider, base revision, status, heartbeat, cost, log, and the
+  resulting changeset.
+- **Job types:**
+  - agents: `agent.scene`, `agent.character`, `agent.setting`, `agent.style`, `agent.script_doctor`
+  - scenes: `scene.create_from_script`, `scene.extract_sheet`, `scene.apply_edits`, `scene.align_dialogue`
+  - renders: `render.look_frame`, `render.playblast`, `render.final`
+  - derived files: `derive.thumbnail`, `derive.glb`, `derive.plan`
+  - screenplay: `screenplay.import`, `screenplay.save_scrivener`
+  - characters: `character.rebase`
+- **Guardrails:** a cost cap per job set in the UI (model tokens plus Modal time), and a confirmation step before GPU
+  renders over 100 frames.
+
+### 7.3 Agents and providers
+
+- **The common interface:** each job type has a system prompt, the scoped context (the target's spec, the style
+  guide, the relevant screenplay excerpt), and an **MCP tool server** running in the same Modal sandbox.
+- **Providers plug into that interface:**
+  - Claude Agent SDK (default; model configurable, default `claude-opus-5-5`)
+  - Claude Code headless
+  - an OpenAI model
+
+  Because tools are served over MCP, any provider gets the same tools without adapter code.
+- **Read tools:** screenplay, beats and notes queries; list scenes, characters and settings; inspect a `.blend`; the
+  story-structure library.
+- **Write tools.** These add to the job's changeset, scoped to its target:
+  - **Fixed marionette operations:** apply look, set material, recolour from palette, set-light mood, swap a costume
+    piece, edit scene text, edit beats.
+  - **Sandboxed `bpy`**, for anything the fixed operations don't cover ("make the lounge feel like late-night
+    rain"). The script runs in a Blender worker against the materialised target, and every result is checked by
+    preview before it's proposed.
+- **No tools** for creating or moving cameras, animation, composition, sound or editing.
+- **Cost display.** Per-provider costs are recorded on the job, so Jobs can show the spend.
+
+### 7.4 Blender workers
+
+- A worker materialises the needed part of a revision (the target plus whatever it links) into the layout in
+  section 6.2, then runs a marionette operation, a sandboxed script or a render. It uploads its outputs as blobs and
+  writes the changeset.
+- **Speed:**
+  - A Modal volume caches blobs by hash, so unchanged sets and characters aren't downloaded again.
+  - Preview containers are kept warm while a job is active.
+  - Previews come in two steps: a low-resolution EEVEE frame first (about 3 s), then full quality.
+- EEVEE is the default. The render path generalises the existing `modal_render.py`.
+
+### 7.5 Scene sheet, edits and previews
+
+- **Extract** (`scene.extract_sheet`). Runs after every new scene revision. With `bpy`, it reads:
+  - the frame range and fps
+  - cameras: transforms, focal length and keyframes per camera
+  - cuts, from camera-bound timeline markers
+  - each character's object, mark positions and NLA strips (action clips)
+  - sound strips and dialogue timing
+  - the setting's floor outline for the plan view
+
+  The result is written as `scene_sheet.json`.
+- **The edit operations are a small, typed set**: `set_camera_key`, `delete_camera_key`, `set_focal_length`,
+  `move_cut`, `reorder_shots`, `move_mark`, `move_clip`, `retime_clip`, `choose_take`, `set_dialogue_timing`.
+  - Each one maps to a few `bpy` calls on camera objects, markers and NLA strips.
+  - Each is validated against the sheet it was made on. If the scene changed underneath it, for example because you
+    saved from Blender in the meantime, the edit is rejected with a clear message rather than misapplied.
+- **Apply** (`scene.apply_edits`): materialise the scene, apply the operations in order, save, re-extract the sheet,
+  re-export the GLB and commit.
+- **Draft preview** (`derive.glb`):
+  - Exported with Blender's glTF exporter: baked skeletal animation and shape keys, decimated meshes, cameras
+    included.
+  - The browser has a simple toon shader and outline pass approximating the project's look. It doesn't need to be
+    exact, because Look exists.
+  - The GLB is re-exported when the scene or anything it links changes.
+- **Look frame** (`render.look_frame`): a Modal Blender worker kept warm while the workspace is open, with the scene
+  and its links already loaded. It renders one EEVEE frame through the chosen camera at the playhead.
+- **Dialogue alignment** (`scene.align_dialogue`): matches the scene's dialogue audio against the screenplay lines
+  (transcription plus fuzzy matching) to place each line on the timeline. You can adjust the result by hand.
+
+### 7.6 Screenplay and Scrivener
+
+- **Internal `Screenplay` type.** Scenes made of elements (scene heading, action, character, dialogue,
+  parenthetical, transition), each scene with a stable Dolly ID. Stored as JSON and convertible to and from Fountain.
+  Characters and locations for the cross-references come from character cues and scene headings.
+- **Import from Scrivener** (read, on demand). The helper uploads the `.scriv`. A job parses the `.scrivx` binder and
+  the RTF per document, mapping Scrivener's screenplay paragraph styles to element types. FDX is the fallback.
+  - Scenes are matched by binder UUID, so Dolly IDs stay stable.
+  - Dolly shows what changed in each scene.
+- **Suggestions.** Script doctor edits are changeset items against the `Screenplay`, approved per scene. Approved
+  edits are marked *approved, not yet in Scrivener*.
+- **Save to Scrivener** (write, on demand). Writes approved scenes into their binder documents, keeping paragraph
+  styles.
+  - **Safety net:** a Scrivener snapshot *"Before Dolly – <job>"* first.
+  - **Locking:** refuses while Scrivener has the project open (it checks the lock file).
+  - **Conflicts:** a per-scene hash check stops it from overwriting anything you changed in Scrivener since; you get a
+    merge view instead.
+  - The helper then downloads the result into your local `.scriv`.
+
+### 7.7 The local helper (Mac)
+
+- A small background app (CLI first, menubar later) that the web app calls on `localhost`. It's the only part of
+  Dolly that touches local files.
+- **Open in Blender:**
+  1. Downloads the scene and everything it links into a local cache in the same layout.
+  2. Opens desktop Blender with the **Dolly add-on**.
+  3. Saving in Blender commits a new scene revision.
+
+  The add-on warns if Dolly has a newer version than the one you opened, and tells you when to use File → Revert.
+- **Scrivener:** uploads for Import and downloads after Save, as in section 7.6.
+
+## 8. Data model (Postgres index)
+
+| Area | Models |
+|---|---|
+| Accounts | `Org`, `User`, `Membership` (one org per user for now; every query org-scoped) |
+| Projects | `Project` (meta, technical defaults, colour scheme) |
+| Storage | `Blob`, `Revision`, `RevisionEntry`, `Changeset`, `ChangesetItem` (approval state, affected scenes) |
+| Screenplay | `Screenplay`, `ScriptScene`, `Element`, `Beat`, `DoctorNote`, `ScrivenerSave` |
+| Production | `Scene` (↔ `ScriptScene`s, setting, characters, status), `SceneSheet` (per scene revision), `Camera` and `Shot` (from the sheet), `DialogueTiming`, `PendingEdit` (the unapplied operation list, per user and scene), `Character` (+ aliases, base version), `Setting` |
+| Style | `Style` (cloned-from), `BaseModel`, `ReferenceImage`, `Palette` |
+| Jobs | `Job`, `JobEvent`, `AgentMessage` |
+
+## 9. Repository layout (code only)
+
+```
+dolly/
+  backend/      Django project (apps: accounts, projects, storage, screenplay, production, style, jobs)
+  frontend/     React + TypeScript, Vite, TanStack Query, API types generated via drf-spectacular
+  marionette/   existing library, used by the workers
+  workers/      Modal apps: job_runner (agents + MCP tool server), blender_worker
+  helper/       Mac helper and the Blender add-on
+  infra/        Terraform for AWS
+  docker-compose.yml
+```
+
+Project content never lives in the repo.
+
+## 10. Environments and deployment
+
+- **Local:** docker-compose runs Postgres, Django (web plus the SQS consumer) and Vite. It uses real AWS: S3 under
+  `dev/`, plus the `dolly-dev-*` queues.
+- **Config:** env vars only (django-environ), so the same images run everywhere. Modal secrets hold the provider API
+  keys and AWS credentials for workers; Secrets Manager holds them in prod.
+- **Prod (when wanted):**
+  - ECS Fargate services for Django web and the consumer
+  - RDS Postgres
+  - S3
+  - SQS
+  - ALB
+  - the frontend on S3 + CloudFront
+
+  GitHub Actions builds the images and pushes them to ECR; `modal deploy` deploys the workers. The services are
+  stateless, so EKS means swapping task definitions for Helm charts.
+
+## 11. Migrating the existing projects
+
+`dolly import` maps today's layout onto Dolly's:
+
+| Today | Dolly |
+|---|---|
+| `assets/characters/*` | `characters/` |
+| `assets/sets/*` | `settings/` |
+| `shots/*` | `scenes/` |
+| `project.yaml` | `project.json` |
+| `script/*.scriv` | Screenplay import |
+| `common/` | a shared style plus the material library |
+
+The import pulls the DVC data first and **rewrites the relative library paths inside each `.blend`** to match the new
+layout. It verifies that every link resolves headlessly before committing the first revision. The old repo stays
+read-only until each project is verified.
+
+## 12. Implementation phases
+
+| # | Phase | Contents |
+|---|---|---|
+| 0 | Repo and migration | Dolly repo layout; `dolly import` with `.blend` relinking and link verification |
+| 1 | Storage and backend | S3 blobs, manifests, conditional head pointer, changesets, event log; Django + Postgres index with `reindex`; login/logout; org scoping |
+| 2 | Shell and Jobs | Projects view, project shell (rail, top bar, Meta), Jobs view, SQS consumer, SSE, heartbeats and stuck detection |
+| 3 | Screenplay | `Screenplay` model, Scrivener and FDX import with per-scene diff, Script view (screenplay reader, beat sheet) |
+| 4 | Blender workers + Scene sheet | Materialise, cache volume, thumbnails; `scene.extract_sheet`, `derive.glb`, `derive.plan`, warm `render.look_frame`, `render.playblast`; Scenes list |
+| 4b | Scene workspace (read) | Script column, timeline, plan view, viewer with Draft / Look / Rendered, all tied to the playhead; dialogue alignment |
+| 4c | Scene workspace (edit) | Typed edit operations, pending list with undo/redo, Draft showing pending edits, `scene.apply_edits`, Look with pending edits |
+| 5 | Agent runtime | Job runner, MCP tool server, provider interface (Claude Agent SDK first), changeset review with per-item approval and affected-scene previews |
+| 6 | Characters and Settings | Views, script cross-references, character editor, Update character and setting agent jobs, Create from base, Rebase |
+| 7 | Helper and add-on | Open in Blender, save → revision, Create scene from script |
+| 8 | Script doctor and Save to Scrivener | Notes, story-structure library, edit suggestions, Save to Scrivener with snapshots and conflicts |
+| 9 | Style | Style view, clone, project colour scheme, golden-image style checks; Claude Code and OpenAI providers |
+| 10 | Deployment | Terraform, GitHub Actions to ECR, `modal deploy` |
+
+**MVP:** phases 0–6, including the whole Scene workspace (4, 4b, 4c).
+
+**First milestone (scene workspace):**
+1. Log in, open *The Stranger*, open a scene. See its script lines on the timeline, the cameras on the plan, and a
+   Draft preview you can scrub.
+2. Drag camera 2 on the plan and move the cut to it by 12 frames. Draft updates instantly. Press **Look**, and get a
+   true EEVEE frame with the edits in a few seconds.
+3. Press **Apply 2 edits**. A new scene revision appears, and opening it in Blender shows the same camera and cut.
+
+**Second milestone (agent):**
+1. In Characters, see that a character in the script is missing. Open Bridget, change her hair to a short bob, and
+   press **Update character**.
+2. Close the laptop.
+3. Reopen it. Jobs shows the job as done, and the pending changes show before/after turnarounds plus previews from
+   every scene she appears in. Approve.
+
+## 13. De-risking experiments (before Phase 0)
+
+Throwaway work in `scratch/`, not Dolly code.
+
+1. **Scrivener round-trip.** Import a copy of `Served_Screenplay.scriv` and check every element type is recognised
+   from its paragraph style. Then replace one scene's text, add a snapshot, write it back, and confirm Scrivener opens
+   it cleanly.
+2. **Async loop.** A Modal job writes to S3 and pushes events and heartbeats to SQS. A local consumer catches up after
+   being offline, and a message sent through the command queue reaches the running job.
+3. **Relink and materialise.** Copy `poc_mystery_remake/sh010` and its linked set into the section 6.2 layout,
+   rewrite the library paths, and confirm headless Blender opens it with every link resolved and renders a frame.
+4. **Scene sheet and Draft.** From that same `sh010`:
+   - extract a sheet (cameras, keys, markers, NLA strips);
+   - export a GLB with baked animation;
+   - load it in a bare three.js page and scrub it through the scene camera;
+   - apply one `set_camera_key` edit headlessly and confirm the result.
+
+   This tests the whole Scene workspace loop, and shows how far the Draft view's approximation of the look falls
+   short.
+
+## 14. Risks and open questions
+
+- **Scrivener RTF fidelity.** Scrivener's RTF dialect, screenplay styles and the `.scrivx` structure aren't formally
+  documented. Experiment 1 tests this.
+- **Sandboxed `bpy` quality.** Generated scripts can make unwanted changes. Mitigation: target-scoped
+  materialisation, a check that lists the datablocks a script changed, and mandatory preview before proposing.
+- **Changes ripple through linked assets.** One character change touches many scenes. The affected-scene previews
+  make it visible, but they cost renders; previews may need capping or batching.
+- **Latency.** Even with caching and warm containers, a character update takes minutes. The UI should treat it as a
+  job, never as a spinner.
+- **Draft vs Look fidelity.** Cel shading and outlines in three.js won't match EEVEE exactly. Mitigation: treat Draft
+  as blocking-only, and make Look one click away and fast (warm worker, scene preloaded).
+- **Reading cameras and cuts from arbitrary `.blend` files.** Hand-built scenes may use constraints, rigs or
+  drivers that the sheet can't describe as simple keys. The sheet marks those cameras *edit in Blender*, and the web
+  UI won't offer edits it can't apply faithfully.
+- **Edits against a changed scene.** If you save from Blender while web edits are pending, the edits are checked
+  against the new sheet and rejected if they no longer apply, never silently merged.
+- **GLB size and export time.** Big sets make heavy GLB files. Decimated geometry, Draco compression, and caching per
+  linked asset (re-exporting a scene only when its own content changes) keep this down.
+- **Provider parity.** Claude Code and OpenAI models may handle the MCP tools differently. The Claude Agent SDK is
+  the reference, and other providers are added after it works.
+- **Prerequisites to confirm:**
+  - whether the code goes in a new `dolly` GitHub repo or this one restructured
+  - creating the IAM role, the queues and the S3 `dev/` prefix (or a new bucket)
+  - provider API keys and Modal secrets
+
+## 15. Success criteria
+
+- Both milestones (section 12) work end to end, the second with the laptop closed in the middle.
+- Scrubbing Draft feels instant, and a Look frame arrives in under ~10 s with a warm worker.
+- An edit applied from the web UI and opened in desktop Blender matches exactly what Draft and Look showed.
+- Every change is reversible from the UI, per scene, character, setting or style.
+- Deleting the local Postgres and running `dolly reindex` restores everything.
+- Imported projects open headlessly with every library link resolved.
+- Approved scene edits reach Scrivener with a "Before Dolly" snapshot and no corruption, across repeated round-trips.
+- The same container images run locally and on ECS with only env-var changes.
