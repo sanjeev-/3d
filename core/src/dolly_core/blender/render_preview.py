@@ -4,6 +4,7 @@ visible geometry, so it works on any character or set file without relying on th
     blender -b x.blend --python render_preview.py -- out.png [view] [engine] [width] [height]
 
 view: front | three_quarter | side | camera (use the scene camera). engine: EEVEE (look) | WORKBENCH (fast, any GPU).
+Optional [frame] [camera_name] render that frame through that camera (the Scene workspace's Look view).
 Nothing is saved back to the .blend.
 """
 import math
@@ -17,7 +18,16 @@ out = args[0]
 view = args[1] if len(args) > 1 else "three_quarter"
 engine = (args[2] if len(args) > 2 else "EEVEE").upper()
 width, height = (int(args[3]), int(args[4])) if len(args) > 4 else (640, 800)
+frame = int(args[5]) if len(args) > 5 and args[5] not in ("", "-") else None
+camera_name = args[6] if len(args) > 6 and args[6] not in ("", "-") else None
 s = bpy.context.scene
+if frame is not None:
+    s.frame_set(frame)
+if camera_name:
+    cam_obj = bpy.data.objects.get(camera_name)
+    if cam_obj is None or cam_obj.type != "CAMERA":
+        raise SystemExit(f"no camera called {camera_name!r}")
+    s.camera = cam_obj
 
 
 def visible_meshes():

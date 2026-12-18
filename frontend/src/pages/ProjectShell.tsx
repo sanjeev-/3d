@@ -6,8 +6,9 @@ import DollyLogo from "../PixelSheep";
 import { useJobStream } from "../useJobStream";
 import { UserMenu } from "./Projects";
 
+// The script is the source of truth: it comes first, and scenes, characters and sets are read against it.
 const RAIL: { to: string; label: string }[][] = [
-  [{ to: "scenes", label: "Scenes" }, { to: "script", label: "Script" }],
+  [{ to: "script", label: "Script" }, { to: "scenes", label: "Scenes" }],
   [{ to: "characters", label: "Characters" }, { to: "sets", label: "Sets" }],
   [{ to: "style", label: "Style" }],
   [{ to: "jobs", label: "Jobs" }],

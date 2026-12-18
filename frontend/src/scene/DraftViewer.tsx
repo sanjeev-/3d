@@ -14,8 +14,10 @@ export function cameraState(c: SheetCamera): CameraState {
   return { location: [...c.location], rotation_euler: [...c.rotation_euler], lens: c.lens };
 }
 
-export default function DraftViewer({ glbUrl, sheet, camera, sensor, frame }:
-  { glbUrl: string; sheet: SceneSheet; camera: CameraState; sensor: number; frame: number }) {
+/** offsets: pending mark moves, Blender object name -> world delta in Blender coordinates (x, y, z). */
+export default function DraftViewer({ glbUrl, sheet, camera, sensor, frame, offsets = {} }:
+  { glbUrl: string; sheet: SceneSheet; camera: CameraState; sensor: number; frame: number; offsets?: Record<string, number[]> }) {
+  const base = useRef(new Map<THREE.Object3D, THREE.Vector3>());
   const canvas = useRef<HTMLCanvasElement>(null);
   const three = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera;
     rig: THREE.Group; mixer?: THREE.AnimationMixer } | null>(null);
@@ -59,6 +61,7 @@ export default function DraftViewer({ glbUrl, sheet, camera, sensor, frame }:
         };
         mesh.material = Array.isArray(mesh.material) ? mesh.material.map(toon) : toon(mesh.material);
       });
+      base.current = new Map();
       scene.add(g.scene);
       const mixer = new THREE.AnimationMixer(g.scene);
       g.animations.forEach((a) => mixer.clipAction(a).play());
@@ -76,6 +79,15 @@ export default function DraftViewer({ glbUrl, sheet, camera, sensor, frame }:
     const w = el.clientWidth, h = el.clientHeight;
     if (el.width !== Math.round(w * t.renderer.getPixelRatio())) t.renderer.setSize(w, h, false);
     if (t.mixer) t.mixer.setTime((frame - sheet.frame_range[0]) / sheet.fps);
+    // glTF is Y-up: Blender (x, y, z) -> three (x, z, -y)
+    for (const [o, p] of base.current) o.position.copy(p);
+    for (const [name, d] of Object.entries(offsets)) {
+      const o = t.scene.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(name));
+      if (!o) continue;
+      if (!base.current.has(o)) base.current.set(o, o.position.clone());
+      const p = base.current.get(o)!;
+      o.position.set(p.x + d[0], p.y + d[2], p.z - d[1]);
+    }
     t.rig.position.set(camera.location[0], camera.location[1], camera.location[2]);
     t.rig.rotation.set(camera.rotation_euler[0], camera.rotation_euler[1], camera.rotation_euler[2], "ZYX"); // Blender XYZ euler
     const aspect = sheet.resolution[0] / sheet.resolution[1];

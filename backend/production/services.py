@@ -16,7 +16,7 @@ from projects.revisions import commit, files_at
 AREAS = {"character": "characters", "setting": "settings", "scene": "scenes"}
 SPEC = {"character": "character.json", "setting": "setting.json", "scene": "scene.json"}
 # shared files any character/setting job may need (linked libraries, materials, style)
-SHARED_PREFIXES = ("library/", "style/", "characters/_library/", "settings/_library/", "props/")
+from dolly_core.scenes import SHARED_PREFIXES  # noqa: E402
 
 
 def slugify(name: str) -> str:
@@ -126,16 +126,4 @@ def style_guide(files: Dict[str, str], store) -> str:
     return store.get_bytes(h).decode("utf-8", "replace") if h and store is not None else ""
 
 
-def scene_inputs(files: Dict[str, str], slug: str) -> Dict[str, str]:
-    """A scene links sets and characters by relative path: give it its folder, every set and character file, and the
-    shared libraries (not other scenes, the screenplay or reference material)."""
-    own = f"scenes/{slug}/"
-    keep = (own, "settings/", "characters/") + SHARED_PREFIXES
-    return {p: h for p, h in files.items() if p.startswith(keep)
-            and not (p.endswith((".mp4", ".mov", ".png", ".jpg", ".csv")) and not p.startswith(own))}
-
-
-def scene_source(inputs: Dict[str, str]) -> str:
-    """Cache key for a scene's derived files: changes when the scene or anything it can link changes."""
-    import hashlib
-    return hashlib.sha256(json.dumps(sorted(inputs.items())).encode()).hexdigest()
+from dolly_core.scenes import scene_inputs, scene_source  # noqa: E402,F401  (shared with the workers)

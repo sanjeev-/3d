@@ -211,7 +211,8 @@ class LiveWorkspace(Workspace):
             self.log.append({"why": why, "changed": changed[:60], "added": [], "removed": []})
         return changed
 
-    def preview(self, name: str, view: str = "three_quarter", engine: str = "EEVEE", size=(640, 800)) -> Path:
+    def preview(self, name: str, view: str = "three_quarter", engine: str = "EEVEE", size=(640, 800),
+                frame: int | None = None, camera: str | None = None) -> Path:
         # a copy of the live state saved NEXT TO the file, so relative library links still resolve (here and remotely)
         copy = self.blend.with_name(f".dolly_preview_{name}.blend")
         r = self.session.call(f"bpy.ops.wm.save_as_mainfile(filepath={str(copy)!r}, copy=True, compress=True)")
@@ -220,9 +221,10 @@ class LiveWorkspace(Workspace):
         out = self.scratch / f"{name}.png"
         try:
             if self.remote_render is not None:
-                out.write_bytes(self.remote_render(copy, view, engine, size))
+                out.write_bytes(self.remote_render(copy, view, engine, size, frame, camera))
             else:
-                run(copy, SCRIPTS / "render_preview.py", str(out), view, engine, str(size[0]), str(size[1]))
+                run(copy, SCRIPTS / "render_preview.py", str(out), view, engine, str(size[0]), str(size[1]),
+                    str(frame) if frame is not None else "-", camera or "-")
         finally:
             copy.unlink(missing_ok=True)
         return out

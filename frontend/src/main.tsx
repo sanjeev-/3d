@@ -43,7 +43,7 @@ function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/" element={<RequireLogin><Projects /></RequireLogin>} />
       <Route path="/p/:slug" element={<RequireLogin><ProjectShell /></RequireLogin>}>
-        <Route index element={<Navigate to="scenes" replace />} />
+        <Route index element={<Navigate to="script" replace />} />
         <Route path="meta" element={<Meta />} />
         <Route path="scenes" element={<ScenesList />} />
         <Route path="scenes/:item" element={<SceneWorkspace />} />

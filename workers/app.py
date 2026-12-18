@@ -80,7 +80,7 @@ def agent_job(job_id: str, kind: str, target: str, inputs: dict, spec: dict, ins
 
 @app.function(image=blender, secrets=[AWS], gpu="L4", timeout=900, scaledown_window=600)
 def render_png(target: str, inputs: dict, view: str = "three_quarter", engine: str = "EEVEE", width: int = 640,
-               height: int = 800) -> str:
+               height: int = 800, frame: int | None = None, camera: str | None = None) -> str:
     """Render one preview of ``target`` (with its linked inputs) on the GPU; returns the PNG's blob hash."""
     import tempfile
     from pathlib import Path
@@ -91,7 +91,8 @@ def render_png(target: str, inputs: dict, view: str = "three_quarter", engine: s
         store.materialize(inputs, Path(td))
         ws = Workspace(Path(td), target)
         try:
-            return store.put_file(ws.preview("render", view=view, engine=engine, size=(width, height)))[0]
+            return store.put_file(ws.preview("render", view=view, engine=engine, size=(width, height), frame=frame,
+                                             camera=camera))[0]
         finally:
             ws.cleanup()
 
@@ -104,6 +105,29 @@ def derive_scene(job_id: str, target: str, inputs: dict, source: str):
     from dolly_worker.scene import run_scene_job
     with job(job_id, target=target) as r:
         r.result = run_scene_job(reporter=r, store=store_from_env(), target=target, inputs=inputs, source=source)
+
+
+@app.function(image=blender, secrets=[AWS], cpu=4.0, memory=8192, timeout=2400, env={"DOLLY_REMOTE_RENDER": "1"})
+def apply_scene(job_id: str, target: str, inputs: dict, edits: list, base_sheet: str):
+    """Apply Scene-workspace edits and re-prepare the scene (sheet, Draft, thumbnail); Django commits the revision."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.events import job
+    from dolly_worker.scene import run_apply_job
+    with job(job_id, target=target) as r:
+        r.result = run_apply_job(reporter=r, store=store_from_env(), target=target, inputs=inputs, edits=edits,
+                                 base_sheet=base_sheet)
+
+
+@app.function(image=blender, secrets=[AWS], gpu="L4", timeout=900, scaledown_window=600)
+def look_frame(job_id: str, target: str, inputs: dict, edits: list, base_sheet: str, camera: str, frame: int):
+    """The Look view: an EEVEE frame at the playhead through a camera, with pending edits on a throwaway copy."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.events import job
+    from dolly_worker.scene import run_look
+    with job(job_id, target=target) as r:
+        r.heartbeat("Rendering the Look frame", progress=0.3)
+        r.result = run_look(store=store_from_env(), target=target, inputs=inputs, edits=edits, base_sheet=base_sheet,
+                            camera=camera, frame=frame)
 
 
 @app.function(image=blender, secrets=[AWS], gpu="L4", timeout=1800)

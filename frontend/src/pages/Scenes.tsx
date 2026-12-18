@@ -1,47 +1,113 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
-import { api, blobStreamUrl, blobUrl } from "../api";
+import { api, blobStreamUrl, blobUrl, type Job } from "../api";
 import DraftViewer, { cameraState, type CameraState } from "../scene/DraftViewer";
 import Plan from "../scene/Plan";
 import Timeline from "../scene/Timeline";
-import type { SceneDetail, SceneItem } from "../scene/types";
+import type { SceneDetail, SceneItem, SceneSheet } from "../scene/types";
 import { useJobStream } from "../useJobStream";
 
 const STATUS: Record<SceneItem["status"], string> = {
   ready: "Ready", preparing: "Preparing…", "not prepared": "Not prepared", "no .blend": "No .blend",
 };
 
+type ScriptRow = { id: string; order: number; heading: string; location: string; time_of_day: string; characters: string[]; scene_files: string[] };
+
+function SceneCard({ slug, s }: { slug: string; s: SceneItem }) {
+  return (
+    <Link to={s.slug} className="panel card" style={{ padding: 12, gap: 8, minHeight: 0 }}>
+      {s.thumb ? <img src={blobUrl(slug, s.thumb)} alt={`${s.name} thumbnail`} style={{ width: "100%", aspectRatio: "16 / 9", objectFit: "cover",
+        borderRadius: "var(--radius-view)", border: "var(--hairline)", display: "block", background: "#1d1c1a" }} />
+        : <div style={{ width: "100%", aspectRatio: "16 / 9", borderRadius: "var(--radius-view)", border: "var(--hairline)",
+            display: "grid", placeItems: "center", background: "var(--paper)" }}>
+            <span className="muted" style={{ fontSize: 14 }}>{s.preparing ? "Preparing… (about 2 min)" : STATUS[s.status]}</span></div>}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <span style={{ color: "var(--ink)", fontWeight: 600 }}>{s.name}</span>
+        <span className="chip">{s.preparing ? <span className="dot ink pulse" /> : <span className={`dot ${s.status === "ready" ? "ink" : "pencil"}`} />}{STATUS[s.status]}</span>
+      </div>
+    </Link>
+  );
+}
+
 export function ScenesList() {
   const { slug = "" } = useParams();
   useJobStream(true);
-  const list = useQuery({ queryKey: ["scenes", slug], queryFn: () => api<{ items: SceneItem[]; script_imported: boolean }>(`/projects/${slug}/scenes/`),
+  const list = useQuery({ queryKey: ["scenes", slug],
+    queryFn: () => api<{ items: SceneItem[]; script_imported: boolean; script: ScriptRow[]; unlinked: string[] }>(`/projects/${slug}/scenes/`),
     refetchInterval: (q) => (q.state.data?.items.some((i) => i.preparing) ? 8000 : 30000) });
+  const d = list.data;
+  const bySlug = new Map((d?.items ?? []).map((i) => [i.slug, i]));
   return (
     <div>
-      <div className="section-head"><h2>Scenes</h2><span className="mono">{list.data ? `${list.data.items.length} scene files` : ""}</span></div>
+      <div className="section-head"><h2>Scenes</h2>
+        <span className="mono">{d ? `${d.script.length} in the script · ${d.items.length} scene files` : ""}</span></div>
       {list.isError && <p className="error">{(list.error as Error).message}</p>}
-      {list.data?.items.length === 0 && <p className="muted">No scene files yet (scenes/&lt;name&gt;/&lt;name&gt;.blend).</p>}
-      <div className="grid-cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(360px, 1fr))" }}>
-        {list.data?.items.map((s) => (
-          <Link key={s.slug} to={s.slug} className="panel card" style={{ padding: 16, gap: 10 }}>
-            {s.thumb ? <img src={blobUrl(slug, s.thumb)} alt={`${s.name} thumbnail`} style={{ width: "100%", aspectRatio: "16 / 9", objectFit: "cover",
-              borderRadius: "var(--radius-view)", border: "var(--hairline)", display: "block", background: "#1d1c1a" }} />
-              : <div style={{ width: "100%", aspectRatio: "16 / 9", borderRadius: "var(--radius-view)", border: "var(--hairline)",
-                  display: "grid", placeItems: "center", background: "var(--paper)" }}>
-                  <span className="muted" style={{ fontSize: 14 }}>{s.preparing ? "Preparing the scene… (about 2 min)" : STATUS[s.status]}</span></div>}
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <h3 style={{ fontSize: 20 }}>{s.name}</h3>
-              <span className="chip">{s.preparing ? <span className="dot ink pulse" /> : <span className={`dot ${s.status === "ready" ? "ink" : "pencil"}`} />}{STATUS[s.status]}</span>
+      {d && !d.script_imported && (
+        <p className="muted">The script is the source of truth: import it first (Script → Import from Scrivener), then link each
+          scene file to the scene it covers.</p>
+      )}
+      {d?.script.map((row) => (
+        <section key={row.id} style={{ display: "grid", gridTemplateColumns: "minmax(240px, 1fr) 2fr", gap: 24, padding: "20px 0", borderTop: "var(--hairline)" }}>
+          <div>
+            <span className="label">SCENE {row.order + 1}</span>
+            <h3 style={{ fontSize: 20 }}>{row.location || row.heading}</h3>
+            <p className="muted" style={{ fontSize: 14, margin: "4px 0 0" }}>{row.heading}</p>
+            {row.characters.length > 0 && <p className="muted" style={{ fontSize: 13 }}>{row.characters.join(", ")}</p>}
+          </div>
+          {row.scene_files.length ? (
+            <div className="grid-cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 16 }}>
+              {row.scene_files.map((f) => bySlug.get(f) && <SceneCard key={f} slug={slug} s={bySlug.get(f)!} />)}
             </div>
-            <span className="muted" style={{ fontSize: 14 }}>
-              {s.script_scenes.length ? s.script_scenes.map((x) => `${x.order + 1}. ${x.heading}`).join(" · ") : "Not linked to the script yet"}
-            </span>
-          </Link>
-        ))}
-      </div>
+          ) : <p className="muted" style={{ fontSize: 14, alignSelf: "center" }}>No scene file yet. Link one from its workspace, or add it in Blender.</p>}
+        </section>
+      ))}
+      {d && d.unlinked.length > 0 && (
+        <section style={{ marginTop: 40 }}>
+          <div className="section-head"><h3>Scene files not linked to the script</h3><span className="mono">open one to link it</span></div>
+          <div className="grid-cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" }}>
+            {d.unlinked.map((f) => bySlug.get(f) && <SceneCard key={f} slug={slug} s={bySlug.get(f)!} />)}
+          </div>
+        </section>
+      )}
+      {d && d.items.length === 0 && <p className="muted">No scene files yet (scenes/&lt;name&gt;/&lt;name&gt;.blend).</p>}
     </div>
   );
+}
+
+type Pending = { cams: Record<string, { state: CameraState; frame: number | null }>; marks: Record<string, number[]> };
+const EMPTY: Pending = { cams: {}, marks: {} };
+const r3 = (v: number[]) => v.map((x) => Math.round(x * 1000) / 1000);
+const same = (a: number[], b: number[]) => r3(a).every((x, i) => x === r3(b)[i]);
+
+/** Pending edits -> the ops apply_scene_edits.py understands (only what actually differs from the saved scene). */
+function toEdits(sheet: SceneSheet, p: Pending) {
+  const out: Record<string, unknown>[] = [];
+  for (const [name, { state, frame }] of Object.entries(p.cams)) {
+    const c = sheet.cameras.find((x) => x.name === name);
+    if (!c) continue;
+    const e: Record<string, unknown> = { op: "set_camera", camera: name, frame: c.move === "animated" ? frame : null };
+    if (!same(state.location, c.location)) e.location = r3(state.location);
+    if (!same(state.rotation_euler, c.rotation_euler)) e.rotation_euler = state.rotation_euler.map((x) => Math.round(x * 1e5) / 1e5);
+    if (Math.round(state.lens * 100) !== Math.round(c.lens * 100)) e.lens = Math.round(state.lens * 100) / 100;
+    if (Object.keys(e).length > 3) out.push(e);
+  }
+  for (const [coll, mark] of Object.entries(p.marks)) {
+    const ch = sheet.characters.find((x) => x.collection === coll);
+    if (ch?.mark && !same(mark, ch.mark)) out.push({ op: "move_mark", character: coll, location: r3(mark) });
+  }
+  return out;
+}
+
+function describe(e: Record<string, unknown>, sheet: SceneSheet) {
+  if (e.op === "move_mark") return `Move ${sheet.characters.find((c) => c.collection === e.character)?.name ?? e.character}'s mark`;
+  const parts = [e.location && "move", e.rotation_euler && "aim", e.lens !== undefined && `${e.lens} mm`].filter(Boolean);
+  return `${e.camera}: ${parts.join(", ")}${e.frame != null ? ` (key at ${e.frame})` : ""}`;
+}
+
+function useJob(id: string | null) {
+  return useQuery({ queryKey: ["job", id], enabled: !!id, queryFn: () => api<Job>(`/jobs/${id}/`),
+    refetchInterval: (q) => (q.state.data && ["done", "failed", "cancelled"].includes(q.state.data.status) ? false : 2500) });
 }
 
 export function SceneWorkspace() {
@@ -53,18 +119,61 @@ export function SceneWorkspace() {
   const d = q.data, sheet = d?.sheet_data;
   const [frame, setFrame] = useState(1);
   const [camName, setCamName] = useState<string | null>(null);
+  // pending edits with undo/redo; a drag (or a burst of lens changes) is one undo step
+  const [hist, setHist] = useState<{ past: Pending[]; now: Pending; future: Pending[]; key: string; at: number }>(
+    { past: [], now: EMPTY, future: [], key: "", at: 0 });
+  const pending = hist.now;
+  const change = (key: string, fn: (p: Pending) => Pending) => setHist((h) => {
+    const t = Date.now(), coalesce = key === h.key && t - h.at < 1500;
+    return { past: coalesce ? h.past : [...h.past, h.now], now: fn(h.now), future: [], key, at: t };
+  });
+  const undo = () => setHist((h) => h.past.length ? { past: h.past.slice(0, -1), now: h.past[h.past.length - 1], future: [h.now, ...h.future], key: "", at: 0 } : h);
+  const redo = () => setHist((h) => h.future.length ? { past: [...h.past, h.now], now: h.future[0], future: h.future.slice(1), key: "", at: 0 } : h);
+  const discard = () => setHist({ past: [], now: EMPTY, future: [], key: "", at: 0 });
   useEffect(() => { if (sheet) { setFrame(Math.round((sheet.frame_range[0] + sheet.frame_range[1]) / 4)); } }, [sheet?.scene]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || (e.target as HTMLElement).tagName === "INPUT") return;
+      e.preventDefault(); if (e.shiftKey) redo(); else undo();
+    };
+    addEventListener("keydown", k); return () => removeEventListener("keydown", k);
+  }, []);
   // which camera: the one you picked, else the shot under the playhead, else the scene camera
   const shotCam = sheet?.shots.find((s) => frame >= s.start && frame <= s.end)?.camera;
   const cam = useMemo(() => sheet?.cameras.find((c) => c.name === (camName ?? shotCam)) ?? sheet?.cameras.find((c) => c.active) ?? sheet?.cameras[0],
     [sheet, camName, shotCam]);
-  const camState: CameraState | null = cam ? cameraState(cam) : null;
+  const camState: CameraState | null = cam ? (pending.cams[cam.name]?.state ?? cameraState(cam)) : null;
+  const edits = useMemo(() => (sheet ? toEdits(sheet, pending) : []), [sheet, pending]);
+  const offsets = useMemo(() => Object.fromEntries((sheet?.characters ?? []).filter((c) => c.rig && c.mark && pending.marks[c.collection])
+    .map((c) => [c.rig!, pending.marks[c.collection].map((v, i) => v - c.mark![i])])), [sheet, pending]);
+  const setCam = (c: CameraState) => cam && change(`cam:${cam.name}`, (p) => ({ ...p, cams: { ...p.cams, [cam.name]: { state: c, frame: p.cams[cam.name]?.frame ?? frame } } }));
   const link = useMutation({
     mutationFn: (ids: string[]) => api(`/projects/${slug}/scenes/${item}/links/`, { method: "PUT", json: { script_scenes: ids } }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["scene", slug, item] }); qc.invalidateQueries({ queryKey: ["scenes", slug] }); },
   });
+  // Apply: write the edits into the .blend (a new revision) and refresh the scene
+  const [applyId, setApplyId] = useState<string | null>(null);
+  const applyJob = useJob(applyId);
+  const apply = useMutation({ mutationFn: () => api<Job>(`/projects/${slug}/scenes/${item}/apply/`, { json: { edits, source: d?.source } }),
+    onSuccess: (j) => setApplyId(j.id) });
+  useEffect(() => {
+    if (applyJob.data?.status === "done") { discard(); qc.invalidateQueries({ queryKey: ["scene", slug, item] }); qc.invalidateQueries({ queryKey: ["scenes", slug] }); }
+  }, [applyJob.data?.status]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const applying = !!applyId && !!applyJob.data && !["done", "failed", "cancelled"].includes(applyJob.data.status);
+  // Look: an EEVEE frame at the playhead, with the pending edits
+  const [view, setView] = useState<"draft" | "look">("draft");
+  const [look, setLook] = useState<{ id: string; frame: number; camera: string; n: number } | null>(null);
+  const lookJob = useJob(look?.id ?? null);
+  const lookReq = useMutation({
+    mutationFn: () => api<Job>(`/projects/${slug}/scenes/${item}/look/`, { json: { camera: cam!.name, frame, edits, source: d?.source } }),
+    onSuccess: (j) => { setLook({ id: j.id, frame, camera: cam!.name, n: edits.length }); setView("look"); },
+  });
+  const lookPng = lookJob.data?.status === "done" ? (lookJob.data.result as { png?: string }).png : undefined;
+  const lookStale = look && (look.frame !== frame || look.camera !== cam?.name || look.n !== edits.length);
+
   if (q.isLoading) return null;
   if (!d) return <p className="error">{(q.error as Error)?.message ?? "Scene not found"}</p>;
+  const err = (m: { error: unknown }) => (m.error as Error | null)?.message;
   return (
     <div>
       <div className="section-head">
@@ -74,6 +183,19 @@ export function SceneWorkspace() {
       </div>
       {!sheet ? <p className="muted">{d.preparing ? "Preparing the scene (scene sheet, Draft and thumbnail). This takes about two minutes the first time." : "This scene isn't prepared yet."}</p> : (
         <>
+          <div className="panel" style={{ padding: "10px 16px", marginBottom: 20, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <span className="label" style={{ margin: 0 }}>EDITS</span>
+            {applying ? <span className="chip"><span className="dot ink pulse" />Applying · {applyJob.data?.last_message || "starting"}</span>
+              : edits.length ? <span title={edits.map((e) => describe(e, sheet)).join("\n")}>{edits.length} pending: {edits.map((e) => describe(e, sheet)).join(" · ")}</span>
+              : <span className="muted">None. Drag the camera or a mark on the plan, or change the lens.</span>}
+            <span style={{ flex: 1 }} />
+            <button className="btn" onClick={undo} disabled={!hist.past.length || applying}>Undo</button>
+            <button className="btn" onClick={redo} disabled={!hist.future.length || applying}>Redo</button>
+            <button className="btn" onClick={discard} disabled={!edits.length || applying}>Discard</button>
+            <button className="btn btn-primary" onClick={() => apply.mutate()} disabled={!edits.length || applying || apply.isPending}>Apply to the scene</button>
+          </div>
+          {(err(apply) || applyJob.data?.status === "failed") && <p className="error">{err(apply) || applyJob.data?.error}</p>}
+          {applyJob.data?.status === "done" && <p className="muted">Applied: saved as revision {String((applyJob.data.result as { revision?: number }).revision ?? "")}.</p>}
           <div className="workspace-grid">
             <section className="panel" style={{ padding: 16 }}>
               <span className="label">SCRIPT</span>
@@ -93,19 +215,49 @@ export function SceneWorkspace() {
             </section>
             <section className="panel" style={{ padding: 16 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, gap: 12 }}>
-                <span className="label" style={{ margin: 0 }}>DRAFT · THROUGH</span>
-                <select className="select" value={cam?.name ?? ""} onChange={(e) => setCamName(e.target.value || null)}>
-                  <option value="">Follow the shot</option>
+                <div className="tabs" role="tablist">
+                  <button role="tab" aria-selected={view === "draft"} className={view === "draft" ? "on" : ""} onClick={() => setView("draft")}>Draft</button>
+                  <button role="tab" aria-selected={view === "look"} className={view === "look" ? "on" : ""} onClick={() => setView("look")}>Look</button>
+                </div>
+                <select className="select" value={camName ?? ""} onChange={(e) => setCamName(e.target.value || null)}>
+                  <option value="">Follow the shot ({cam?.name})</option>
                   {sheet.cameras.map((c) => <option key={c.name} value={c.name}>{c.name} · {c.lens} mm</option>)}
                 </select>
               </div>
-              {d.glb && camState && <DraftViewer glbUrl={blobStreamUrl(slug, d.glb)} sheet={sheet} camera={camState} sensor={cam!.sensor_width} frame={frame} />}
-              <p className="muted" style={{ fontSize: 13, marginBottom: 0 }}>Draft is for blocking and framing: shapes and flat colours. The true look (EEVEE) and editing arrive next.</p>
+              <div style={{ display: view === "draft" ? "block" : "none" }}>
+                {d.glb && camState && <DraftViewer glbUrl={blobStreamUrl(slug, d.glb)} sheet={sheet} camera={camState} sensor={cam!.sensor_width} frame={frame} offsets={offsets} />}
+              </div>
+              {view === "look" && (
+                <div>
+                  <div style={{ width: "100%", aspectRatio: `${sheet.resolution[0]} / ${sheet.resolution[1]}`, borderRadius: "var(--radius-view)",
+                    background: "#1d1c1a", display: "grid", placeItems: "center", overflow: "hidden" }}>
+                    {lookPng ? <img src={blobUrl(slug, lookPng)} alt={`Look at frame ${look?.frame}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      : <span style={{ color: "#bbb", fontSize: 14 }}>{lookJob.data?.status === "failed" ? lookJob.data.error
+                        : look ? "Rendering in EEVEE… (a few seconds once the GPU is warm, about a minute when cold)" : "Render the true look at the playhead."}</span>}
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 8 }}>
+                    <span className="mono" style={{ flex: 1 }}>{look ? `Look · frame ${look.frame} · ${look.camera}${look.n ? ` · with ${look.n} pending edit(s)` : ""}${lookStale ? " · out of date" : ""}` : "Look · EEVEE"}</span>
+                    <button className="btn" onClick={() => lookReq.mutate()} disabled={lookReq.isPending || !cam}>{look ? "Render again here" : "Render this frame"}</button>
+                  </div>
+                  {err(lookReq) && <p className="error">{err(lookReq)}</p>}
+                </div>
+              )}
+              <p className="muted" style={{ fontSize: 13, marginBottom: 0 }}>Draft is for blocking and framing: shapes and flat colours. Look renders the real frame.</p>
             </section>
             <section className="panel" style={{ padding: 16 }}>
               <span className="label">PLAN</span>
-              {camState && cam && <Plan sheet={sheet} camera={camState} sensor={cam.sensor_width} cameraName={cam.name} />}
-              {cam && <p className="mono" style={{ marginTop: 10 }}>{cam.name} · {cam.lens} mm{cam.dof.enabled ? ` · f/${cam.dof.f_stop}` : ""}{cam.dof.focus_bone ? ` · focus ${cam.dof.focus_bone}` : ""}</p>}
+              {camState && cam && <Plan sheet={sheet} camera={camState} sensor={cam.sensor_width} cameraName={cam.name} marks={pending.marks}
+                cameraEditable={cam.web_editable && !applying} onCamera={setCam}
+                onMark={applying ? undefined : (coll, m) => change(`mark:${coll}`, (p) => ({ ...p, marks: { ...p.marks, [coll]: m } }))} />}
+              {cam && camState && (
+                <div style={{ marginTop: 10, display: "grid", gap: 6 }}>
+                  <label className="mono" style={{ display: "flex", alignItems: "center", gap: 10 }}>Lens
+                    <input type="range" min={12} max={200} step={1} value={camState.lens} disabled={!cam.web_editable || applying}
+                      onChange={(e) => setCam({ ...camState, lens: +e.target.value })} style={{ flex: 1, margin: 0 }} aria-label="Lens" />
+                    <span style={{ width: 52, textAlign: "right" }}>{Math.round(camState.lens)} mm</span></label>
+                  <span className="mono">{cam.name}{cam.dof.enabled ? ` · f/${cam.dof.f_stop}` : ""}{cam.dof.focus_bone ? ` · focus ${cam.dof.focus_bone}` : ""}{cam.move === "animated" ? ` · animated: edits key frame ${pending.cams[cam.name]?.frame ?? frame}` : ""}</span>
+                </div>
+              )}
               {cam && !cam.web_editable && <p className="muted" style={{ fontSize: 13 }}>Edit this camera in Blender ({cam.edit_in_blender_reasons.join(", ")}).</p>}
             </section>
           </div>

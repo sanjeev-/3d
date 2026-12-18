@@ -29,6 +29,9 @@ class LocalStore:
     def put_bytes(self, data):
         h = hashlib.sha256(data).hexdigest(); (self.root / h).write_bytes(data); return h
 
+    def get_bytes(self, h):
+        return (self.root / h).read_bytes()
+
     def materialize(self, files, dest, paths=None):
         for p in (paths if paths is not None else files):
             (dest / p).parent.mkdir(parents=True, exist_ok=True)

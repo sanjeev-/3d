@@ -35,6 +35,8 @@ urlpatterns = [
     path("api/projects/<slug:slug>/scenes/<slug:item>/", prod.scene_detail),
     path("api/projects/<slug:slug>/scenes/<slug:item>/prepare/", prod.scene_prepare),
     path("api/projects/<slug:slug>/scenes/<slug:item>/links/", prod.scene_links),
+    path("api/projects/<slug:slug>/scenes/<slug:item>/apply/", prod.scene_apply),
+    path("api/projects/<slug:slug>/scenes/<slug:item>/look/", prod.scene_look),
     path("api/projects/<slug:slug>/changesets/", ch.project_changesets),
     path("api/changeset-items/<int:item_id>/<str:decision>/", ch.decide_item),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),

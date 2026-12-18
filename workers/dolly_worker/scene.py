@@ -10,7 +10,28 @@ import os
 import tempfile
 from pathlib import Path
 
-from .blender import SCRIPTS, Workspace, run
+from dolly_core.scenes import scene_source
+
+from .blender import SCRIPTS, BlenderError, Workspace, run
+
+
+def _workspace(store, inputs: dict, target: str, root: Path) -> Workspace:
+    remote = None
+    if os.environ.get("DOLLY_REMOTE_RENDER"):
+        from .remote_render import make_remote_renderer
+        remote = make_remote_renderer(store, inputs, target)
+    return Workspace(root, target, remote_render=remote)
+
+
+def apply_edits(blend: Path, edits: list, base_sheet: dict, scratch: Path, save: bool = True) -> dict:
+    """{"ok": True, "applied": [...]} or {"ok": False, "error": why}; nothing is written on a rejection."""
+    e, b = scratch / "edits.json", scratch / "base_sheet.json"
+    e.write_text(json.dumps(edits)); b.write_text(json.dumps(base_sheet))
+    out = run(blend, SCRIPTS / "apply_scene_edits.py", str(e), str(b), *([] if save else ["--no-save"]))
+    line = next((l for l in out.splitlines() if l.startswith("DOLLY_EDITS ")), None)
+    if not line:
+        raise BlenderError(out[-3000:])
+    return json.loads(line.split(" ", 1)[1])
 
 
 def run_scene_job(*, reporter, store, target: str, inputs: dict, source: str, frame_step: int = 2) -> dict:
@@ -18,29 +39,71 @@ def run_scene_job(*, reporter, store, target: str, inputs: dict, source: str, fr
         root = Path(td) / "project"
         reporter.heartbeat("Downloading the scene and what it links", progress=0.05)
         store.materialize(inputs, root)
-        blend = root / target
-        remote = None
-        if os.environ.get("DOLLY_REMOTE_RENDER"):
-            from .remote_render import make_remote_renderer
-            remote = make_remote_renderer(store, inputs, target)
-        ws = Workspace(root, target, remote_render=remote)
+        ws = _workspace(store, inputs, target, root)
         try:
-            reporter.heartbeat("Reading the scene", progress=0.15)
-            sheet_path = Path(td) / "sheet.json"
-            run(blend, SCRIPTS / "scene_sheet.py", str(sheet_path))
-            sheet = json.loads(sheet_path.read_text())
-            reporter.heartbeat("Exporting the Draft (3D preview)", progress=0.3)
-            glb = Path(td) / "draft.glb"
-            run(blend, SCRIPTS / "export_draft.py", str(glb), str(frame_step), timeout=1800)
-            reporter.heartbeat("Rendering a thumbnail", progress=0.8)
-            thumb = None
-            try:
-                w, h = sheet.get("resolution", [1920, 1080])
-                thumb = ws.preview("thumb", view="camera", size=(640, max(1, round(640 * h / w))))
-            except Exception as e:                       # a missing camera shouldn't lose the sheet and Draft
-                reporter.heartbeat(f"No thumbnail: {e}"[:200])
-            return {"source": source, "sheet": store.put_bytes(json.dumps(sheet).encode()),
-                    "glb": store.put_file(glb)[0], "thumb": store.put_file(thumb)[0] if thumb else None,
-                    "cameras": len(sheet.get("cameras", [])), "characters": [c["name"] for c in sheet.get("characters", [])]}
+            return _prepare(reporter, store, ws, Path(td), source, frame_step)
+        finally:
+            ws.cleanup()
+
+
+def _prepare(reporter, store, ws: Workspace, td: Path, source: str, frame_step: int) -> dict:
+    blend = ws.blend
+    reporter.heartbeat("Reading the scene", progress=0.15)
+    sheet_path = Path(td) / "sheet.json"
+    run(blend, SCRIPTS / "scene_sheet.py", str(sheet_path))
+    sheet = json.loads(sheet_path.read_text())
+    reporter.heartbeat("Exporting the Draft (3D preview)", progress=0.3)
+    glb = Path(td) / "draft.glb"
+    run(blend, SCRIPTS / "export_draft.py", str(glb), str(frame_step), timeout=1800)
+    reporter.heartbeat("Rendering a thumbnail", progress=0.8)
+    thumb = None
+    try:
+        w, h = sheet.get("resolution", [1920, 1080])
+        thumb = ws.preview("thumb", view="camera", size=(640, max(1, round(640 * h / w))))
+    except Exception as e:                       # a missing camera shouldn't lose the sheet and Draft
+        reporter.heartbeat(f"No thumbnail: {e}"[:200])
+    return {"source": source, "sheet": store.put_bytes(json.dumps(sheet).encode()),
+            "glb": store.put_file(glb)[0], "thumb": store.put_file(thumb)[0] if thumb else None,
+            "cameras": len(sheet.get("cameras", [])), "characters": [c["name"] for c in sheet.get("characters", [])]}
+
+
+def run_apply_job(*, reporter, store, target: str, inputs: dict, edits: list, base_sheet: str, frame_step: int = 2) -> dict:
+    """Apply your Scene-workspace edits, then re-prepare the scene (sheet, Draft, thumbnail) for its new version, so
+    the workspace refreshes at once. Django commits the new .blend as a revision."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td) / "project"
+        reporter.heartbeat("Downloading the scene", progress=0.05)
+        store.materialize(inputs, root)
+        blend = root / target
+        old = store.put_file(blend)[0]
+        res = apply_edits(blend, edits, json.loads(store.get_bytes(base_sheet)), Path(td))
+        if not res["ok"]:
+            return {"applied": False, "error": res["error"], "message": res["error"]}
+        new = store.put_file(blend)[0]
+        new_inputs = dict(inputs, **{target: new})
+        reporter.heartbeat(f"Applied {len(res['applied'])} edit(s); refreshing the scene", progress=0.2)
+        ws = _workspace(store, new_inputs, target, root)
+        try:
+            prepared = _prepare(reporter, store, ws, Path(td), scene_source(new_inputs), frame_step)
+        finally:
+            ws.cleanup()
+        return {"applied": True, "path": target, "old": old, "new": new, "edits": len(res["applied"]), **prepared}
+
+
+def run_look(*, store, target: str, inputs: dict, edits: list, base_sheet: str | None, camera: str, frame: int,
+             width: int = 960, height: int = 540) -> dict:
+    """An EEVEE frame through ``camera`` at ``frame``, with pending edits applied to a throwaway copy (runs on GPU)."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td) / "project"
+        store.materialize(inputs, root)
+        blend = root / target
+        if edits:
+            res = apply_edits(blend, edits, json.loads(store.get_bytes(base_sheet)), Path(td))
+            if not res["ok"]:
+                return {"ok": False, "error": res["error"]}
+        ws = Workspace(root, target)
+        try:
+            png = ws.preview("look", view="camera", engine="EEVEE", size=(width, height), frame=frame, camera=camera)
+            return {"ok": True, "png": store.put_file(png)[0]}
         finally:
             ws.cleanup()

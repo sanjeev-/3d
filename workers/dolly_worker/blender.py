@@ -72,12 +72,14 @@ class Workspace:
         run(self.blend, SCRIPTS / "inspect_blend.py", str(out))
         return json.loads(out.read_text())
 
-    def preview(self, name: str, view: str = "three_quarter", engine: str = "EEVEE", size=(640, 800)) -> Path:
+    def preview(self, name: str, view: str = "three_quarter", engine: str = "EEVEE", size=(640, 800),
+                frame: int | None = None, camera: str | None = None) -> Path:
         out = self.scratch / f"{name}.png"
         if self.remote_render is not None:
-            out.write_bytes(self.remote_render(self.blend, view, engine, size))
+            out.write_bytes(self.remote_render(self.blend, view, engine, size, frame, camera))
             return out
-        run(self.blend, SCRIPTS / "render_preview.py", str(out), view, engine, str(size[0]), str(size[1]))
+        run(self.blend, SCRIPTS / "render_preview.py", str(out), view, engine, str(size[0]), str(size[1]),
+            str(frame) if frame is not None else "-", camera or "-")
         if not out.exists():
             raise BlenderError(f"preview {name} was not written")
         return out

@@ -10,4 +10,5 @@ class ProductionConfig(AppConfig):
         from . import builders
         BUILDERS.update({"agent.character": builders.agent, "agent.setting": builders.agent,
                          "derive.preview": builders.preview,
-                         "derive.scene": builders.scene})
+                         "derive.scene": builders.scene, "scene.apply_edits": builders.apply_edits,
+                         "render.look": builders.look})

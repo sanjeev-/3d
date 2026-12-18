@@ -9,10 +9,11 @@ def make_remote_renderer(store, inputs: dict, target: str, app: str = "dolly-wor
     import modal
     render = modal.Function.from_name(app, fn)
 
-    def renderer(blend: Path, view: str, engine: str, size) -> bytes:
+    def renderer(blend: Path, view: str, engine: str, size, frame=None, camera=None) -> bytes:
         h, _ = store.put_file(blend)
         files = dict(inputs, **{target: h})
-        png_hash = render.remote(target=target, inputs=files, view=view, engine=engine, width=size[0], height=size[1])
+        png_hash = render.remote(target=target, inputs=files, view=view, engine=engine, width=size[0], height=size[1],
+                                 frame=frame, camera=camera)
         return store.get_bytes(png_hash)
 
     return renderer

@@ -94,7 +94,7 @@ def test_agent_job_renders_remotely_when_there_is_no_gpu(tmp_path, monkeypatch):
     calls = []
 
     def fake_factory(store_, inputs, target):
-        def render(blend, view, engine, size):
+        def render(blend, view, engine, size, frame=None, camera=None):
             calls.append((Path(blend).name, view, size))
             return Workspace(Path(blend).parents[2], target).preview("x", view=view, engine="WORKBENCH", size=(160, 200)).read_bytes()
         return render

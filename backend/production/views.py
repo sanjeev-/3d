@@ -204,9 +204,21 @@ def _scene_entries(p, store, request=None):
 
 @api_view(["GET"])
 def scenes(request, slug):
+    """Scenes in screenplay order (the script is the source of truth), each with the scene files linked to it, plus
+    any scene files not linked to the script yet."""
     p = project_for(request, slug)
     entries, imp = _scene_entries(p, store_from_env(), request)
-    return Response({"items": entries, "script_imported": bool(imp)})
+    script = []
+    if imp:
+        files_for = {}
+        for e in entries:
+            for link in e["script_scenes"]:
+                files_for.setdefault(link["id"], []).append(e["slug"])
+        script = [{"id": str(s.dolly_id), "order": s.order, "heading": s.heading, "location": s.location,
+                   "time_of_day": s.time_of_day, "characters": s.characters, "scene_files": files_for.get(str(s.dolly_id), [])}
+                  for s in imp.scenes.all()]
+    unlinked = [e["slug"] for e in entries if not e["script_scenes"]]
+    return Response({"items": entries, "script_imported": bool(imp), "script": script, "unlinked": unlinked})
 
 
 @api_view(["GET"])
@@ -255,3 +267,28 @@ def scene_links(request, slug, item):
     spec_ = dict(e["spec"], script_scenes=ids[:50])
     rev = save_spec(p, "scene", item, spec_, request.user, store)
     return Response({"revision": rev, "spec": spec_})
+
+
+
+@api_view(["POST"])
+def scene_apply(request, slug, item):
+    """Write pending Scene-workspace edits into the .blend: {"edits": [...], "source": <the version they were made on>}."""
+    p = project_for(request, slug)
+    try:
+        job = start_job(p, "scene.apply_edits", user=request.user, target=f"scenes/{item}",
+                        params={"edits": request.data.get("edits"), "source": request.data.get("source")})
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
+def scene_look(request, slug, item):
+    """A Look frame: {"camera", "frame", "edits": [...pending], "source"}; the job's result has the PNG."""
+    p = project_for(request, slug)
+    try:
+        job = start_job(p, "render.look", user=request.user, target=f"scenes/{item}",
+                        params={k: request.data.get(k) for k in ("camera", "frame", "edits", "source")})
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
