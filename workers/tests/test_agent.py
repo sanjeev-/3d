@@ -111,3 +111,21 @@ def test_reporter_accepts_any_data_keys(monkeypatch):
     r.emit("started", kind="character", type="weird", target="characters/viktor")
     body = json.loads(sent[0]["MessageBody"])
     assert body["type"] == "started" and body["data"]["kind"] == "character" and body["data"]["type"] == "weird"
+
+
+SCENE_ROOT = REPO / "scratch/dolly_import/poc_mystery_remake"
+
+
+@pytest.mark.skipif(not (SCENE_ROOT / "scenes/sh010/sh010.blend").exists(), reason="needs the staged POC import")
+def test_scene_job_makes_sheet_draft_and_thumbnail(tmp_path):
+    from dolly_worker.scene import run_scene_job
+    store = LocalStore(tmp_path / "blobs")
+    inputs = {}
+    for rel in ("scenes/sh010/sh010.blend", "settings/lounge/lounge.blend"):
+        inputs[rel] = store.put_file(SCENE_ROOT / rel)[0]
+    out = run_scene_job(reporter=Recorder(), store=store, target="scenes/sh010/sh010.blend", inputs=inputs, source="src-1")
+    sheet = json.loads((store.root / out["sheet"]).read_bytes())
+    assert out["source"] == "src-1" and out["cameras"] == 1 and out["characters"] == ["Viktor"]
+    assert sheet["shots"][0]["implicit"] and sheet["cameras"][0]["lens"] == 70.0
+    assert (store.root / out["glb"]).read_bytes()[:4] == b"glTF"
+    assert out["thumb"] and (store.root / out["thumb"]).read_bytes()[:4] == b"\x89PNG"

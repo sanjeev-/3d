@@ -79,3 +79,5 @@ export type ChangeItem = {
 };
 export type Changeset = { id: number; job: string | null; target: string; summary: string; status: "open" | "closed"; created: string; items: ChangeItem[] };
 export const blobUrl = (slug: string, h: string) => `/api/projects/${slug}/blob/${h}/`;
+/** For fetch()/three.js loaders: streamed through the API (same origin), not redirected to S3. */
+export const blobStreamUrl = (slug: string, h: string) => `/api/projects/${slug}/blob/${h}/?stream=1`;

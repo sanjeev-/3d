@@ -20,6 +20,7 @@ JOB_TYPES: Dict[str, tuple[str, str]] = {
     "agent.character": ("dolly-workers", "agent_job"),
     "agent.setting": ("dolly-workers", "agent_job"),
     "derive.preview": ("dolly-workers", "derive_preview"),
+    "derive.scene": ("dolly-workers", "derive_scene"),
 }
 # job type -> (project, target, params, store) -> extra spawn kwargs. Workers never read the database, so everything
 # a job needs (its input files as {path: hash}, the spec, the style guide) is resolved here when it starts.
@@ -101,9 +102,9 @@ def apply_event(ev: dict) -> bool:
         job.status = Job.Status.WAITING_APPROVAL if has_pending else Job.Status.DONE
         if data.get("cost_usd") is not None:
             job.cost_usd = data["cost_usd"]
-        if job.type == "derive.preview":
+        if job.type in ("derive.preview", "derive.scene"):
             from production.models import DerivedFile
-            for k in ("preview", "inspect"):
+            for k in ("preview", "inspect", "sheet", "glb", "thumb"):
                 if data.get(k) and data.get("source"):
                     DerivedFile.objects.update_or_create(project=job.project, source_hash=data["source"], kind=k,
                                                          defaults={"blob": data[k], "job": job})

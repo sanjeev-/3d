@@ -96,6 +96,16 @@ def render_png(target: str, inputs: dict, view: str = "three_quarter", engine: s
             ws.cleanup()
 
 
+@app.function(image=blender, secrets=[AWS], cpu=4.0, memory=8192, timeout=2400, env={"DOLLY_REMOTE_RENDER": "1"})
+def derive_scene(job_id: str, target: str, inputs: dict, source: str):
+    """Scene sheet + Draft GLB (CPU, ~1 min and ~2.5 GB for sh010) and a thumbnail through the scene camera (GPU)."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.events import job
+    from dolly_worker.scene import run_scene_job
+    with job(job_id, target=target) as r:
+        r.result = run_scene_job(reporter=r, store=store_from_env(), target=target, inputs=inputs, source=source)
+
+
 @app.function(image=blender, secrets=[AWS], gpu="L4", timeout=1800)
 def derive_preview(job_id: str, target: str, inputs: dict, kind: str):
     from dolly_core.config import store_from_env

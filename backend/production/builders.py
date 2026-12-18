@@ -29,3 +29,17 @@ def preview(project, target, params):
     kind, slug, store, files, entry = _resolve(project, target)
     params["source"] = entry["blend_hash"]
     return {"target": entry["blend"], "inputs": inputs_for(files, kind, slug), "kind": kind}
+
+
+def scene(project, target, params):
+    from .services import catalog, scene_inputs, scene_source
+    area, _, slug = target.partition("/")
+    if area != "scenes" or not slug:
+        raise ValueError(f"target must be scenes/<slug>, not {target!r}")
+    files = files_at(project)
+    entry = next((e for e in catalog(project, "scene", None, files) if e["slug"] == slug), None)
+    if not entry or not entry["blend"]:
+        raise ValueError(f"{target} has no .blend file")
+    inputs = scene_inputs(files, slug)
+    params["source"] = scene_source(inputs)
+    return {"target": entry["blend"], "inputs": inputs, "source": params["source"]}

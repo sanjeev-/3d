@@ -156,4 +156,102 @@ def blob(request, slug, h):
              or ChangesetItem.objects.filter(Q(preview_before=h) | Q(preview_after=h) | Q(new_hash=h), changeset__project=p).exists())
     if not owned:
         return Response(status=status.HTTP_404_NOT_FOUND)
-    return HttpResponseRedirect(store_from_env().presigned_url(h))
+    store = store_from_env()
+    if request.query_params.get("stream"):
+        # for fetch()/XHR (the Draft GLB): same origin, so no S3 CORS rule is needed. Blobs are content-addressed and
+        # never change, so the browser may cache them forever.
+        from django.http import StreamingHttpResponse
+        obj = store.s3.get_object(Bucket=store.bucket, Key=store.blob_key(h))
+        resp = StreamingHttpResponse(obj["Body"].iter_chunks(1 << 20), content_type="application/octet-stream")
+        resp["Content-Length"] = str(obj["ContentLength"])
+        resp["Cache-Control"] = "private, max-age=31536000, immutable"
+        return resp
+    return HttpResponseRedirect(store.presigned_url(h))
+
+
+# ---------- scenes (phase 4a) ----------
+MAX_AUTO_PREPARE = 3
+
+
+def _scene_entries(p, store, request=None):
+    from .services import scene_inputs, scene_source
+    files = files_at(p) if p.head_revision else {}
+    entries = catalog(p, "scene", store, files)
+    sources = {e["slug"]: scene_source(scene_inputs(files, e["slug"])) for e in entries if e["blend"]}
+    derived = {(d.source_hash, d.kind): d.blob
+               for d in DerivedFile.objects.filter(project=p, source_hash__in=list(sources.values()))}
+    running = {j.target for j in Job.objects.filter(project=p, type="derive.scene").exclude(status__in=list(Job.FINISHED))}
+    imp = current_import(p)
+    script = {str(s.dolly_id): s for s in imp.scenes.all()} if imp else {}
+    started = 0
+    for e in entries:
+        t = f"scenes/{e['slug']}"
+        src = sources.get(e["slug"])
+        e.update(target=t, source=src, thumb=derived.get((src, "thumb")), sheet=derived.get((src, "sheet")),
+                 glb=derived.get((src, "glb")))
+        e["preparing"] = t in running
+        if src and not e["sheet"] and not e["preparing"] and request is not None and started < MAX_AUTO_PREPARE:
+            try:                                           # opening Scenes prepares anything not ready (a few at a time)
+                start_job(p, "derive.scene", user=request.user, target=t)
+                e["preparing"], started = True, started + 1
+            except ValueError:
+                pass
+        links = [x for x in e["spec"].get("script_scenes", []) if isinstance(x, str)]
+        e["script_scenes"] = [{"id": x, "order": script[x].order, "heading": script[x].heading} for x in links if x in script]
+        e["status"] = "ready" if e["sheet"] else ("preparing" if e["preparing"] else ("no .blend" if not e["blend"] else "not prepared"))
+    return entries, imp
+
+
+@api_view(["GET"])
+def scenes(request, slug):
+    p = project_for(request, slug)
+    entries, imp = _scene_entries(p, store_from_env(), request)
+    return Response({"items": entries, "script_imported": bool(imp)})
+
+
+@api_view(["GET"])
+def scene_detail(request, slug, item):
+    """The scene, its Scene sheet (if prepared) and its linked screenplay scenes with their text."""
+    import json as _json
+    p = project_for(request, slug)
+    store = store_from_env()
+    entries, imp = _scene_entries(p, store)
+    e = next((x for x in entries if x["slug"] == item), None)
+    if not e:
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    sheet = _json.loads(store.get_bytes(e["sheet"])) if e["sheet"] else None
+    script = []
+    if imp:
+        by_id = {str(s.dolly_id): s for s in imp.scenes.prefetch_related("elements")}
+        for link in e["script_scenes"]:
+            sc = by_id[link["id"]]
+            script.append({"id": link["id"], "order": sc.order, "heading": sc.heading,
+                           "elements": [{"type": el.type, "text": el.text} for el in sc.elements.all()]})
+    choices = [{"id": str(s.dolly_id), "order": s.order, "heading": s.heading} for s in imp.scenes.all()] if imp else []
+    return Response({**e, "sheet_data": sheet, "script": script, "script_choices": choices})
+
+
+@api_view(["POST"])
+def scene_prepare(request, slug, item):
+    p = project_for(request, slug)
+    try:
+        job = start_job(p, "derive.scene", user=request.user, target=f"scenes/{item}")
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["PUT"])
+def scene_links(request, slug, item):
+    """Link a scene .blend to the screenplay scenes it covers: {"script_scenes": [dolly_id, ...]} (a new revision)."""
+    p = project_for(request, slug)
+    store = store_from_env()
+    e = next((x for x in catalog(p, "scene", store) if x["slug"] == item), None)
+    if not e:
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    ids = request.data.get("script_scenes")
+    if not isinstance(ids, list) or not all(isinstance(x, str) for x in ids):
+        return Response({"detail": "script_scenes must be a list of scene ids"}, status=status.HTTP_400_BAD_REQUEST)
+    spec_ = dict(e["spec"], script_scenes=ids[:50])
+    rev = save_spec(p, "scene", item, spec_, request.user, store)
+    return Response({"revision": rev, "spec": spec_})

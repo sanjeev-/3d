@@ -196,3 +196,17 @@ select.select { height: 40px; border: var(--hairline); border-radius: var(--radi
   font: 500 14px var(--font-ui); color: var(--ink); }
 .menu button:hover { background: var(--mist); }
 .menu button small { display: block; font-weight: 400; color: var(--lead); margin-top: 2px; }
+
+/* scene workspace timeline */
+input[type=range] { accent-color: var(--ink); }
+.track { display: grid; grid-template-columns: 160px 1fr; align-items: center; min-height: 34px; border-top: 1px solid #F1F0EC; gap: 12px; }
+.track .name { font-weight: 500; font-size: 14px; color: var(--graphite); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lane { position: relative; height: 22px; }
+.clip { position: absolute; top: 0; height: 22px; border-radius: 999px; background: var(--mist); font-size: 12px; padding: 0 10px;
+  white-space: nowrap; overflow: hidden; line-height: 22px; color: var(--graphite); }
+.key { position: absolute; top: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--ink); margin-left: -4.5px; }
+.playhead { position: absolute; top: -6px; bottom: -6px; width: 1.5px; background: var(--ink); pointer-events: none; }
+.workspace-grid { display: grid; grid-template-columns: 280px minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
+.script-col { max-height: 560px; overflow: auto; font: 400 13px/1.5 var(--font-mono); }
+.script-col .el { margin: 0 0 8px; } .script-col .scene_heading { font-weight: 700; }
+.script-col .character { margin: 12px 0 0 25%; } .script-col .dialogue { margin: 0 8% 8px 12%; } .script-col .parenthetical { margin-left: 18%; }
