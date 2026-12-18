@@ -31,6 +31,7 @@ INSTALLED_APPS = [
     "accounts",
     "projects",
     "jobs",
+    "screenplay",
 ]
 
 MIDDLEWARE = [
@@ -70,6 +71,8 @@ TIME_ZONE = "UTC"
 USE_I18N = True
 USE_TZ = True
 STATIC_URL = "static/"
+DATA_UPLOAD_MAX_NUMBER_FILES = 5000          # a .scriv folder upload is many small files
+DATA_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
 # The browser app is served from the same origin (Vite proxies /api in dev), so plain session auth + CSRF.

@@ -1,7 +1,7 @@
 # Dolly — design document
 
 *Status: draft, agreed in planning 2026-12-17. No code written yet.*
-*Visual design: see [DOLLY_DESIGN_SYSTEM.md](DOLLY_DESIGN_SYSTEM.md). Mascot: a stylized baby sheep with a camera strapped to it.*
+*Visual design: see [DOLLY_DESIGN_SYSTEM.md](DOLLY_DESIGN_SYSTEM.md). Mascot: a pixel-art sheep in sunglasses; hovering the logo rolls a horizontal dolly shot.*
 
 ## 1. Summary
 
@@ -514,7 +514,9 @@ Mac: Dolly helper (localhost) ── Blender add-on, Scrivener import/save
 - **Internal `Screenplay` type.** Scenes made of elements (scene heading, action, character, dialogue,
   parenthetical, transition), each scene with a stable Dolly ID. Stored as JSON and convertible to and from Fountain.
   Characters and locations for the cross-references come from character cues and scene headings.
-- **Import from Scrivener** (read, on demand). The helper uploads the `.scriv`. A job parses the binder (the one
+- **Import from Scrivener** (read, on demand). The `.scriv` comes from the project's own files, or you upload the
+  `.scriv` folder from the browser (the upload is also saved as a new project revision); later the Mac helper can do
+  this for you. Django parses the binder (the one
   `*.scrivx` file; Scrivener renames it to match the package, so never look it up by name) and the `content.rtf` of
   each script-mode document in the Draft folder.
   - **Element types come from paragraph geometry, not named styles.** Scrivener's built-in Screenplay format uses no
@@ -651,7 +653,7 @@ read-only until each project is verified.
 | 0 | Repo and migration | **Done 2026-12-17.** `core/` (`dolly_core`: storage + importer + `dolly` CLI). `dolly import` with dependency scan, `.blend` relinking and headless verification. `served`, `the_stranger` and `poc_mystery_remake` are imported (blobs in `dolly-dev/`, revision 1 in Postgres); a partial download of `sh010` opens with every link resolved. |
 | 1 | Storage and backend | **Done 2026-12-18.** `backend/` Django 5.2 + DRF, configured only by env vars, with Postgres 16 (docker compose, port 5433, container `dolly-db`). Postgres holds projects, orgs and revisions (path → hash per file). Commits lock the project row and reject stale heads and missing blobs; tested with two concurrent writers. `manage.py import_project` (stage, verify, upload blobs, record revision 1) and `adduser`. Session login/logout with CSRF, org scoping on every project query, and a read API for projects, revisions, files and a per-area summary. Nightly `pg_dump` backup to S3 via launchd; restore tested. The prod image (`backend/Dockerfile`) builds. |
 | 2 | Shell and Jobs | **Done 2026-12-18.** `frontend/`: Vite + React 18 + TypeScript + TanStack Query, built to `DOLLY_DESIGN_SYSTEM.md` (tokens, hand-drawn take circle on the rail, mini loop row while jobs run, Dolly mascot). Login → Projects → project shell (name top left opens Meta; rail: Scenes, Script, Characters/Settings, Style, Jobs). Scenes/Script/Characters/Settings/Style show what the project holds until their phases land. Jobs view: status, last update and age, progress, duration, cancel and retry, and an event history panel, all live over SSE. `backend/jobs`: `Job`/`JobEvent` in Postgres, `consume_events` (SQS → Postgres, idempotent), stuck detection (3 min without a heartbeat, confirmed with Modal), cancel via the S3 inbox. `workers/`: `dolly_worker.events` reporter and a `demo.sleep` job (app `dolly-workers`). Verified live: done, failed, cancelled, and Running → Done in the browser without reloading. `tools/dolly-dev` runs the whole stack. |
-| 3 | Screenplay | `Screenplay` model, Scrivener and FDX import with per-scene diff, Script view (screenplay reader, beat sheet) |
+| 3 | Screenplay | **Done 2026-12-18.** `dolly_core.screenplay`: reads a `.scriv` (every script-mode document in the Draft folder, in binder order) into scenes and typed elements, matching the FDX answer key 129/129; heading parsing (int/ext, location, time); cue names; lint; Fountain export; FDX reader; scene matching across imports (text, heading, position) so scene IDs stay stable; element-level diffs. `backend/screenplay`: each import is a snapshot (`ScreenplayImport` → `ScriptScene` → `ScriptElement`, plus `RemovedScene`); import from the project's own `.scriv`, or upload a `.scriv` folder from the browser (which also commits it as a new project revision); beat sheet with three frameworks; Fountain download. Script view: Screenplay (scene list with change markers, formatted reader, show-what-changed diff), Beat sheet (link scenes, notes), Notes (characters, locations, formatting checks). |
 | 4 | Blender workers + Scene sheet | Materialise, cache volume, thumbnails; `scene.extract_sheet`, `derive.glb`, `derive.plan`, warm `render.look_frame`, `render.playblast`; Scenes list |
 | 4b | Scene workspace (read) | Script column, timeline, plan view, viewer with Draft / Look / Rendered, all tied to the playhead; dialogue alignment |
 | 4c | Scene workspace (edit) | Typed edit operations, pending list with undo/redo, Draft showing pending edits, `scene.apply_edits`, Look with pending edits |

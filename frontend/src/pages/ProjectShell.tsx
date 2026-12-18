@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Outlet, useParams } from "react-router-dom";
 import { api, type Job, type Project } from "../api";
 import { LoopRow, TakeCircle } from "../doodles";
+import DollyLogo from "../PixelSheep";
 import { useJobStream } from "../useJobStream";
 import { UserMenu } from "./Projects";
 
@@ -31,7 +32,10 @@ export default function ProjectShell() {
   return (
     <div className="shell">
       <header className="topbar">
-        <Link to="meta" className="project-name" title="Project details">{project.data?.title ?? slug}</Link>
+        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          <Link to="/" title="All projects"><DollyLogo px={2} width={72} /></Link>
+          <Link to="meta" className="project-name" title="Project details">{project.data?.title ?? slug}</Link>
+        </div>
         <div className="right">
           {stuck > 0 && <Link to="jobs" className="chip"><span className="dot" />{stuck} stuck</Link>}
           {running > 0 && <Link to="jobs" className="chip mist"><LoopRow label="Jobs running" />{running} running</Link>}

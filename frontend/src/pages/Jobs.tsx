@@ -20,7 +20,7 @@ function StatusChip({ job, loop = false }: { job: Job; loop?: boolean }) {
   const s = STATUS[job.status];
   return (
     <span className="chip" style={{ fontWeight: job.status === "stuck" || job.status === "failed" ? 600 : 400 }}>
-      {s.dot === "loop" ? (loop ? <LoopRow label="Running" /> : <span className="dot ink" />) : <span className={`dot ${s.dot === "marigold" ? "" : s.dot}`} />}
+      {s.dot === "loop" ? (loop ? <LoopRow label="Running" /> : <span className="dot ink pulse" />) : <span className={`dot ${s.dot === "marigold" ? "" : s.dot}`} />}
       {job.cancel_requested && !["cancelled", "done", "failed"].includes(job.status) ? "Cancelling" : s.label}
     </span>
   );

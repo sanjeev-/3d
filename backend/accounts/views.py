@@ -10,7 +10,7 @@ from .models import orgs_for
 
 
 def me_payload(user):
-    return {"username": user.username,
+    return {"authenticated": True, "username": user.username,
             "orgs": [{"slug": o.slug, "name": o.name} for o in orgs_for(user)]}
 
 
@@ -48,5 +48,10 @@ class LogoutView(APIView):
 
 
 class MeView(APIView):
+    """Who's logged in. 200 either way, so a logged-out page load isn't a console error."""
+    permission_classes = [AllowAny]
+
     def get(self, request):
+        if not request.user.is_authenticated:
+            return Response({"authenticated": False, "username": None, "orgs": []})
         return Response(me_payload(request.user))

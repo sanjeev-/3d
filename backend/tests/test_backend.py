@@ -110,8 +110,8 @@ def test_login_csrf_logout_flow(films):
     assert c.post("/api/auth/login/", {"username": "bob", "password": "nope"}, format="json",
                   HTTP_X_CSRFTOKEN=token).status_code == 400
     r = c.post("/api/auth/login/", {"username": "bob", "password": "pw-123456!"}, format="json", HTTP_X_CSRFTOKEN=token)
-    assert r.status_code == 200 and r.json()["orgs"] == [{"slug": "bob-studio", "name": "Bob Studio"}]
+    assert r.status_code == 200 and r.json()["authenticated"] and r.json()["orgs"] == [{"slug": "bob-studio", "name": "Bob Studio"}]
     token = c.cookies["csrftoken"].value
     assert [p["slug"] for p in c.get("/api/projects/").json()] == ["film_b"]
     assert c.post("/api/auth/logout/", HTTP_X_CSRFTOKEN=token).status_code == 204
-    assert c.get("/api/auth/me/").status_code == 403
+    assert c.get("/api/auth/me/").json() == {"authenticated": False, "username": None, "orgs": []}

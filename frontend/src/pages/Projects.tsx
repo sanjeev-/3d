@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { api, type Project } from "../api";
-import Mascot from "../Mascot";
+import DollyLogo from "../PixelSheep";
 import { useMe } from "../main";
 import { ago } from "../time";
 
@@ -27,10 +27,7 @@ export default function Projects() {
   return (
     <main style={{ padding: "40px var(--page-pad) var(--page-pad)", maxWidth: 1400, margin: "0 auto" }}>
       <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 56 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-          <Mascot width={64} trail={false} />
-          <span style={{ font: "600 22px var(--font-display)", letterSpacing: "-0.03em", color: "var(--ink)" }}>Dolly</span>
-        </div>
+        <DollyLogo px={3} width={132} label="Dolly" />
         <UserMenu />
       </header>
       <div className="section-head">

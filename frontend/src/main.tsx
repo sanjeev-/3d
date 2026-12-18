@@ -10,6 +10,7 @@ import ProjectShell from "./pages/ProjectShell";
 import Meta from "./pages/Meta";
 import Area from "./pages/Area";
 import Jobs from "./pages/Jobs";
+import Script from "./pages/Script";
 
 const qc = new QueryClient({
   defaultOptions: { queries: { retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2, staleTime: 10_000 } },
@@ -18,10 +19,10 @@ const qc = new QueryClient({
 export function useMe() {
   return useQuery<Me | null>({
     queryKey: ["me"],
-    queryFn: () => api<Me>("/auth/me/").catch((e) => {
-      if (e instanceof ApiError && e.status === 403) return null;
-      throw e;
-    }),
+    queryFn: async () => {
+      const me = await api<Me>("/auth/me/");
+      return me.authenticated ? me : null;
+    },
     staleTime: 60_000,
   });
 }
@@ -43,7 +44,7 @@ function App() {
         <Route index element={<Navigate to="scenes" replace />} />
         <Route path="meta" element={<Meta />} />
         <Route path="scenes" element={<Area area="scenes" />} />
-        <Route path="script" element={<Area area="screenplay" />} />
+        <Route path="script" element={<Script />} />
         <Route path="characters" element={<Area area="characters" />} />
         <Route path="settings" element={<Area area="settings" />} />
         <Route path="style" element={<Area area="style" />} />

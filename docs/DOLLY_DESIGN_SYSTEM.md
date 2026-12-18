@@ -13,7 +13,7 @@ Design rules for **Dolly**, a 2D/3D animation tool built around modal editing (O
 1. **One doodle per view.** A screen, panel, card or dialog gets **at most one** curly, hand-drawn line. If two want in, the less important one becomes a straight line or goes away.
 2. **Lines, never fills.** Doodles are ink strokes only: about 2 px, round caps, round joins, `fill: none`, color `#121211`. Never fill a doodle, never color it, never put it behind text, never use it as a background pattern or texture.
 3. **Circle the take.** The selected item (current mode, chosen option, active take) is shown by a **hand-drawn circle** around it, like a director circling the good take on a camera report. The text inside also turns ink and bold.
-4. **Marigold is a dot.** The pop color appears almost only as a **dot or small solid mark**: the current frame, recording, the dot on the primary button, the selected keyframe, Dolly's cheek. Never use marigold for large backgrounds, body text, borders of big areas or decoration.
+4. **Marigold is a dot.** The pop color appears almost only as a **dot or small solid mark**: the current frame, recording, the dot on the primary button, the selected keyframe, Dolly's cheek pixel. Never use marigold for large backgrounds, body text, borders of big areas or decoration.
 
 When in doubt: remove the doodle, keep the grid.
 
@@ -32,7 +32,7 @@ When in doubt: remove the doodle, keep the grid.
 | `pencil` | `#B9B6AF` | Future/dashed paths, inactive keyframes, ticks, disabled marks | 2.0 : 1, never for text |
 | `lead` | `#6B6862` | Secondary text, labels, captions, unselected modes | 5.4 : 1 ✓ |
 | `graphite` | `#3A3935` | Body text, notes | 11.2 : 1 ✓ |
-| `ink` | `#121211` | Headings, primary text, every doodle, Dolly's face, primary button fill | 18.1 : 1 ✓ |
+| `ink` | `#121211` | Headings, primary text, every doodle, Dolly's outline and sunglasses, primary button fill | 18.1 : 1 ✓ |
 | `marigold` | `#D47A3E` | **Dots only** (see law 4) | 3.0 : 1, never for text |
 | `marigold-700` | `#A0531F` | The only way to write text "in marigold": frame numbers, small highlighted labels, rule numbers | 5.4 : 1 ✓ |
 | `blush` | `#F8E4D4` | Rare soft tint (a highlighted row). Use sparingly or not at all. | — |
@@ -97,10 +97,9 @@ Type scale (px): **200 · 62 · 38 · 22 · 20 · 17 · 15 · 14 · 13 · 12 · 
 
 | Doodle | Used for | Spec |
 |---|---|---|
-| **Loop-de-loop line** | Motion paths, Dolly's trail, the hero illustration | A line with upright loops (a prolate cycloid). Solid ink for the past, dashed `pencil` (`stroke-dasharray: 1 8`) for the future. Small `pencil` dots along it mark frames. |
+| **Loop-de-loop line** | Motion paths, hero illustrations | A line with upright loops (a prolate cycloid). Solid ink for the past, dashed `pencil` (`stroke-dasharray: 1 8`) for the future. Small `pencil` dots along it mark frames. |
 | **Hand-drawn circle** | Selection (current mode, chosen swatch or option, circled take) | An uneven loop that overshoots its start a little and doesn't close perfectly. 1.5–1.8 px. Sits around the item, never over its text. |
 | **Mini loop row** | Waiting and repeating: loading, "drawing preview", loop playback, the logo mark | 3 small loops in a row, about 30–34 × 12–16 px. Animate by drawing the stroke on, then repeating. |
-| **Spiral** | Dolly's tail **only** | About 1.6 turns. |
 | **Arc** | Loop-playback range on the timeline | One gentle arc from the in point to the out point, with Fragment Mono labels `in 24` / `out 168`. |
 
 Anything else (squiggle underlines, scribbles, stars, arrows, curly borders, doodled icons, doodles as backgrounds) is **not allowed**. Icons stay simple 1.8 px stroke line icons with round caps.
@@ -196,15 +195,29 @@ Selection circle in markup (place it inside a `position: relative` button, sized
 
 ## 7. Dolly, the mascot
 
-- Side view, facing right.
-- **Body:** one scalloped cloud outline, 2 px `ink` stroke, white fill.
-- **Face:** solid `ink` oval, tilted. One small white eye. One **marigold** cheek (this counts as a marigold dot).
-- **Legs:** four plain 2.4 px ink lines with round caps.
-- **Tail:** a small ink spiral, about 1.6 turns.
-- **Trail:** a loop-de-loop line coming from behind her, starting at a marigold dot, sitting in front of her body layer.
-- A short `chalk` ground line under her feet.
-- In the hero, Dolly and her trail **are** that view's doodle, so don't add another one nearby.
-- Don't add curls to her face or head (they read as horns), don't color her wool, don't add outlines to the face, don't give her accessories.
+*Updated 2026-12-18. This replaces the original line-drawn sheep.*
+
+- **A pixel-art sheep in sunglasses**, side view, facing right. The sprite is a 21 × 13 grid, rendered with
+  `shape-rendering: crispEdges` and never anti-aliased or smoothed. The source is `frontend/src/PixelSheep.tsx`.
+- **Colours:**
+  - wool: white with an `ink` pixel outline;
+  - face and ears: `lead` (warm grey, so the glasses read);
+  - sunglasses: an `ink` band with two white glint pixels;
+  - cheek: one `marigold` pixel (it counts as a marigold dot);
+  - legs: `ink`.
+- **The logo** is the sheep standing on a strip of scenery: a `chalk` ground line, far hills and clouds in `chalk`,
+  near fence posts and rail in `pencil`, and grass pixels in `lead`. Inside the project top bar, the logo links to
+  all projects.
+- **Hover is a horizontal dolly shot.** While the logo (or a link around it) is hovered:
+  - the sheep walks in place: two leg frames swapped every 180 ms, with a 1 px body bob;
+  - the scenery scrolls past behind it in two parallax layers, far at 9 s per loop and near at 3.2 s;
+  - the camera tracks with the sheep, so the sheep stays centred while the world moves.
+- **Reduced motion:** under `prefers-reduced-motion: reduce`, nothing moves and the sheep simply stands.
+- **Not a doodle.** The pixel sheep is a sprite, not a hand-drawn line, so it doesn't count toward the one-doodle
+  limit. Keep the rest of the view quiet next to it anyway.
+- Don't recolour the wool, don't smooth or outline the pixels with strokes, and don't add accessories beyond the
+  sunglasses.
+- The favicon is the same sprite (`frontend/public/favicon.svg`).
 
 ---
 
