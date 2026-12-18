@@ -41,11 +41,33 @@ blender = (
     .apt_install("nodejs", "npm")                                        # agent harnesses (node >= 18; ubuntu 24.04 has 18)
     .run_commands("npm install -g @anthropic-ai/claude-code@2.1.352 @openai/codex@0.179.0")
     .pip_install("boto3==1.35.99", "click==8.1.8", "mcp==2.3.0")       # mcp: the Dolly MCP server both harnesses use
+    # performance: ffmpeg (audio/video), phonemes for lip sync, marionette's face/phoneme modules (loaded by path)
+    .run_commands("apt-get update")
+    .apt_install("ffmpeg")
+    .pip_install("g2p_en==2.1.0", "numpy==1.26.4")
+    .run_commands("python -c \"import nltk; [nltk.download(p, quiet=True) for p in ('averaged_perceptron_tagger_eng', 'cmudict')]\"")
+    .env({"DOLLY_MARIONETTE_SRC": "/opt/marionette"})
+    .add_local_dir("../marionette/src/marionette", "/opt/marionette")
+    .add_local_python_source("dolly_worker", "dolly_core")
+)
+
+# body capture from video: MediaPipe pose + face landmarkers (official model files), ffmpeg for browser-playable video
+_MP = "https://storage.googleapis.com/mediapipe-models"
+vision = (
+    modal.Image.from_registry("ubuntu:24.04", add_python="3.12").run_commands("apt-get update")
+    .apt_install("ffmpeg", "libgl1", "libglib2.0-0t64", "ca-certificates")
+    .pip_install("boto3==1.35.99", "mediapipe==0.10.21", "opencv-python-headless==4.10.0.84", "numpy==1.26.4", "pydantic==2.10.6")
+    .run_commands("mkdir -p /opt/models",
+                  f"python -c \"import urllib.request as u; u.urlretrieve('{_MP}/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task', '/opt/models/pose.task'); u.urlretrieve('{_MP}/face_landmarker/face_landmarker/float16/latest/face_landmarker.task', '/opt/models/face.task')\"")
+    .env({"DOLLY_MARIONETTE_SRC": "/opt/marionette", "DOLLY_AWS_PROFILE": ""})
+    .add_local_dir("../marionette/src/marionette", "/opt/marionette")
     .add_local_python_source("dolly_worker", "dolly_core")
 )
 
 # script features (shot breakdowns, script doctor): the Anthropic API, no Blender. Allowed: they don't touch Blender.
-text = (modal.Image.debian_slim(python_version="3.12").pip_install("boto3==1.35.99", "anthropic==2.22.0")
+text = (modal.Image.debian_slim(python_version="3.12").pip_install("boto3==1.35.99", "anthropic==2.22.0", "openai==1.82.0")
+        .env({"DOLLY_MARIONETTE_SRC": "/opt/marionette", "DOLLY_AWS_PROFILE": ""})
+        .add_local_dir("../marionette/src/marionette", "/opt/marionette")
         .add_local_python_source("dolly_worker", "dolly_core"))
 
 AWS = modal.Secret.from_name("dolly-dev-aws")
@@ -164,3 +186,44 @@ def shot_breakdown(job_id: str, heading: str, elements: list, cast: list):
         r.heartbeat("Claude is reading the scene", progress=0.2)
         shots = propose_with_claude(heading, elements, cast, anthropic.Anthropic())
         r.result = {"shots": shots, "count": len(shots)}
+
+
+# ---------- performance: dialogue audio, lip sync, face takes, body reference ----------
+@app.function(image=text, secrets=[AWS, OPENAI], timeout=900)
+def perf_transcribe(job_id: str, audio: str, inputs: dict, lines: list):
+    """Whisper word timings for a shot's dialogue audio, lined up with its script lines."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.events import job
+    from dolly_worker.performance import run_transcribe
+    with job(job_id, target=audio) as r:
+        r.result = run_transcribe(reporter=r, store=store_from_env(), audio=audio, inputs=inputs, lines=lines)
+
+
+@app.function(image=blender, secrets=[AWS], cpu=2.0, memory=4096, timeout=1800)
+def perf_prepare(job_id: str, video: str, inputs: dict, audio: bool = True):
+    """A browser-playable copy of an uploaded take and its audio as WAV."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.events import job
+    from dolly_worker.performance import run_prepare_video
+    with job(job_id, target=video) as r:
+        r.result = run_prepare_video(reporter=r, store=store_from_env(), video=video, inputs=inputs, audio=audio)
+
+
+@app.function(image=blender, secrets=[AWS], cpu=4.0, memory=8192, timeout=2400, env={"DOLLY_REMOTE_RENDER": "1"})
+def perf_apply(job_id: str, **kw):
+    """Lip sync or a face take onto a character in a shot; the result is a change to review."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.events import job
+    from dolly_worker.performance import run_apply
+    with job(job_id, target=kw.get("target", "")) as r:
+        r.result = run_apply(reporter=r, store=store_from_env(), **kw)
+
+
+@app.function(image=vision, secrets=[AWS], cpu=4.0, memory=8192, timeout=3600)
+def perf_capture(job_id: str, video: str, inputs: dict):
+    """Body and face landmarks from a reference video, plus a skeleton overlay to watch in Dolly."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.events import job
+    from dolly_worker.performance import run_capture
+    with job(job_id, target=video) as r:
+        r.result = run_capture(reporter=r, store=store_from_env(), video=video, inputs=inputs, models="/opt/models")

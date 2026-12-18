@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { api, blobUrl, type Job, type ProdItem, type ProdList } from "../api";
 import Review from "../Review";
+import OpenInBlender from "../OpenInBlender";
 import { useJobStream } from "../useJobStream";
 
 type Area = "characters" | "sets";
@@ -151,7 +152,10 @@ export function ProductionDetail({ area }: { area: Area }) {
     <div>
       <div className="section-head">
         <div><Link to=".." relative="path" className="mono">← {w.title}</Link><h2 style={{ marginTop: 6 }}>{it.name}</h2></div>
-        <span className="mono">{it.blend ?? "spec only"}{it.in_script ? ` · scenes ${it.in_script.scenes.map((n) => n + 1).join(", ")}` : ""}</span>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+          <span className="mono">{it.blend ?? "spec only"}{it.in_script ? ` · scenes ${it.in_script.scenes.map((n) => n + 1).join(", ")}` : ""}</span>
+          {it.blend && <OpenInBlender slug={slug} path={it.blend} />}
+        </div>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: area === "sets" ? "minmax(0, 1.4fr) minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1.2fr)", gap: 40, alignItems: "start" }}>
         <section>

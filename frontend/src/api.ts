@@ -79,6 +79,6 @@ export type ChangeItem = {
   preview_before: string; preview_after: string; decided_by: string | null; decided_at: string | null; applied_revision: number | null;
 };
 export type Changeset = { id: number; job: string | null; target: string; summary: string; status: "open" | "closed"; created: string; items: ChangeItem[] };
-export const blobUrl = (slug: string, h: string) => `/api/projects/${slug}/blob/${h}/`;
+export const blobUrl = (slug: string, h: string, as?: string) => `/api/projects/${slug}/blob/${h}/${as ? `?as=${as}` : ""}`;
 /** For fetch()/three.js loaders: streamed through the API (same origin), not redirected to S3. */
 export const blobStreamUrl = (slug: string, h: string) => `/api/projects/${slug}/blob/${h}/?stream=1`;

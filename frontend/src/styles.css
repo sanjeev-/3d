@@ -239,3 +239,9 @@ input[type=range] { accent-color: var(--ink); }
 .shot-table tr.clickable { cursor: pointer; } .shot-table tr.clickable:hover td { background: var(--paper); }
 .shot-thumb { width: 96px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; border: var(--hairline); display: block; background: #1d1c1a; }
 .shot-thumb.empty { background: var(--paper); border-style: dashed; }
+
+.perf-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+@media (max-width: 1100px) { .perf-grid { grid-template-columns: 1fr; } }
+.perf-section h4 { margin: 4px 0 4px; font-size: 16px; }
+.perf-row { border: var(--hairline); border-radius: var(--radius-view); padding: 10px 12px; margin-bottom: 10px; background: var(--sheet); }
+.perf-upload { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }

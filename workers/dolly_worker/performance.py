@@ -1,0 +1,144 @@
+"""Performance jobs for a shot: transcribe dialogue audio, prepare a face take or reference video, apply lip sync or a
+face take to a character, and capture body motion from a reference video. All mechanical: nothing is invented."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from dolly_core import performance as perf
+
+from .blender import SCRIPTS, BlenderError, Workspace, run
+
+FFMPEG = os.environ.get("DOLLY_FFMPEG", "ffmpeg")
+
+
+def _ffmpeg(*args: str) -> None:
+    r = subprocess.run([FFMPEG, "-y", "-loglevel", "error", *args], capture_output=True, text=True, timeout=1800)
+    if r.returncode:
+        raise RuntimeError(f"ffmpeg failed: {r.stderr[-1500:]}")
+
+
+def web_video(src: Path, out: Path, height: int = 720) -> Path:
+    """H.264 MP4 (yuv420p, faststart) that every browser plays; iPhone takes are often HEVC."""
+    _ffmpeg("-i", str(src), "-vf", f"scale=-2:'min({height},ih)'", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(out))
+    return out
+
+
+def run_transcribe(*, reporter, store, audio: str, inputs: dict, lines: list) -> dict:
+    """Whisper word timings for one audio file, lined up with the shot's dialogue lines."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        store.materialize(inputs, root)
+        reporter.heartbeat("Transcribing the audio (Whisper)", progress=0.3)
+        try:
+            got = perf.marionette("transcribe").transcribe_words(root / audio)
+        except Exception as err:                            # noqa: BLE001 (say what to fix, not the raw API error)
+            if type(err).__name__ in ("AuthenticationError", "PermissionDeniedError"):
+                raise RuntimeError("OpenAI rejected the API key Dolly uses for Whisper. Update the Modal secret "
+                                   "dolly-openai (OPENAI_API_KEY), then upload the audio again.") from None
+            raise
+        words = [{"text": w.text.strip(), "start": round(w.start, 3), "end": round(w.end, 3)} for w in got]
+        a = perf.align(words, lines)
+        return {"words": a["words"], "lines": a["lines"], "duration": words[-1]["end"] if words else 0}
+
+
+def run_prepare_video(*, reporter, store, video: str, inputs: dict, audio: bool = True) -> dict:
+    """A browser-playable copy of an uploaded take, and its audio as WAV (for the shot's sequencer)."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        store.materialize(inputs, root)
+        src = root / video
+        reporter.heartbeat("Converting the video for the browser", progress=0.3)
+        out = {"web": store.put_file(web_video(src, root / "web.mp4"))[0]}
+        if audio:
+            wav = root / "audio.wav"
+            try:
+                _ffmpeg("-i", str(src), "-vn", "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", str(wav))
+                out["audio"] = store.put_file(wav)[0]
+            except RuntimeError:
+                out["audio"] = None                          # a take without sound
+        return out
+
+
+def run_capture(*, reporter, store, video: str, inputs: dict, models: str) -> dict:
+    """Body (and face) landmarks from a reference video, plus a skeleton overlay to watch in Dolly."""
+    mocap = perf.marionette("mocap")
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        store.materialize(inputs, root)
+        reporter.heartbeat("Tracking the performer (MediaPipe)", progress=0.2)
+        overlay = root / "overlay_raw.mp4"
+        clip = mocap.capture_video(root / video, pose_model=Path(models) / "pose.task", face_model=Path(models) / "face.task",
+                                   overlay=overlay)
+        cap = root / "capture.json"
+        clip.save(cap)
+        reporter.heartbeat("Encoding the overlay", progress=0.85)
+        web = web_video(overlay, root / "overlay.mp4")
+        rep = clip.report() if hasattr(clip, "report") else {}
+        return {"capture": store.put_file(cap)[0], "overlay": store.put_file(web)[0],
+                "frames": len(getattr(clip, "frames", []) or []), "report": rep if isinstance(rep, dict) else {}}
+
+
+def run_apply(*, reporter, store, target: str, inputs: dict, kind: str, character: str, character_name: str, start_frame: int,
+              fps: float, words: list | None = None, audio: str | None = None, csv: str | None = None,
+              take_fps: float = 60.0, gains: dict | None = None, head: bool = True, label: str = "") -> dict:
+    """Lip sync (kind="lipsync": words -> mouth keys, plus the audio on the sequencer) or a face take (kind="face":
+    all 52 face channels, the head if it was tracked, plus the take's audio). The result is a change to review."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td) / "project"
+        store.materialize(inputs, root)
+        rel = lambda p: "//" + os.path.relpath(root / p, (root / target).parent)
+        if kind == "lipsync":
+            reporter.heartbeat("Working out mouth shapes from the words", progress=0.15)
+            frames, ch = perf.lipsync_channels(words or [], fps)
+            if not frames:
+                raise BlenderError("The transcript has no words to lip sync.")
+            plan = {"face": {"channels": ch, "replace": list(perf.MOUTH_CHANNELS)}, "head": None}
+            summary = f"Lip sync for {character_name} from {label} ({len(words)} words, frames {start_frame}–{start_frame + frames - 1})."
+        elif kind == "face":
+            reporter.heartbeat("Reading the face take", progress=0.15)
+            t = perf.face_take_channels(root / csv, fps=fps, take_fps=take_fps, gains=gains or perf.DEFAULT_FACE_GAINS)
+            frames = t["frames"]
+            plan = {"face": {"channels": t["channels"], "replace": list(t["channels"])},
+                    "head": {"bone": "C Head 1", "rotations": t["head"]} if head and t["head"] else None}
+            summary = (f"Face take {label} on {character_name}: 52 face channels" + (", head rotation" if plan["head"] else "")
+                       + f", frames {start_frame}–{start_frame + frames - 1}.")
+        else:
+            raise ValueError(f"unknown performance {kind!r}")
+        strip = (f"Dialogue • {label}" if kind == "lipsync" else f"Take • {Path(label).stem}")[:60]
+        plan.update(character=character, start_frame=start_frame,
+                    sound={"path": rel(audio), "name": strip, "channel": 2 if kind == "lipsync" else 3} if audio else None)
+        remote = None
+        if os.environ.get("DOLLY_REMOTE_RENDER"):
+            from .remote_render import make_remote_renderer
+            remote = make_remote_renderer(store, inputs, target)
+        ws = Workspace(root, target, remote_render=remote)
+        try:
+            jaw = plan["face"]["channels"].get("jawOpen") or [0]
+            mid = start_frame + max(range(len(jaw)), key=jaw.__getitem__)      # compare at the widest mouth
+            reporter.heartbeat("Rendering the before frame", progress=0.3)
+            before = ws.preview("before", view="camera", size=(960, 540), frame=mid)
+            pj = Path(td) / "plan.json"
+            pj.write_text(json.dumps(plan))
+            reporter.heartbeat(f"Keying {character_name}", progress=0.5)
+            out = run(ws.blend, SCRIPTS / "apply_performance.py", str(pj), timeout=1800)
+            line = next((l for l in out.splitlines() if l.startswith("DOLLY_PERFORMANCE ")), None)
+            if not line:
+                raise BlenderError(out[-3000:])
+            rep = json.loads(line.split(" ", 1)[1])
+            reporter.heartbeat("Rendering the after frame", progress=0.8)
+            after = ws.preview("after", view="camera", size=(960, 540), frame=mid)
+            new, _ = store.put_file(ws.blend)
+            item = {"path": target, "old": inputs[target], "new": new, "summary": summary,
+                    "steps": [f"keyed {len(rep['meshes'])} face mesh(es)", *(["keyed the head"] if rep["head"] else []),
+                              *([f"added sound strip {rep['sound']}"] if rep["sound"] else [])],
+                    "preview_before": store.put_file(before)[0], "preview_after": store.put_file(after)[0]}
+            reporter.emit("proposal", items=[item], summary=summary, message="Ready for review")
+            return {"summary": summary, "frames": frames, **rep}
+        finally:
+            ws.cleanup()

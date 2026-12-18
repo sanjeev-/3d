@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Run Dolly locally: Postgres (docker), Django on :8000, the SQS job-event consumer, and Vite on :5173.
+# Run Dolly locally: Postgres (docker), Django on :8000, the SQS job-event consumer, Vite on :5173, and the Mac helper
+# on :7788 (Open in Blender / Save to Dolly).
 # Open http://localhost:5173. Ctrl-C stops everything (Postgres keeps running; `docker compose stop db` to stop it).
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"; cd "$repo"
@@ -11,5 +12,6 @@ trap 'kill 0' INT TERM EXIT
 (cd backend && "$py" manage.py runserver 127.0.0.1:8000) &
 (cd backend && "$py" manage.py consume_events) &
 (cd frontend && npx vite --port 5173 --strictPort) &
+"$repo/tools/dolly-helper" &
 echo "Dolly: http://localhost:5173"
 wait

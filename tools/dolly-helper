@@ -1,0 +1,5 @@
+#!/bin/zsh
+# The Dolly helper: lets Dolly open files in desktop Blender and save them back (127.0.0.1:7788).
+# Working copies go to ~/Dolly/<project>/. Started automatically by tools/dolly-dev.
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+exec "$repo/.venv-dolly/bin/python" -m dolly_core.helper

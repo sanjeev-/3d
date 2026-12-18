@@ -7,7 +7,7 @@ from accounts.views import CsrfView, LoginView, LogoutView, MeView
 from jobs.views import JobViewSet, job_types, stream
 from projects.views import ProjectViewSet
 from screenplay import views as sp
-from production import views as prod
+from production import helper, views as prod
 from changes import views as ch
 
 router = DefaultRouter()
@@ -44,6 +44,14 @@ urlpatterns = [
     path("api/projects/<slug:slug>/script-scenes/<uuid:scene_id>/shots/", prod.scene_shots),
     path("api/projects/<slug:slug>/script-scenes/<uuid:scene_id>/shots/propose/", prod.scene_shots_propose),
     path("api/projects/<slug:slug>/shots/<slug:shot>/create/", prod.shot_create),
+    path("api/projects/<slug:slug>/shots/<slug:shot>/performance/", prod.performance),
+    path("api/projects/<slug:slug>/shots/<slug:shot>/performance/<str:kind>/upload/", prod.performance_upload),
+    path("api/projects/<slug:slug>/shots/<slug:shot>/performance/<str:item>/apply/", prod.performance_apply),
+    path("api/projects/<slug:slug>/shots/<slug:shot>/performance/<str:item>/", prod.performance_remove),
+    path("api/helper/pair/", helper.pair),
+    path("api/projects/<slug:slug>/checkout/", helper.checkout),
+    path("api/projects/<slug:slug>/uploads/", helper.upload_url),
+    path("api/projects/<slug:slug>/save/", helper.save),
     path("api/projects/<slug:slug>/style/", prod.style_view),
     path("api/projects/<slug:slug>/style/base/", prod.style_base_upload),
     path("api/projects/<slug:slug>/style/refs/", prod.style_ref_upload),

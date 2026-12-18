@@ -32,16 +32,18 @@ def _close_if_done(cs: Changeset):
 
 
 def _refresh_preview(project, target: str, path: str, user):
-    """An approved character/setting .blend gets a fresh preview, so the page never shows the old version."""
-    if not path.endswith(".blend") or not target.startswith(("characters/", "settings/")):
+    """An approved character/set .blend gets a fresh preview, and a shot its sheet and Draft, so pages never show the
+    old version."""
+    if not path.endswith(".blend") or not target.startswith(("characters/", "settings/", "scenes/")):
         return
     from jobs.services import start_job
-    transaction.on_commit(lambda: _start_quietly(start_job, project, target, user))
+    kind = "derive.scene" if target.startswith("scenes/") else "derive.preview"   # a shot gets its sheet and Draft again
+    transaction.on_commit(lambda: _start_quietly(start_job, project, target, user, kind))
 
 
-def _start_quietly(start_job, project, target, user):
+def _start_quietly(start_job, project, target, user, kind="derive.preview"):
     try:
-        start_job(project, "derive.preview", user=user, target=target)
+        start_job(project, kind, user=user, target=target)
     except ValueError:
         pass                                   # e.g. the file was removed since; the page offers "Render preview"
 

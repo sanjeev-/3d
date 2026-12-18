@@ -174,7 +174,9 @@ def blob(request, slug, h):
         resp["Content-Length"] = str(obj["ContentLength"])
         resp["Cache-Control"] = "private, max-age=31536000, immutable"
         return resp
-    return HttpResponseRedirect(store.presigned_url(h))
+    kinds = {"mp4": "video/mp4", "mov": "video/quicktime", "wav": "audio/wav", "mp3": "audio/mpeg", "m4a": "audio/mp4",
+             "json": "application/json", "csv": "text/csv", "png": "image/png", "jpg": "image/jpeg"}
+    return HttpResponseRedirect(store.presigned_url(h, content_type=kinds.get(request.query_params.get("as", ""))))
 
 
 # ---------- scenes (phase 4a) ----------
@@ -555,3 +557,127 @@ def rebase(request, slug, item):
     except ValueError as err:
         return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
     return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
+# ---------- shot performance: dialogue audio, face takes, body reference (DOLLY.md 4e) ----------
+def _shot_sheet(p, shot, latest=True):
+    import json as _json
+    from .services import scene_inputs, scene_source
+    files = files_at(p) if p.head_revision else {}
+    d = DerivedFile.objects.filter(project=p, source_hash=scene_source(scene_inputs(files, shot)), kind="sheet").first()
+    if d is None and latest:                                 # re-preparing after a change: the last version's sheet
+        d = (DerivedFile.objects.filter(project=p, kind="sheet", job__target=f"scenes/{shot}").order_by("-created").first())
+    return _json.loads(store_from_env().get_bytes(d.blob)) if d else None
+
+
+def _perf_payload(p, shot):
+    from .performance import read
+    d = read(p, shot)
+    jobs = {}
+    for j in Job.objects.filter(project=p, type__startswith="perf.", target__startswith=f"scenes/{shot}").order_by("created"):
+        key = (j.params or {}).get("item")
+        jobs.setdefault(key, []).append({"id": j.id, "type": j.type, "status": j.status, "message": j.last_message, "error": j.error})
+    files = files_at(p) if p.head_revision else {}
+    for it in d["items"]:
+        it["jobs"] = jobs.get(it["id"], [])[-4:]
+        it["blobs"] = {k: files.get(v) for k, v in it["files"].items() if v}
+    sheet = _shot_sheet(p, shot)
+    chars = [{"collection": c["collection"], "name": c["name"]} for c in (sheet or {}).get("characters", [])]
+    return {"items": d["items"], "characters": chars, "fps": (sheet or {}).get("fps", 24)}
+
+
+@api_view(["GET"])
+def performance(request, slug, shot):
+    return Response(_perf_payload(project_for(request, slug), shot))
+
+
+@api_view(["POST"])
+@parser_classes([MultiPartParser])
+def performance_upload(request, slug, shot, kind):
+    """kind = audio (one audio file) | face (Live Link Face: the .csv, plus its .mov and take.json if you have them) |
+    reference (a video of the performance). Multipart: files[], character (its CHAR collection), start_frame."""
+    import json as _json
+    from .performance import AUDIO, VIDEO, folder, new_id, put_upload, read, safe_name, write
+    p = project_for(request, slug)
+    if f"scenes/{shot}/{shot}.blend" not in (files_at(p) if p.head_revision else {}):
+        return Response({"detail": f"{shot} has no shot file yet."}, status=status.HTTP_400_BAD_REQUEST)
+    sheet = _shot_sheet(p, shot)
+    chars = {c["collection"]: c["name"] for c in (sheet or {}).get("characters", [])}
+    character = request.data.get("character", "")
+    if character not in chars:
+        return Response({"detail": "Choose a character in this shot."}, status=status.HTTP_400_BAD_REQUEST)
+    ups = request.FILES.getlist("files")
+    by = lambda exts: next((u for u in ups if u.name.lower().endswith(exts)), None)
+    if kind == "audio" and not by(AUDIO):
+        return Response({"detail": "Choose an audio file (WAV, MP3, M4A, AAC or AIFF)."}, status=status.HTTP_400_BAD_REQUEST)
+    if kind == "face" and not by((".csv",)):
+        return Response({"detail": "Choose the take's .csv from Live Link Face (and its .mov to watch it in Dolly)."}, status=status.HTTP_400_BAD_REQUEST)
+    if kind == "reference" and not by(VIDEO):
+        return Response({"detail": "Choose a video (MOV or MP4)."}, status=status.HTTP_400_BAD_REQUEST)
+    if kind not in ("audio", "face", "reference"):
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    id_ = new_id()
+    base = folder(shot, kind, id_)
+    put, fl, info = {}, {}, {}
+    for u in ups:
+        n = u.name.lower()
+        role = ("source" if kind == "audio" and n.endswith(AUDIO) else "csv" if n.endswith(".csv") else
+                "video" if n.endswith(VIDEO) else "take" if n.endswith(".json") else None)
+        if role is None or role in fl:
+            continue
+        path = f"{base}/{safe_name(u.name)}"
+        put[path] = put_upload(u)
+        fl[role] = path
+        if role == "take":
+            try:
+                u.seek(0)
+                info["take_fps"] = float(_json.loads(u.read()).get("videoTargetFrameRate", 60))
+            except Exception:                                # noqa: BLE001 (optional metadata)
+                pass
+    main = fl.get("source") or fl.get("csv") or fl.get("video")
+    d = read(p, shot)
+    it = {"id": id_, "kind": kind, "name": main.rsplit("/", 1)[1], "character": character, "character_name": chars[character],
+          "start_frame": int(request.data.get("start_frame") or 1), "files": fl, "transcript": None, "info": info}
+    d["items"].append(it)
+    write(p, shot, d, request.user, f"{kind.title()} for {shot}: {it['name']}", put=put)
+    p.refresh_from_db()
+    params = {"shot": shot, "item": id_}
+    t = f"scenes/{shot}/performance/{id_}"
+    try:
+        if kind == "audio":
+            start_job(p, "perf.transcribe", user=request.user, target=t, params=params)
+        if "video" in fl:
+            start_job(p, "perf.prepare", user=request.user, target=t, params=dict(params))
+        if kind == "reference":
+            start_job(p, "perf.capture", user=request.user, target=t, params=dict(params))
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(_perf_payload(p, shot), status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
+def performance_apply(request, slug, shot, item):
+    """Lip sync from an audio item, or a face take, onto its character: {start_frame?, head?, include_audio?}."""
+    p = project_for(request, slug)
+    params = {"shot": shot, "item": item, **{k: request.data[k] for k in ("start_frame", "head", "include_audio", "gains") if k in request.data}}
+    try:
+        job = start_job(p, "perf.apply", user=request.user, target=f"scenes/{shot}", params=params)
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["DELETE"])
+def performance_remove(request, slug, shot, item):
+    """Remove an item from the list and its files from the project (applied keys in the shot stay)."""
+    from .performance import item as find, read, write
+    p = project_for(request, slug)
+    d = read(p, shot)
+    it = find(d, item)
+    if it is None:
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    d["items"] = [x for x in d["items"] if x["id"] != item]
+    prefix = f"scenes/{shot}/performance/{it['kind']}/{item}/"
+    write(p, shot, d, request.user, f"Remove {it['name']} from {shot}", remove=tuple(x for x in files_at(p) if x.startswith(prefix)))
+    p.refresh_from_db()
+    return Response(_perf_payload(p, shot))

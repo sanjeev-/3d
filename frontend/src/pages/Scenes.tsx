@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { api, blobStreamUrl, blobUrl, type Job } from "../api";
 import DraftViewer, { cameraState, type CameraState, type CharOffset } from "../scene/DraftViewer";
 import Plan from "../scene/Plan";
 import Timeline from "../scene/Timeline";
+import OpenInBlender from "../OpenInBlender";
+import Performance, { dialogueTracks, usePerformance } from "../scene/Performance";
 import type { SceneDetail, SceneItem, SceneSheet, ScriptRow } from "../scene/types";
 import { SceneShots, useOpenScenes } from "./Shots";
 import { useJobStream } from "../useJobStream";
@@ -119,6 +121,15 @@ export function SceneWorkspace() {
   const q = useQuery({ queryKey: ["scene", slug, item], queryFn: () => api<SceneDetail>(`/projects/${slug}/scenes/${item}/`),
     refetchInterval: (x) => (x.state.data && !x.state.data.sheet_data ? 8000 : false) });
   const d = q.data, sheet = d?.sheet_data;
+  const perf = usePerformance(slug, item);
+  // a shot that isn't prepared (e.g. just changed) starts preparing when you open it
+  const asked = useRef(false);
+  useEffect(() => {
+    if (d && d.blend && !d.sheet_data && !d.preparing && !asked.current) {
+      asked.current = true;
+      api(`/projects/${slug}/scenes/${item}/prepare/`, { json: {} }).then(() => q.refetch()).catch(() => {});
+    }
+  }, [d?.source, d?.preparing]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [frame, setFrame] = useState(1);
   const [camName, setCamName] = useState<string | null>(null);
   // pending edits with undo/redo; a drag (or a burst of lens changes) is one undo step
@@ -189,7 +200,10 @@ export function SceneWorkspace() {
       <div className="section-head">
         <div><Link to=".." relative="path" className="mono">← Scenes</Link>
           <h2 style={{ marginTop: 6 }}>{d.name}{d.script_scenes[0] ? <span className="muted" style={{ fontSize: 22 }}> · {d.script_scenes[0].heading}</span> : null}</h2></div>
-        <span className="mono">{d.blend}{sheet ? ` · ${sheet.frame_range[1] - sheet.frame_range[0] + 1} f · ${sheet.fps} fps` : ""}</span>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+          <span className="mono">{d.blend}{sheet ? ` · ${sheet.frame_range[1] - sheet.frame_range[0] + 1} f · ${sheet.fps} fps` : ""}</span>
+          {d.blend && <OpenInBlender slug={slug} path={d.blend} />}
+        </div>
       </div>
       {!sheet ? <p className="muted">{d.preparing ? "Preparing the scene (scene sheet, Draft and thumbnail). This takes about two minutes the first time." : "This scene isn't prepared yet."}</p> : (
         <>
@@ -283,9 +297,15 @@ export function SceneWorkspace() {
           </div>
           <section className="panel" style={{ padding: 16, marginTop: 24 }}>
             <span className="label">TIMELINE</span>
-            <Timeline sheet={sheet} frame={frame} setFrame={setFrame} />
+            <Timeline sheet={sheet} frame={frame} setFrame={setFrame} extra={dialogueTracks(perf.data)} />
           </section>
         </>
+      )}
+      {d.blend && (
+        <section className="panel" style={{ padding: 16, marginTop: 24 }}>
+          <span className="label">PERFORMANCE</span>
+          <Performance slug={slug} shot={item} />
+        </section>
       )}
     </div>
   );

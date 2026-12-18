@@ -26,6 +26,10 @@ JOB_TYPES: Dict[str, tuple[str, str]] = {
     "script.shots": ("dolly-workers", "shot_breakdown"),
     "agent.shot": ("dolly-workers", "agent_job"),
     "character.from_base": ("dolly-workers", "character_from_base"),
+    "perf.transcribe": ("dolly-workers", "perf_transcribe"),
+    "perf.prepare": ("dolly-workers", "perf_prepare"),
+    "perf.capture": ("dolly-workers", "perf_capture"),
+    "perf.apply": ("dolly-workers", "perf_apply"),
 }
 # job type -> (project, target, params, store) -> extra spawn kwargs. Workers never read the database, so everything
 # a job needs (its input files as {path: hash}, the spec, the style guide) is resolved here when it starts.
@@ -110,6 +114,9 @@ def apply_event(ev: dict) -> bool:
         if job.type == "scene.apply_edits":
             from production.scenes_apply import commit_applied
             commit_applied(job, data)
+        if job.type in ("perf.transcribe", "perf.prepare", "perf.capture"):
+            from production.performance import on_done
+            on_done(job, data)
         if job.type == "character.from_base":
             from production.style import commit_from_base
             commit_from_base(job, data)

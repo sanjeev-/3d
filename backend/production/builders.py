@@ -157,3 +157,71 @@ def from_base(project, target, params):
     name = name.title() if name.isupper() else name           # from a script cue (FEMALE FIGURE -> Female Figure)
     params["name"] = name
     return {"base": base, "inputs": {base: files[base]}, "target": path, "name": name}
+
+
+def _perf_item(project, params):
+    from .performance import item, read
+    d = read(project, params["shot"])
+    it = item(d, params["item"])
+    if it is None:
+        raise ValueError("That performance item is gone.")
+    return d, it
+
+
+def perf_transcribe(project, target, params):
+    from .performance import shot_dialogue
+    _, it = _perf_item(project, params)
+    files = files_at(project)
+    src = it["files"]["source"]
+    return {"audio": src, "inputs": {src: files[src]}, "lines": shot_dialogue(project, params["shot"])}
+
+
+def perf_prepare(project, target, params):
+    _, it = _perf_item(project, params)
+    files = files_at(project)
+    v = it["files"]["video"]
+    return {"video": v, "inputs": {v: files[v]}, "audio": it["kind"] == "face"}
+
+
+def perf_capture(project, target, params):
+    _, it = _perf_item(project, params)
+    files = files_at(project)
+    v = it["files"]["video"]
+    return {"video": v, "inputs": {v: files[v]}}
+
+
+def perf_apply(project, target, params):
+    """Lip sync (an audio item with a transcript) or a face take onto its character in the shot."""
+    import json as _json
+    from .models import DerivedFile
+    from .services import catalog, scene_inputs, scene_source
+    _, it = _perf_item(project, params)
+    shot = params["shot"]
+    files = files_at(project)
+    entry = next((e for e in catalog(project, "scene", None, files) if e["slug"] == shot), None)
+    if not entry or not entry["blend"]:
+        raise ValueError(f"{shot} has no shot file yet.")
+    inputs = scene_inputs(files, shot)
+    sheet = DerivedFile.objects.filter(project=project, source_hash=scene_source(inputs), kind="sheet").first()
+    fps = 24
+    if sheet:
+        fps = _json.loads(store_from_env().get_bytes(sheet.blob)).get("fps", 24)
+    params["base_revision"] = project.head_revision
+    kw = {"target": entry["blend"], "character": it["character"], "character_name": it["character_name"],
+          "start_frame": int(params.get("start_frame") or it.get("start_frame") or 1), "fps": fps, "label": it["name"]}
+    if it["kind"] == "audio":
+        if not (it.get("transcript") or {}).get("words"):
+            raise ValueError("Transcribe the audio first (it runs when you upload it).")
+        audio = it["files"]["source"]
+        kw.update(kind="lipsync", words=it["transcript"]["words"], audio=audio if params.get("include_audio", True) else None)
+        need = [audio]
+    elif it["kind"] == "face":
+        csv = it["files"]["csv"]
+        audio = it["files"].get("audio") if params.get("include_audio", True) else None
+        kw.update(kind="face", csv=csv, audio=audio, take_fps=float(it.get("info", {}).get("take_fps", 60)),
+                  head=bool(params.get("head", True)), gains=params.get("gains") or None)
+        need = [csv] + ([audio] if audio else [])
+    else:
+        raise ValueError("Only dialogue audio and face takes can be applied to a shot.")
+    kw["inputs"] = dict(inputs, **{p: files[p] for p in need})
+    return kw

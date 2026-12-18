@@ -6,6 +6,7 @@ import json
 from typing import Dict
 
 # shared files any character/set/scene job may need (linked libraries, materials, style)
+AUDIO = (".wav", ".mp3", ".m4a", ".aac", ".aif", ".aiff")
 SHARED_PREFIXES = ("library/", "style/", "characters/_library/", "settings/_library/", "props/")
 
 
@@ -14,10 +15,20 @@ def scene_inputs(files: Dict[str, str], slug: str) -> Dict[str, str]:
     libraries (not other scenes, the screenplay or reference material, nor big media outside its folder)."""
     own = f"scenes/{slug}/"
     keep = (own, "settings/", "characters/") + SHARED_PREFIXES
-    return {p: h for p, h in files.items() if p.startswith(keep)
-            and not (p.endswith((".mp4", ".mov", ".png", ".jpg", ".csv")) and not p.startswith(own))}
+
+    def wanted(p: str) -> bool:
+        if not p.startswith(keep):
+            return False
+        if p.startswith(own):
+            # Blender needs the shot, its audio (sound strips) and anything else it references, but not video takes,
+            # capture data or the performance list
+            return not (p.lower().endswith((".mov", ".mp4", ".m4v", ".csv")) or p == own + "performance.json"
+                        or (p.startswith(own + "performance/") and not p.lower().endswith(AUDIO)))
+        return not p.endswith((".mp4", ".mov", ".png", ".jpg", ".csv"))
+    return {p: h for p, h in files.items() if wanted(p)}
 
 
 def scene_source(inputs: Dict[str, str]) -> str:
-    """Changes when the scene or anything it can link changes."""
-    return hashlib.sha256(json.dumps(sorted(inputs.items())).encode()).hexdigest()
+    """Changes when the scene or anything it can link changes. Performance uploads (scenes/<shot>/performance/) don't
+    count: they only matter once applied, and applying changes the .blend itself."""
+    return hashlib.sha256(json.dumps(sorted((p, h) for p, h in inputs.items() if "/performance/" not in p)).encode()).hexdigest()

@@ -1,0 +1,77 @@
+import json
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+
+from jobs.models import Job
+from jobs.services import apply_event
+from production.services import scene_inputs
+from projects.revisions import files_at
+
+from .test_production import setup, spawned, store  # noqa: F401  (fixtures)
+from .test_scenes import ev
+
+CHAR = "CHAR • Viktor"
+
+
+def prepared(c, store):
+    c.get("/api/projects/poc/scenes/")
+    job = Job.objects.get(type="derive.scene")
+    sheet = {"fps": 24, "frame_range": [1, 100], "cameras": [], "shots": [], "characters": [{"collection": CHAR, "name": "Viktor"}]}
+    apply_event(ev(job, 1, "done", source=job.params["source"], sheet=store.put_bytes(json.dumps(sheet).encode()),
+                   glb=store.put_bytes(b"g"), thumb=None))
+
+
+def test_audio_upload_transcribes_then_lipsync_is_a_reviewed_change(setup, spawned, store):
+    c, p, _ = setup
+    prepared(c, store)
+    r = c.post("/api/projects/poc/shots/sh010/performance/audio/upload/", {"files": [SimpleUploadedFile("line 1.wav", b"RIFFwav")], "character": "Nobody"})
+    assert r.status_code == 400
+    r = c.post("/api/projects/poc/shots/sh010/performance/audio/upload/", {"files": [SimpleUploadedFile("line 1.wav", b"RIFFwav")],
+                                                                         "character": CHAR, "start_frame": 40})
+    assert r.status_code == 201, r.json()
+    it = r.json()["items"][0]
+    assert it["files"]["source"].endswith("/line_1.wav") and it["start_frame"] == 40
+    call = spawned[-1]
+    assert call["fn"] == "perf_transcribe" and call["audio"] == it["files"]["source"]
+    # audio stays in the shot's inputs (sound strips); performance.json doesn't
+    p.refresh_from_db()
+    ins = scene_inputs(files_at(p), "sh010")
+    assert it["files"]["source"] in ins and "scenes/sh010/performance.json" not in ins
+    job = Job.objects.get(type="perf.transcribe")
+    apply_event(ev(job, 1, "done", words=[{"text": "Leave", "start": 0.1, "end": 0.4}], lines=[], duration=0.4))
+    d = c.get("/api/projects/poc/shots/sh010/performance/").json()
+    assert d["items"][0]["transcript"]["words"][0]["text"] == "Leave"
+    r = c.post(f"/api/projects/poc/shots/sh010/performance/{it['id']}/apply/", {}, format="json")
+    assert r.status_code == 201, r.json()
+    call = spawned[-1]
+    assert call["fn"] == "perf_apply" and call["kind"] == "lipsync" and call["character"] == CHAR and call["start_frame"] == 40
+    assert call["audio"] == it["files"]["source"] and call["words"][0]["text"] == "Leave" and call["fps"] == 24
+
+
+def test_face_take_and_reference_video(setup, spawned, store):
+    c, p, _ = setup
+    prepared(c, store)
+    take = json.dumps({"videoTargetFrameRate": 60}).encode()
+    r = c.post("/api/projects/poc/shots/sh010/performance/face/upload/", {"files": [
+        SimpleUploadedFile("take.csv", b"Timecode,BlendshapeCount\n"), SimpleUploadedFile("take.mov", b"movie"),
+        SimpleUploadedFile("take.json", take)], "character": CHAR})
+    assert r.status_code == 201, r.json()
+    face = r.json()["items"][0]
+    assert face["info"]["take_fps"] == 60 and spawned[-1]["fn"] == "perf_prepare" and spawned[-1]["audio"] is True
+    job = Job.objects.get(type="perf.prepare")
+    apply_event(ev(job, 1, "done", web=store.put_bytes(b"mp4"), audio=store.put_bytes(b"wav")))
+    face = c.get("/api/projects/poc/shots/sh010/performance/").json()["items"][0]
+    assert face["files"]["web"].endswith("web.mp4") and face["files"]["audio"].endswith("audio.wav")
+    c.post(f"/api/projects/poc/shots/sh010/performance/{face['id']}/apply/", {"head": False}, format="json")
+    assert spawned[-1]["kind"] == "face" and spawned[-1]["head"] is False and spawned[-1]["audio"] == face["files"]["audio"]
+    r = c.post("/api/projects/poc/shots/sh010/performance/reference/upload/", {"files": [SimpleUploadedFile("walk.mp4", b"vid")], "character": CHAR})
+    assert r.status_code == 201, r.json()
+    assert [x["fn"] for x in spawned[-2:]] == ["perf_prepare", "perf_capture"]
+    ref = r.json()["items"][-1]
+    cap = Job.objects.get(type="perf.capture")
+    apply_event(ev(cap, 1, "done", capture=store.put_bytes(b"{}"), overlay=store.put_bytes(b"mp4"), frames=120))
+    d = c.get("/api/projects/poc/shots/sh010/performance/").json()
+    assert next(x for x in d["items"] if x["id"] == ref["id"])["files"]["overlay"].endswith("overlay.mp4")
+    d = c.delete(f"/api/projects/poc/shots/sh010/performance/{ref['id']}/").json()
+    p.refresh_from_db()
+    assert all(x["id"] != ref["id"] for x in d["items"]) and not any(f"/{ref['id']}/" in k for k in files_at(p))

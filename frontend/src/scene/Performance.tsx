@@ -1,0 +1,152 @@
+import { useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, blobUrl, upload } from "../api";
+import Review from "../Review";
+
+type PerfJob = { id: string; type: string; status: string; message: string; error: string };
+export type PerfItem = {
+  id: string; kind: "audio" | "face" | "reference"; name: string; character: string; character_name: string; start_frame: number;
+  files: Record<string, string>; blobs: Record<string, string | null>; info: Record<string, unknown>; jobs: PerfJob[];
+  transcript: { words: { text: string; start: number; end: number; element: number | null }[];
+    lines: { element: number; speaker: string | null; text: string; start: number | null; end: number | null; matched: number }[];
+    duration: number } | null;
+};
+export type PerfData = { items: PerfItem[]; characters: { collection: string; name: string }[]; fps: number };
+
+const RUN = ["queued", "running", "stuck"];
+const LABEL: Record<string, string> = { "perf.transcribe": "Transcribing", "perf.prepare": "Preparing the video",
+  "perf.capture": "Tracking the performer", "perf.apply": "Applying" };
+
+export function usePerformance(slug: string, shot: string) {
+  return useQuery({ queryKey: ["perf", slug, shot], queryFn: () => api<PerfData>(`/projects/${slug}/shots/${shot}/performance/`),
+    refetchInterval: (q) => (q.state.data?.items.some((i) => i.jobs.some((j) => RUN.includes(j.status))) ? 4000 : false) });
+}
+
+/** Dialogue in each audio item as timeline clips (frames): the script lines it matched, or, if the shot has no
+ * script lines, its words grouped into phrases at pauses. */
+export function dialogueTracks(d: PerfData | undefined) {
+  return (d?.items ?? []).filter((i) => i.kind === "audio" && i.transcript).map((i) => {
+    const f = (t: number) => Math.round(i.start_frame + t * d!.fps);
+    const lines = i.transcript!.lines.filter((l) => l.start != null);
+    if (lines.length) return { name: `Dialogue · ${i.character_name}`, clips: lines.map((l) => ({ a: f(l.start!), b: f(l.end!), text: l.text })) };
+    const phrases: { a: number; b: number; text: string }[] = [];
+    for (const w of i.transcript!.words) {
+      const last = phrases[phrases.length - 1];
+      if (last && f(w.start) - last.b < d!.fps * 0.35) { last.b = f(w.end); last.text += " " + w.text; }
+      else phrases.push({ a: f(w.start), b: f(w.end), text: w.text });
+    }
+    return { name: `Dialogue · ${i.character_name}`, clips: phrases };
+  });
+}
+
+/** A shot's performance: dialogue audio (transcript + lip sync), Live Link Face takes, and body reference videos. */
+export default function Performance({ slug, shot }: { slug: string; shot: string }) {
+  const q = usePerformance(slug, shot);
+  const d = q.data;
+  if (!d) return null;
+  if (!d.characters.length) return <p className="muted" style={{ fontSize: 14 }}>No characters in this shot yet.</p>;
+  const of = (k: PerfItem["kind"]) => d.items.filter((i) => i.kind === k);
+  return (
+    <div>
+      <div className="perf-grid">
+        <Section slug={slug} shot={shot} d={d} kind="audio" title="Dialogue audio" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff"
+          hint="Whisper times the words and lines them up with this shot's script. Lip sync then keys the character's mouth from them, and adds the audio to the shot."
+          items={of("audio")} />
+        <Section slug={slug} shot={shot} d={d} kind="face" title="Face takes" accept=".csv,.mov,.mp4,.json" multiple
+          hint="From Live Link Face: the take's .csv (the face data), plus its .mov to watch it here and take.json for its frame rate. Applying keys all 52 face shapes, the head if it was tracked, and the take's audio."
+          items={of("face")} />
+        <Section slug={slug} shot={shot} d={d} kind="reference" title="Body reference" accept="video/*,.mov,.mp4"
+          hint="Any video of the performance. Dolly tracks the body and face and makes a capture file and a skeleton overlay to watch beside the shot. (Reference only for now; it isn't keyed onto the rig.)"
+          items={of("reference")} />
+      </div>
+      <div style={{ marginTop: 16 }}><Review slug={slug} target={`scenes/${shot}`} /></div>
+    </div>
+  );
+}
+
+function Section({ slug, shot, d, kind, title, hint, accept, items, multiple = false }: {
+  slug: string; shot: string; d: PerfData; kind: PerfItem["kind"]; title: string; hint: string; accept: string; items: PerfItem[]; multiple?: boolean;
+}) {
+  const qc = useQueryClient();
+  const file = useRef<HTMLInputElement>(null);
+  const [character, setCharacter] = useState(d.characters[0].collection);
+  const [start, setStart] = useState(1);
+  const up = useMutation({
+    mutationFn: (fs: FileList) => {
+      const fd = new FormData();
+      Array.from(fs).forEach((f) => fd.append("files", f));
+      fd.append("character", character); fd.append("start_frame", String(start));
+      return upload<PerfData>(`/projects/${slug}/shots/${shot}/performance/${kind}/upload/`, fd);
+    },
+    onSuccess: (x) => qc.setQueryData(["perf", slug, shot], x),
+  });
+  return (
+    <section className="perf-section">
+      <h4>{title}</h4>
+      <p className="muted" style={{ fontSize: 13, margin: "0 0 10px" }}>{hint}</p>
+      {items.map((i) => <Row key={i.id} slug={slug} shot={shot} i={i} fps={d.fps} />)}
+      <div className="perf-upload">
+        <select className="select" value={character} onChange={(e) => setCharacter(e.target.value)} aria-label={`${title}: character`}>
+          {d.characters.map((c) => <option key={c.collection} value={c.collection}>{c.name}</option>)}
+        </select>
+        {kind !== "reference" && <label className="mono" style={{ display: "flex", gap: 6, alignItems: "center" }}>from frame
+          <input className="input" type="number" min={1} value={start} onChange={(e) => setStart(+e.target.value || 1)} style={{ width: 80 }} aria-label={`${title}: start frame`} /></label>}
+        <input ref={file} type="file" accept={accept} multiple={multiple} hidden onChange={(e) => e.target.files?.length && up.mutate(e.target.files)} />
+        <button className="btn" disabled={up.isPending} onClick={() => file.current?.click()}>{up.isPending ? "Uploading…" : "Upload…"}</button>
+      </div>
+      {(up.error as Error | null) && <p className="error" style={{ fontSize: 13 }}>{(up.error as Error).message}</p>}
+    </section>
+  );
+}
+
+function Row({ slug, shot, i, fps }: { slug: string; shot: string; i: PerfItem; fps: number }) {
+  const qc = useQueryClient();
+  const [head, setHead] = useState(true);
+  const [withAudio, setWithAudio] = useState(true);
+  const refresh = () => qc.invalidateQueries({ queryKey: ["perf", slug, shot] });
+  const apply = useMutation({ mutationFn: () => api(`/projects/${slug}/shots/${shot}/performance/${i.id}/apply/`, { json: { head, include_audio: withAudio } }),
+    onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: ["changesets"] }); } });
+  const remove = useMutation({ mutationFn: () => api(`/projects/${slug}/shots/${shot}/performance/${i.id}/`, { method: "DELETE" }), onSuccess: refresh });
+  const running = i.jobs.filter((j) => RUN.includes(j.status));
+  const failed = i.jobs.filter((j) => j.status === "failed").slice(-1)[0];
+  const t = i.transcript;
+  return (
+    <div className="perf-row">
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
+        <span style={{ color: "var(--ink)", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis" }}>{i.name}</span>
+        <span className="mono" style={{ fontSize: 12, whiteSpace: "nowrap" }}>{i.character_name}{i.kind !== "reference" ? ` · frame ${i.start_frame}` : ""}</span>
+      </div>
+      {running.map((j) => <span key={j.id} className="chip" style={{ marginTop: 6 }}><span className="dot ink pulse" />{LABEL[j.type] ?? j.type}{j.message ? ` · ${j.message}` : ""}</span>)}
+      {failed && !running.length && !(failed.type === "perf.transcribe" && t) && <p className="error" style={{ fontSize: 13, margin: "6px 0 0" }}>{failed.error || "Failed"}</p>}
+      {i.kind === "audio" && i.blobs.source && <audio controls src={blobUrl(slug, i.blobs.source, i.name.split(".").pop())} style={{ width: "100%", marginTop: 8 }} />}
+      {i.kind !== "audio" && (i.blobs.overlay || i.blobs.web) && (
+        <div style={{ display: "grid", gridTemplateColumns: i.blobs.overlay && i.blobs.web ? "1fr 1fr" : "1fr", gap: 6, marginTop: 8 }}>
+          {i.blobs.web && <video controls preload="metadata" src={blobUrl(slug, i.blobs.web, "mp4")} style={{ width: "100%", borderRadius: 8, background: "#000" }} />}
+          {i.blobs.overlay && <video controls preload="metadata" src={blobUrl(slug, i.blobs.overlay, "mp4")} style={{ width: "100%", borderRadius: 8, background: "#000" }} />}
+        </div>
+      )}
+      {t && (
+        <div style={{ marginTop: 8 }}>
+          <span className="mono" style={{ fontSize: 12 }}>{t.words.length} words · {t.duration.toFixed(1)} s</span>
+          {t.lines.map((l) => (
+            <div key={l.element} style={{ fontSize: 13, marginTop: 4 }}>
+              <span className="mono" style={{ fontSize: 11 }}>{l.speaker ?? ""} </span>{l.text}
+              <span className="muted" style={{ fontSize: 12 }}> · {l.start != null ? `frame ${Math.round(i.start_frame + l.start * fps)} · heard ${Math.round(l.matched * 100)}%` : "not heard"}</span>
+            </div>
+          ))}
+          {t.lines.length === 0 && <p className="muted" style={{ fontSize: 13, margin: "4px 0 0" }}>“{t.words.map((w) => w.text).join(" ")}”</p>}
+        </div>
+      )}
+      <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
+        {i.kind === "face" && <label style={{ fontSize: 13, display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" checked={head} onChange={(e) => setHead(e.target.checked)} />head</label>}
+        {i.kind !== "reference" && <label style={{ fontSize: 13, display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" checked={withAudio} onChange={(e) => setWithAudio(e.target.checked)} />audio</label>}
+        {i.kind !== "reference" && <button className="btn btn-text" disabled={apply.isPending || !!running.length || (i.kind === "audio" && !t)} onClick={() => apply.mutate()}>
+          {i.kind === "audio" ? `Lip sync ${i.character_name}` : `Apply to ${i.character_name}`}</button>}
+        {i.files.capture && i.blobs.capture && <a className="btn btn-text" href={blobUrl(slug, i.blobs.capture, "json")} download>Capture file</a>}
+        <span style={{ flex: 1 }} />
+        <button className="btn btn-text" onClick={() => window.confirm(`Remove ${i.name}? Keys already applied to the shot stay.`) && remove.mutate()}>Remove</button>
+      </div>
+      {(apply.error as Error | null) && <p className="error" style={{ fontSize: 13 }}>{(apply.error as Error).message}</p>}
+    </div>
+  );
+}
