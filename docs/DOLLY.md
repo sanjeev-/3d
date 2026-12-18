@@ -390,10 +390,22 @@ Mac: Dolly helper (localhost) ── Blender add-on, Scrivener import/save
 - Workers read and write S3 directly (manifests, blobs, changesets) and push events (progress, heartbeats, results) to
   **SQS**. If the laptop is closed, events wait in the queue and Django's consumer catches up when it comes back.
   Local and prod behave the same.
-- **Messages to a running agent** go through a second queue, `dolly-<env>-commands`. The job polls it between turns.
+- **The events queue is FIFO** (`dolly-<env>-events.fifo`):
+  - `MessageGroupId` is the job ID, so each job's events arrive in order while different jobs interleave freely.
+  - `MessageDeduplicationId` is `<job>-<seq>`, so a retried send is dropped.
+  - The consumer writes events idempotently, keyed by job and sequence number, and only then deletes the message.
+  - Messages are retained for 14 days, so the laptop can stay closed that long. A dead-letter queue catches poison
+    messages after 5 receives.
+- **Messages to a running agent** go into a per-job inbox in S3 (`<prefix>jobs/<id>/inbox/`), which the job checks
+  between turns.
+  - A shared commands queue can't target one job: whichever job polls first would receive the message.
+  - Writing to the inbox needs only S3 access, so the web app can send while a job runs.
 - **Browser updates** use server-sent events from Django, fed by Postgres. There's no Redis or Channels.
-- **Cost.** Queues `dolly-<env>-events` and `dolly-<env>-commands` each have a dead-letter queue. With long polling
-  and 30 s heartbeats, a solo user stays within SQS's free tier.
+- **Credentials.** Workers get an IAM user scoped to the environment's S3 prefix and queues (`dolly-dev`), stored as
+  a Modal secret (`dolly-dev-aws`); never account root keys. The local consumer uses the same user via an AWS
+  profile, and must **unset `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`** from the environment, or those take
+  precedence over the profile.
+- **Cost.** With long polling and 30 s heartbeats, a solo user stays within SQS's free tier.
 
 ### 7.2 Jobs
 
@@ -655,7 +667,7 @@ Throwaway work in `scratch/`, not Dolly code.
    project's FDX export. Then replace one scene's text, write it back, and confirm Scrivener opens it cleanly.
    (`Served_Screenplay.scriv` has no screenplay text yet, so this ran on `POC_Mystery_Reshoot.scriv`.)
 2. **Async loop.** A Modal job writes to S3 and pushes events and heartbeats to SQS. A local consumer catches up after
-   being offline, and a message sent through the command queue reaches the running job.
+   being offline, and a message sent to the job's S3 inbox reaches the running job.
 3. **Relink and materialise.** Copy `poc_mystery_remake/sh010` and its linked set into the section 6.2 layout,
    rewrite the library paths, and confirm headless Blender opens it with every link resolved and renders a frame.
 4. **Scene sheet and Draft.** From that same `sh010`:
@@ -692,6 +704,20 @@ Throwaway work in `scratch/`, not Dolly code.
   - re-applying the same edits to the changed scene was rejected, with nothing written.
 - **Dialogue.** The existing `dialogue_timing.json` doesn't line up with the take's voice strip. This confirms the
   `scene.align_dialogue` job is needed rather than reusing old timing files.
+
+**Experiment 2 passed.** The code is in `scratch/async_spike/`.
+
+- A deployed Modal job (12 steps, about 90 s) was spawned, and the local process exited at once. With no consumer
+  running, the job:
+  - wrote content-addressed blobs and a result manifest to S3;
+  - sent 15 ordered events to `dolly-dev-events.fifo`;
+  - picked up a message dropped into its S3 inbox 35 s in.
+- About two minutes later the consumer started. It drained that job's events plus those of a second job left over
+  from an earlier attempt, also completed unattended:
+  - each job's events arrived in order and interleaved with the other's;
+  - sequence numbers were contiguous, with nothing missing;
+  - the oldest event was 162 s old when it arrived.
+- Modal's own call status agreed with the result in S3, which is what stuck detection will check.
 
 **Experiment 1 passed** on a copy of `POC_Mystery_Reshoot.scriv`. The code is in `scratch/scriv_spike/`.
 
@@ -737,10 +763,15 @@ Throwaway work in `scratch/`, not Dolly code.
   linked asset (re-exporting a scene only when its own content changes) keep this down.
 - **Provider parity.** Claude Code and OpenAI models may handle the MCP tools differently. The Claude Agent SDK is
   the reference, and other providers are added after it works.
-- **Prerequisites to confirm:**
-  - whether the code goes in a new `dolly` GitHub repo or this one restructured
-  - creating the IAM role, the queues and the S3 `dev/` prefix (or a new bucket)
-  - provider API keys and Modal secrets
+- **Prerequisites:**
+  - Done:
+    - code lives in this repo, restructured;
+    - dev AWS resources exist: the `dolly-dev` IAM user, `dolly-dev-events.fifo` plus its dead-letter queue, and the
+      `dolly-dev/` prefix in `12thststudio-3d`;
+    - the Modal secret `dolly-dev-aws` and the local `dolly-dev` AWS profile.
+  - Still needed:
+    - provider API keys (Anthropic, and others later) as Modal secrets;
+    - eventually, prod equivalents.
 
 ## 15. Success criteria
 
