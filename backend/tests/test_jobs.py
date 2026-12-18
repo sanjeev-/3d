@@ -118,3 +118,13 @@ def test_jobs_api_is_org_scoped(project, monkeypatch):
     jid = r.json()["id"]
     assert [e["type"] for e in c.get(f"/api/jobs/{jid}/").json()["events"]] == ["queued"]
     assert c.post(f"/api/jobs/{jid}/retry/").json()["retry_of"] == jid
+
+
+def test_queued_job_that_crashed_fails_within_a_minute(project, monkeypatch):
+    monkeypatch.setattr("jobs.services.modal_error", lambda cid: "worker crashed: TypeError: boom")
+    j = start_job(project, "demo.sleep", spawn=fake_spawn)
+    Job.objects.filter(pk=j.pk).update(created=timezone.now() - dt.timedelta(seconds=90))
+    assert check_stuck(status_of=lambda cid: "running") == []           # still starting: leave it alone
+    assert check_stuck(status_of=lambda cid: "failed") == [j.id]
+    j.refresh_from_db()
+    assert j.status == "failed" and "TypeError: boom" in j.error

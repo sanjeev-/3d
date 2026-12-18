@@ -62,3 +62,20 @@ export async function upload<T>(path: string, form: FormData): Promise<T> {
   if (!r.ok) throw new ApiError(r.status, (body as { detail?: string }).detail ?? `Upload failed (${r.status})`);
   return body as T;
 }
+
+export type ProdItem = {
+  slug: string; name: string; aliases: string[]; blend: string | null; blend_hash: string | null;
+  spec: Record<string, unknown>; spec_path: string | null; files: number; target: string; preview: string | null;
+  has_inspect: boolean; jobs: { id: string; type: string; status: JobStatus }[]; pending_changes: number;
+  in_script?: { cues?: string[]; locations?: string[]; scenes: number[] } | null;
+};
+export type ProdList = {
+  kind: "character" | "setting"; items: ProdItem[]; base_models: string[]; spec_fields: string[];
+  script: { imported: boolean; source: string | null; missing?: { name: string; scenes: number[] }[] };
+};
+export type ChangeItem = {
+  id: number; path: string; summary: string; steps: string[]; state: "pending" | "approved" | "rejected" | "conflict";
+  preview_before: string; preview_after: string; decided_by: string | null; decided_at: string | null; applied_revision: number | null;
+};
+export type Changeset = { id: number; job: string | null; target: string; summary: string; status: "open" | "closed"; created: string; items: ChangeItem[] };
+export const blobUrl = (slug: string, h: string) => `/api/projects/${slug}/blob/${h}/`;

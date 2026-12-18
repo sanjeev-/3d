@@ -1,0 +1,45 @@
+from django.shortcuts import get_object_or_404
+from rest_framework import status
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+
+from accounts.models import orgs_for
+from dolly_core.config import store_from_env
+from screenplay.views import project_for
+from .models import Changeset, ChangesetItem
+from .services import decide
+
+
+def item_payload(i: ChangesetItem) -> dict:
+    return {"id": i.id, "path": i.path, "summary": i.summary, "steps": i.steps, "state": i.state,
+            "preview_before": i.preview_before, "preview_after": i.preview_after, "old_hash": i.old_hash,
+            "new_hash": i.new_hash, "decided_by": i.decided_by.username if i.decided_by else None,
+            "decided_at": i.decided_at, "applied_revision": i.applied_revision}
+
+
+def changeset_payload(cs: Changeset) -> dict:
+    return {"id": cs.id, "project": cs.project_id, "job": cs.job_id, "target": cs.target, "summary": cs.summary,
+            "status": cs.status, "base_revision": cs.base_revision, "created": cs.created,
+            "items": [item_payload(i) for i in cs.items.all()]}
+
+
+@api_view(["GET"])
+def project_changesets(request, slug):
+    p = project_for(request, slug)
+    qs = p.changesets.prefetch_related("items")
+    if st := request.query_params.get("status"):
+        qs = qs.filter(status=st)
+    if target := request.query_params.get("target"):
+        qs = qs.filter(target=target)
+    if job := request.query_params.get("job"):
+        qs = qs.filter(job_id=job)
+    return Response([changeset_payload(cs) for cs in qs[:50]])
+
+
+@api_view(["POST"])
+def decide_item(request, item_id, decision):
+    item = get_object_or_404(ChangesetItem.objects.filter(changeset__project__org__in=orgs_for(request.user)), pk=item_id)
+    if decision not in ("approve", "reject"):
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    item = decide(item, decision == "approve", request.user, store_from_env())
+    return Response(changeset_payload(item.changeset))

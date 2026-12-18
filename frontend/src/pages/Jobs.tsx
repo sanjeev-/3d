@@ -4,6 +4,10 @@ import { useParams } from "react-router-dom";
 import { api, type Job, type JobStatus } from "../api";
 import { LoopRow } from "../doodles";
 import { ago, clock, duration, stamp } from "../time";
+import Review from "../Review";
+
+const JOB_NAMES: Record<string, string> = { "agent.character": "Update character", "agent.setting": "Update setting", "derive.preview": "Preview", "demo.sleep": "Demo job" };
+const jobName = (t: string) => JOB_NAMES[t] ?? t;
 import { useProjectJobs } from "./ProjectShell";
 
 const STATUS: Record<JobStatus, { label: string; dot: string }> = {
@@ -66,7 +70,7 @@ export default function Jobs() {
               return (
                 <tr key={j.id} className={"clickable" + (selected === j.id ? " selected" : "")} onClick={() => setSelected(j.id)}>
                   <td><StatusChip job={j} /></td>
-                  <td><div style={{ color: "var(--ink)", fontWeight: 500 }}>{j.type}</div>
+                  <td><div style={{ color: "var(--ink)", fontWeight: 500 }}>{jobName(j.type)}</div>
                     <div className="mono">{j.id}{j.target ? ` · ${j.target}` : ""}</div></td>
                   <td className="muted">{clock(j.started ?? j.created)}</td>
                   <td><div style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis" }}>{j.last_message || "—"}</div><div className="mono" title={stamp(last)}>{ago(last, now)}</div></td>
@@ -86,11 +90,15 @@ export default function Jobs() {
       {selected && detail.data && (
         <aside className="panel" style={{ padding: 24, position: "sticky", top: 0 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "start", marginBottom: 16 }}>
-            <div><h3>{detail.data.type}</h3><span className="mono">{detail.data.id}</span></div>
+            <div><h3>{jobName(detail.data.type)}</h3><span className="mono">{detail.data.id}{detail.data.target ? ` · ${detail.data.target}` : ""}</span></div>
             <button className="btn btn-text" onClick={() => setSelected(null)}>Close</button>
           </div>
           <StatusChip job={detail.data} loop />
           {detail.data.error && <p className="error" style={{ marginTop: 16 }}>{detail.data.error}</p>}
+          {typeof detail.data.result?.summary === "string" && detail.data.result.summary && (
+            <p style={{ whiteSpace: "pre-wrap", fontSize: 14, marginTop: 16 }}>{detail.data.result.summary as string}</p>)}
+          {Number(detail.data.cost_usd) > 0 && <p className="mono">model cost ${Number(detail.data.cost_usd).toFixed(2)}</p>}
+          {detail.data.type.startsWith("agent.") && <div style={{ marginTop: 16 }}><Review slug={slug} job={detail.data.id} /></div>}
           <span className="label" style={{ marginTop: 24 }}>EVENTS</span>
           <ol style={{ listStyle: "none", padding: 0, margin: 0 }}>
             {detail.data.events?.map((e, i) => (

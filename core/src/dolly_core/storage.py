@@ -56,6 +56,15 @@ class Store:
             self.s3.put_object(Bucket=self.bucket, Key=self.blob_key(h), Body=data)
         return h
 
+    def get_bytes(self, h: str) -> bytes:
+        return self.s3.get_object(Bucket=self.bucket, Key=self.blob_key(h))["Body"].read()
+
+    def presigned_url(self, h: str, seconds: int = 600, filename: Optional[str] = None) -> str:
+        params = {"Bucket": self.bucket, "Key": self.blob_key(h)}
+        if filename:
+            params["ResponseContentDisposition"] = f'inline; filename="{filename}"'
+        return self.s3.generate_presigned_url("get_object", Params=params, ExpiresIn=seconds)
+
     def get_file(self, h: str, dest: Path) -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         self.s3.download_file(self.bucket, self.blob_key(h), str(dest))

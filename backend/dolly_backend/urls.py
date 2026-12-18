@@ -1,5 +1,5 @@
 from django.contrib import admin
-from django.urls import include, path
+from django.urls import include, path, re_path
 from drf_spectacular.views import SpectacularAPIView
 from rest_framework.routers import DefaultRouter
 
@@ -7,6 +7,8 @@ from accounts.views import CsrfView, LoginView, LogoutView, MeView
 from jobs.views import JobViewSet, job_types, stream
 from projects.views import ProjectViewSet
 from screenplay import views as sp
+from production import views as prod
+from changes import views as ch
 
 router = DefaultRouter()
 router.register("projects", ProjectViewSet, basename="project")
@@ -24,6 +26,13 @@ urlpatterns = [
     path("api/projects/<slug:slug>/screenplay/imports/", sp.imports),
     path("api/projects/<slug:slug>/screenplay/import/", sp.do_import),
     path("api/projects/<slug:slug>/screenplay/fountain/", sp.fountain),
+    re_path(r"^api/projects/(?P<slug>[-\w]+)/(?P<area>characters|settings)/$", prod.collection),
+    re_path(r"^api/projects/(?P<slug>[-\w]+)/(?P<area>characters|settings)/(?P<item>[-\w]+)/spec/$", prod.spec),
+    re_path(r"^api/projects/(?P<slug>[-\w]+)/(?P<area>characters|settings)/(?P<item>[-\w]+)/inspect/$", prod.inspect),
+    re_path(r"^api/projects/(?P<slug>[-\w]+)/(?P<area>characters|settings)/(?P<item>[-\w]+)/(?P<what>update|preview)/$", prod.run),
+    path("api/projects/<slug:slug>/blob/<str:h>/", prod.blob),
+    path("api/projects/<slug:slug>/changesets/", ch.project_changesets),
+    path("api/changeset-items/<int:item_id>/<str:decision>/", ch.decide_item),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/", include(router.urls)),
 ]

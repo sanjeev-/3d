@@ -32,6 +32,8 @@ INSTALLED_APPS = [
     "projects",
     "jobs",
     "screenplay",
+    "changes",
+    "production",
 ]
 
 MIDDLEWARE = [

@@ -17,9 +17,16 @@ log = logging.getLogger(__name__)
 # job type -> (Modal app, function). Real agent/Blender job types join this as they're built.
 JOB_TYPES: Dict[str, tuple[str, str]] = {
     "demo.sleep": ("dolly-workers", "demo_sleep"),
+    "agent.character": ("dolly-workers", "agent_job"),
+    "agent.setting": ("dolly-workers", "agent_job"),
+    "derive.preview": ("dolly-workers", "derive_preview"),
 }
+# job type -> (project, target, params, store) -> extra spawn kwargs. Workers never read the database, so everything
+# a job needs (its input files as {path: hash}, the spec, the style guide) is resolved here when it starts.
+BUILDERS: Dict[str, Callable] = {}
 STUCK_AFTER = dt.timedelta(minutes=3)        # running with no heartbeat this long -> stuck
 QUEUED_STUCK_AFTER = dt.timedelta(minutes=10)
+QUEUED_CHECK_AFTER = dt.timedelta(minutes=1)  # a queued job this old is checked with Modal, so a crash shows quickly
 
 
 def record(job: Job, type_: str, **data) -> None:
@@ -34,15 +41,18 @@ def modal_spawn(app: str, fn: str, **kwargs) -> str:
 
 def start_job(project, type_: str, user=None, target: str = "", params: Optional[dict] = None,
               retry_of: Optional[Job] = None, spawn: Optional[Callable[..., str]] = None) -> Job:
+    """Resolve the job's inputs (a bad target raises ValueError before anything is recorded), record it, spawn it."""
     if type_ not in JOB_TYPES:
         raise ValueError(f"unknown job type {type_!r}")
-    job = Job.objects.create(project=project, type=type_, target=target, params=params or {}, created_by=user,
+    params = dict(params or {})
+    kwargs = BUILDERS[type_](project, target, params) if type_ in BUILDERS else dict(params)
+    job = Job.objects.create(project=project, type=type_, target=target, params=params, created_by=user,
                              retry_of=retry_of)
     record(job, "queued", by=getattr(user, "username", None))
     app, fn = JOB_TYPES[type_]
     spawn = spawn or modal_spawn                 # looked up at call time, so tests can patch modal_spawn
     try:
-        job.modal_call_id = spawn(app, fn, job_id=job.id, **job.params)
+        job.modal_call_id = spawn(app, fn, job_id=job.id, **kwargs)
         job.save(update_fields=["modal_call_id", "updated"])
     except Exception as e:                                   # Modal unreachable, app not deployed, ...
         job.status, job.error, job.finished = Job.Status.FAILED, f"could not start: {e}", timezone.now()
@@ -73,16 +83,30 @@ def apply_event(ev: dict) -> bool:
         job.last_message = msg[:300]
     if (p := data.get("progress")) is not None:
         job.progress = p
+    if (c := data.get("cost_usd")) is not None:
+        job.cost_usd = c
     if kind == "started":
         job.started = job.started or ts
         job.status = Job.Status.RUNNING
     elif kind in ("heartbeat", "message_received"):
         if job.status in (Job.Status.QUEUED, Job.Status.STUCK):
             job.status = Job.Status.RUNNING
+    elif kind == "proposal":
+        from changes.services import from_proposal
+        from_proposal(job, data)
     elif kind == "done":
-        job.status, job.finished, job.progress = Job.Status.DONE, ts, 1.0
-        job.result = data
+        job.finished, job.progress, job.result = ts, 1.0, data
         job.last_message = job.last_message or "done"
+        has_pending = hasattr(job, "changeset") and job.changeset.items.filter(state="pending").exists()
+        job.status = Job.Status.WAITING_APPROVAL if has_pending else Job.Status.DONE
+        if data.get("cost_usd") is not None:
+            job.cost_usd = data["cost_usd"]
+        if job.type == "derive.preview":
+            from production.models import DerivedFile
+            for k in ("preview", "inspect"):
+                if data.get(k) and data.get("source"):
+                    DerivedFile.objects.update_or_create(project=job.project, source_hash=data["source"], kind=k,
+                                                         defaults={"blob": data[k], "job": job})
     elif kind == "failed":
         job.status, job.finished, job.error = Job.Status.FAILED, ts, data.get("error", "")
     elif kind == "cancelled":
@@ -103,19 +127,38 @@ def modal_status(call_id: str) -> str:
         return "failed"
 
 
+def modal_error(call_id: str) -> str:
+    """The exception a failed Modal call raised, for the job's error message."""
+    if not call_id:
+        return ""
+    try:
+        import modal
+        modal.FunctionCall.from_id(call_id).get(timeout=0)
+    except TimeoutError:
+        return ""
+    except Exception as e:
+        return f"worker crashed: {type(e).__name__}: {str(e)[:500]}"
+    return ""
+
+
 def check_stuck(now=None, status_of: Callable[[str], str] = modal_status) -> list[str]:
     """Mark silent jobs stuck, and close jobs Modal says have ended without telling us. Returns affected job ids."""
     now = now or timezone.now()
     changed = []
     for job in Job.objects.filter(status__in=[Job.Status.RUNNING, Job.Status.QUEUED, Job.Status.STUCK]):
         last = job.last_heartbeat or job.created
-        limit = STUCK_AFTER if job.status != Job.Status.QUEUED else QUEUED_STUCK_AFTER
-        if now - last < limit:
-            continue
-        state = status_of(job.modal_call_id) if job.modal_call_id else "failed"
+        if job.status == Job.Status.QUEUED and QUEUED_CHECK_AFTER <= now - last < QUEUED_STUCK_AFTER and job.modal_call_id:
+            if status_of(job.modal_call_id) != "failed":
+                continue                                     # still starting (cold container, image pull): fine
+            state = "failed"
+        else:
+            limit = STUCK_AFTER if job.status != Job.Status.QUEUED else QUEUED_STUCK_AFTER
+            if now - last < limit:
+                continue
+            state = status_of(job.modal_call_id) if job.modal_call_id else "failed"
         if state == "failed":
             job.status, job.finished = Job.Status.FAILED, now
-            job.error = job.error or "the worker stopped without reporting (Modal reports the call failed)"
+            job.error = job.error or modal_error(job.modal_call_id) or "the worker stopped without reporting (Modal reports the call failed)"
             record(job, "failed", error=job.error, detected_by="stuck check")
         elif state == "success" and job.status != Job.Status.DONE:
             # finished on Modal but its final event hasn't arrived (yet): keep it visible as stuck, not silently done

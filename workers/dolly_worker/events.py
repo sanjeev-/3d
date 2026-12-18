@@ -24,9 +24,10 @@ class Reporter:
         self.bucket, self.prefix = os.environ["DOLLY_BUCKET"], os.environ["DOLLY_PREFIX"]
         self.sqs, self.s3 = boto3.client("sqs"), boto3.client("s3")
 
-    def emit(self, kind: str, **data) -> None:
+    def emit(self, event_type: str, /, **data) -> None:
+        """Positional-only event type, so any data key (``kind``, ``type``...) is allowed."""
         self.seq += 1
-        ev = {"job_id": self.job_id, "seq": self.seq, "type": kind, "ts": time.time(), "data": data}
+        ev = {"job_id": self.job_id, "seq": self.seq, "type": event_type, "ts": time.time(), "data": data}
         self.sqs.send_message(QueueUrl=self.queue, MessageBody=json.dumps(ev, default=str),
                               MessageGroupId=self.job_id, MessageDeduplicationId=f"{self.job_id}-{self.seq}")
 

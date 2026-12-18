@@ -13,8 +13,18 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--once", action="store_true", help="drain what's queued, check once, then exit")
         parser.add_argument("--stuck-every", type=int, default=30, help="seconds between stuck checks")
+        parser.add_argument("--noreload", action="store_true", help="don't restart when code changes (DEBUG only)")
 
-    def handle(self, once=False, stuck_every=30, **opts):
+    def handle(self, once=False, stuck_every=30, noreload=False, **opts):
+        from django.conf import settings
+        if settings.DEBUG and not once and not noreload:
+            # like runserver: restart on code changes, so a long-running consumer never applies events with stale code
+            from django.utils import autoreload
+            autoreload.run_with_reloader(self.consume, once=False, stuck_every=stuck_every)
+        else:
+            self.consume(once=once, stuck_every=stuck_every)
+
+    def consume(self, once=False, stuck_every=30):
         sqs, url = events_queue_from_env()
         self.stdout.write(f"consuming {url.rsplit('/', 1)[-1]}")
         next_check = 0.0

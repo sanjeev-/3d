@@ -1,0 +1,12 @@
+from django.apps import AppConfig
+
+
+class ProductionConfig(AppConfig):
+    default_auto_field = "django.db.models.BigAutoField"
+    name = "production"
+
+    def ready(self):
+        from jobs.services import BUILDERS
+        from . import builders
+        BUILDERS.update({"agent.character": builders.agent, "agent.setting": builders.agent,
+                         "derive.preview": builders.preview})

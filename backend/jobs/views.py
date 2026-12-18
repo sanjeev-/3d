@@ -67,8 +67,11 @@ class JobViewSet(viewsets.ReadOnlyModelViewSet):
                                     slug=request.data.get("project"))
         s = StartJobSerializer(data=request.data)
         s.is_valid(raise_exception=True)
-        job = start_job(project, s.validated_data["type"], user=request.user, target=s.validated_data["target"],
-                        params=s.validated_data["params"])
+        try:
+            job = start_job(project, s.validated_data["type"], user=request.user, target=s.validated_data["target"],
+                            params=s.validated_data["params"])
+        except ValueError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["post"])
@@ -80,7 +83,10 @@ class JobViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=["post"])
     def retry(self, request, pk=None):
         old = get_object_or_404(self.get_queryset(), pk=pk)
-        job = start_job(old.project, old.type, user=request.user, target=old.target, params=old.params, retry_of=old)
+        try:
+            job = start_job(old.project, old.type, user=request.user, target=old.target, params=old.params, retry_of=old)
+        except ValueError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
 
 
