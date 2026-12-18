@@ -52,6 +52,7 @@ export function ProductionList({ area }: { area: Area }) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["prod", slug, area] }),
   });
   const d = list.data;
+  const bases = (d?.base_models ?? []).map((p) => p.replace(/^style\/base\//, "").replace(/\.blend$/, ""));
   return (
     <div>
       <div className="section-head"><h2>{w.title}</h2>
@@ -60,8 +61,9 @@ export function ProductionList({ area }: { area: Area }) {
       {area === "characters" && d && (
         <section style={{ marginBottom: 48 }}>
           <span className="label">BASE MODELS</span>
-          {d.base_models.length ? <p>{d.base_models.join(", ")}</p> :
-            <p className="muted" style={{ fontSize: 14, marginTop: 0 }}>None yet. Base models belong to the project's style (the Style view, phase 9); "Create from base" and "Rebase" arrive with them.</p>}
+          {d.base_models.length ? <p style={{ marginTop: 4 }}>{bases.join(", ")} <Link to="../style" style={{ marginLeft: 8 }}>Style →</Link></p> :
+            <p className="muted" style={{ fontSize: 14, marginTop: 0 }}>None yet. Add base models in <Link to="../style">Style</Link>; then any character
+              without a .blend can be created from one.</p>}
         </section>
       )}
       <div className="grid-cards" style={{ gridTemplateColumns: area === "sets" ? "repeat(auto-fill, minmax(360px, 1fr))" : undefined }}>
@@ -76,6 +78,8 @@ export function ProductionList({ area }: { area: Area }) {
               {it.in_script ? `In scenes ${it.in_script.scenes.map((n) => n + 1).join(", ")}` : d.script.imported ? w.unused : "Import the script to cross-check"}
               {it.jobs.some((j) => j.type.startsWith("agent.") && (j.status === "running" || j.status === "queued")) ? " · agent working" : ""}
             </span>
+            {area === "characters" && !it.blend && bases.length > 0 && <FromBase slug={slug} item={it.slug} name={it.name} bases={bases} />}
+            {it.base?.updated && <Rebase slug={slug} item={it.slug} type={it.base.type} busy={it.jobs.length > 0} />}
           </Link>
         ))}
       </div>
@@ -88,6 +92,7 @@ export function ProductionList({ area }: { area: Area }) {
                 <td style={{ color: "var(--ink)", fontWeight: 500 }}>{m.name}</td>
                 <td className="mono">scene{m.scenes.length === 1 ? "" : "s"} {m.scenes.map((n) => n + 1).join(", ")}</td>
                 <td style={{ textAlign: "right" }}>
+                  {area === "characters" && bases.length > 0 && <FromBase slug={slug} item={slugify(m.name)} name={m.name} bases={bases} inline />}
                   <button className="btn btn-text" disabled={add.isPending} onClick={() => add.mutate(m.name)}>Add {w.one}</button>
                 </td>
               </tr>
@@ -203,5 +208,45 @@ export function ProductionDetail({ area }: { area: Area }) {
         </section>
       </div>
     </div>
+  );
+}
+
+const slugify = (name: string) => name.toLowerCase().replace(/\(.*?\)/g, "").trim().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+const stop = (e: React.SyntheticEvent) => { e.preventDefault(); e.stopPropagation(); };
+
+/** Create a character's .blend as a copy of one of the style's base models (nothing else is decided for you). */
+function FromBase({ slug, item, name, bases, inline = false }: { slug: string; item: string; name: string; bases: string[]; inline?: boolean }) {
+  const qc = useQueryClient();
+  const [jobId, setJobId] = useState<string | null>(null);
+  const job = useQuery({ queryKey: ["job", jobId], enabled: !!jobId, queryFn: () => api<Job>(`/jobs/${jobId}/`),
+    refetchInterval: (q) => (q.state.data && ["done", "failed", "cancelled"].includes(q.state.data.status) ? false : 2500) });
+  const m = useMutation({ mutationFn: (base: string) => api<Job>(`/projects/${slug}/characters/${item}/from-base/`, { json: { base, name } }),
+    onSuccess: (j) => setJobId(j.id) });
+  useEffect(() => { if (job.data?.status === "done") qc.invalidateQueries({ queryKey: ["prod", slug, "characters"] }); }, [job.data?.status]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const busy = m.isPending || (!!job.data && !["done", "failed", "cancelled"].includes(job.data.status)) || (!!jobId && !job.data);
+  return (
+    <span onClick={stop} style={{ display: inline ? "inline-flex" : "flex", gap: 8, alignItems: "center", marginRight: inline ? 12 : 0 }}>
+      {job.data?.status === "failed" && <span className="error" style={{ fontSize: 13 }}>{job.data.error}</span>}
+      <select className="select" value="" disabled={busy} onChange={(e) => e.target.value && m.mutate(e.target.value)} aria-label={`Create ${name} from a base model`}>
+        <option value="">{busy ? `Creating… ${job.data?.last_message ?? ""}` : "Create from base…"}</option>
+        {bases.map((b) => <option key={b} value={b}>{b}</option>)}
+      </select>
+      {(m.error as Error | null) && <span className="error" style={{ fontSize: 13 }}>{(m.error as Error).message}</span>}
+    </span>
+  );
+}
+
+/** The base model changed since this character was made: an agent carries the base's changes over, for you to review. */
+function Rebase({ slug, item, type, busy }: { slug: string; item: string; type: string; busy: boolean }) {
+  const qc = useQueryClient();
+  const m = useMutation({ mutationFn: () => api(`/projects/${slug}/characters/${item}/rebase/`, { json: {} }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["prod", slug, "characters"] }) });
+  return (
+    <span onClick={stop} style={{ display: "flex", gap: 10, alignItems: "center" }}>
+      <span className="chip"><span className="dot" />Base “{type}” updated</span>
+      <button className="btn btn-text" disabled={busy || m.isPending} onClick={() => m.mutate()}
+        title="Claude Code carries the base model's changes into this character and keeps everything that's theirs; you review the result">Rebase</button>
+      {(m.error as Error | null) && <span className="error" style={{ fontSize: 13 }}>{(m.error as Error).message}</span>}
+    </span>
   );
 }

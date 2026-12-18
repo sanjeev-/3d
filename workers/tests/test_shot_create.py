@@ -42,3 +42,22 @@ def test_new_shot_links_set_and_character_and_agent_places_them(tmp_path):
     assert sheet["frame_range"] == [1, 96]
     assert sorted(sheet["libraries"]) == ["//../../characters/viktor/viktor.blend", "//../../settings/lounge/lounge.blend"]
     assert out["summary"] == "Viktor is by the table."
+
+
+BASE = REPO / "projects/common/assets/characters/base/base_male.blend"
+
+
+@pytest.mark.skipif(not BASE.exists(), reason="needs the common base models")
+def test_create_from_base_makes_one_character_collection(tmp_path):
+    from dolly_worker.character import run_from_base
+    from dolly_worker.shot import offers
+    store = LocalStore(tmp_path / "blobs")
+    inputs = {"style/base/adult.blend": store.put_file(BASE)[0]}
+    out = run_from_base(reporter=Recorder(), store=store, base="style/base/adult.blend", inputs=inputs,
+                        target="characters/mira/mira.blend", name="Mira")
+    assert out["new"] != inputs["style/base/adult.blend"] and "forward walk" in out["kept_actions"]
+    f = tmp_path / "mira.blend"
+    f.write_bytes((store.root / out["new"]).read_bytes())
+    cols = offers(f)["collections"]
+    assert [(c["name"], c["is_scene_collection"]) for c in cols] == [("Scene", True), ("Mira", False)]
+    assert next(c for c in cols if c["name"] == "Mira")["armature"]

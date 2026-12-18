@@ -1,8 +1,11 @@
+import re
+
 from django.db.models import Q
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, parser_classes
+from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 
 from changes.models import Changeset, ChangesetItem
@@ -46,6 +49,11 @@ def _entries(p, kind, store):
         e["has_inspect"] = (e["blend_hash"], "inspect") in derived
         e["jobs"] = open_jobs.get(t, [])
         e["pending_changes"] = pending.get(t, 0)
+        base = e["spec"].get("base") if kind == "character" else None
+        if isinstance(base, dict) and base.get("path"):
+            now = files.get(base["path"])
+            e["base"] = {"type": base.get("type"), "path": base["path"], "missing": now is None,
+                         "updated": now is not None and now != base.get("hash")}
     return entries
 
 
@@ -224,6 +232,13 @@ def scenes(request, slug):
             for link in e["script_scenes"]:
                 files_for.setdefault(link["id"], []).append(e["slug"])
         breakdown = running_breakdowns(p)
+        # one query each for every shot's pending review and running job (not one request per shot from the page)
+        pending = {}
+        for it in ChangesetItem.objects.filter(changeset__project=p, state="pending", changeset__target__startswith="scenes/").select_related("changeset"):
+            pending[it.changeset.target] = pending.get(it.changeset.target, 0) + 1
+        jobs_by_target = {}
+        for j in Job.objects.filter(project=p, type="agent.shot").order_by("created"):
+            jobs_by_target[j.target] = {"id": j.id, "status": j.status, "message": j.last_message, "error": j.error}
         for sc in imp.scenes.prefetch_related("elements"):
             sid = str(sc.dolly_id)
             els = elements_of(sc)
@@ -232,7 +247,8 @@ def scenes(request, slug):
             script.append({"id": sid, "order": sc.order, "heading": sc.heading, "location": sc.location,
                            "time_of_day": sc.time_of_day, "characters": sc.characters,
                            "scene_files": [f for f in files_for.get(sid, []) if f not in in_shots],
-                           "shots": [shot_dict(p, sc, x, els, files, by_slug) for x in mine],
+                           "shots": [dict(shot_dict(p, sc, x, els, files, by_slug), pending_changes=pending.get(f"scenes/{x.slug}", 0),
+                                          job=jobs_by_target.get(f"scenes/{x.slug}")) for x in mine],
                            "breaking_down": sid in breakdown, "lines": len(els)})
     in_any_shot = set(Shot.objects.filter(project=p).values_list("slug", flat=True))
     unlinked = [e["slug"] for e in entries if not e["script_scenes"] and e["slug"] not in in_any_shot]
@@ -386,6 +402,156 @@ def shot_create(request, slug, shot):
         job = start_job(p, "agent.shot", user=request.user, target=f"scenes/{sh.slug}", provider=provider["kind"],
                         params={"shot": sh.id, "instructions": str(request.data.get("instructions", ""))[:4000],
                                 "provider": provider})
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
+
+# ---------- style (phase 9) ----------
+def _style_payload(p, store):
+    from .style import read
+    files = files_at(p) if p.head_revision else {}
+    d = read(p, store, files)
+    hashes = [b["hash"] for b in d["base_models"]]
+    derived = {(x.source_hash, x.kind): x.blob for x in DerivedFile.objects.filter(project=p, source_hash__in=hashes)}
+    running = {j.target for j in Job.objects.filter(project=p, type="derive.preview").exclude(status__in=list(Job.FINISHED))}
+    users = {}
+    for e in catalog(p, "character", store, files):
+        b = e["spec"].get("base")
+        if isinstance(b, dict) and b.get("path"):
+            users.setdefault(b["path"], []).append(e["name"])
+    for b in d["base_models"]:
+        b["preview"] = derived.get((b["hash"], "preview"))
+        b["previewing"] = f"style/base/{b['type']}" in running
+        b["characters"] = users.get(b["path"], [])
+    from projects.models import Project
+    d["clone_sources"] = [{"slug": x.slug, "title": x.title} for x in Project.objects.filter(org=p.org).exclude(slug=p.slug).order_by("title")
+                          if x.head_revision and any(k.startswith("style/") for k in files_at(x))]
+    return d
+
+
+@api_view(["GET", "PUT"])
+def style_view(request, slug):
+    """GET: the style. PUT {"style": {name, palette, rules}?, "guide": str?}: save (a revision)."""
+    from .style import save as save_style
+    p = project_for(request, slug)
+    store = store_from_env()
+    if request.method == "PUT":
+        try:
+            save_style(p, store, request.user, style=request.data.get("style"), guide=request.data.get("guide"), message="Edit style")
+        except (ValueError, TypeError, AttributeError) as err:
+            return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+        p.refresh_from_db()
+    return Response(_style_payload(p, store))
+
+
+@api_view(["POST"])
+@parser_classes([MultiPartParser])
+def style_base_upload(request, slug):
+    """Add or replace a base model: multipart {type: "adult", file: <.blend>}. Its preview renders right after."""
+    from .style import put_upload, save as save_style
+    p = project_for(request, slug)
+    store = store_from_env()
+    type_ = slugify(request.data.get("type", ""))
+    f = request.FILES.get("file")
+    if not type_ or not f or not f.name.endswith(".blend"):
+        return Response({"detail": "Give the base model a name and a .blend file."}, status=status.HTTP_400_BAD_REQUEST)
+    h = put_upload(store, f)
+    save_style(p, store, request.user, put={f"style/base/{type_}.blend": h}, message=f"Base model: {type_}")
+    p.refresh_from_db()
+    try:
+        start_job(p, "derive.preview", user=request.user, target=f"style/base/{type_}")
+    except ValueError:
+        pass
+    return Response(_style_payload(p, store), status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
+@parser_classes([MultiPartParser])
+def style_ref_upload(request, slug):
+    """Add reference images: multipart files[]=<image>."""
+    from .style import put_upload, save as save_style
+    p = project_for(request, slug)
+    store = store_from_env()
+    put = {}
+    for f in request.FILES.getlist("files"):
+        name = re.sub(r"[^A-Za-z0-9._ -]", "_", f.name)[:120]
+        if not name.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
+            return Response({"detail": f"{f.name}: only PNG, JPEG or WebP images."}, status=status.HTTP_400_BAD_REQUEST)
+        put[f"style/refs/{name}"] = put_upload(store, f)
+    if not put:
+        return Response({"detail": "Choose one or more images."}, status=status.HTTP_400_BAD_REQUEST)
+    save_style(p, store, request.user, put=put, message=f"Reference images: {len(put)}")
+    p.refresh_from_db()
+    return Response(_style_payload(p, store), status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
+def style_remove(request, slug):
+    """{"path": "style/refs/x.png" | "style/base/adult.blend"}: remove one style file (a revision)."""
+    from .style import save as save_style
+    p = project_for(request, slug)
+    store = store_from_env()
+    path = str(request.data.get("path", ""))
+    if not path.startswith(("style/refs/", "style/base/")) or path not in (files_at(p) if p.head_revision else {}):
+        return Response({"detail": "No such style file."}, status=status.HTTP_400_BAD_REQUEST)
+    save_style(p, store, request.user, remove=[path], message=f"Remove {path}")
+    p.refresh_from_db()
+    return Response(_style_payload(p, store))
+
+
+@api_view(["POST"])
+def style_clone(request, slug):
+    """{"from": "<project slug>"}: replace this project's style with a deep copy of that project's."""
+    from projects.models import Project
+    from .style import clone
+    p = project_for(request, slug)
+    store = store_from_env()
+    src = Project.objects.filter(org=p.org, slug=request.data.get("from")).first()
+    if src is None or src.slug == p.slug:
+        return Response({"detail": "Choose another project in your studio."}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        clone(p, src, store, request.user)
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    p.refresh_from_db()
+    return Response(_style_payload(p, store))
+
+
+@api_view(["POST"])
+def from_base(request, slug, item):
+    """Create characters/<item>/<item>.blend from a base model: {"base": "adult", "name"?}. A short CPU job copies the
+    base into Dolly's character-file convention; characters copy their base (they don't link it) and record which
+    version they came from, for Rebase later."""
+    p = project_for(request, slug)
+    entry = next((e for e in catalog(p, "character", store_from_env()) if e["slug"] == item), None)
+    name = (entry or {}).get("name") or str(request.data.get("name") or "").strip() or None
+    try:
+        job = start_job(p, "character.from_base", user=request.user, target=f"characters/{item}",
+                        params={"base": str(request.data.get("base", "")), "name": name})
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
+def rebase(request, slug, item):
+    """Bring a newer base model into a character: an agent job whose result you review like any other change."""
+    p = project_for(request, slug)
+    store = store_from_env()
+    files = files_at(p)
+    entry = next((e for e in catalog(p, "character", store, files) if e["slug"] == item), None)
+    base = (entry or {}).get("spec", {}).get("base") or {}
+    now = files.get(base.get("path", ""))
+    if not entry or not entry["blend"] or not now:
+        return Response({"detail": "This character wasn't created from a base model that still exists."}, status=status.HTTP_400_BAD_REQUEST)
+    if now == base.get("hash"):
+        return Response({"detail": "The base model hasn't changed since this character was made."}, status=status.HTTP_400_BAD_REQUEST)
+    provider = request.data.get("provider") or {"kind": "claude_code"}
+    try:
+        job = start_job(p, "agent.character", user=request.user, target=f"characters/{item}", provider=provider.get("kind", ""),
+                        params={"provider": provider, "rebase_to": now, "instructions": ""})
     except ValueError as err:
         return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
     return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)

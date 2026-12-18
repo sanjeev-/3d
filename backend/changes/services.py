@@ -59,6 +59,13 @@ def decide(item: ChangesetItem, approve: bool, user=None, store=None) -> Changes
             item.state = ChangesetItem.State.CONFLICT              # someone changed the file since the job started
         else:
             new_files = dict(current, **{item.path: item.new_hash})
+            rebase_to = (cs.job.params or {}).get("rebase_to") if cs.job else None
+            spec_path = cs.target + "/character.json"
+            if rebase_to and store is not None and spec_path in current:     # a rebase: record the new base version
+                import json
+                spec = json.loads(store.get_bytes(current[spec_path]))
+                spec.setdefault("base", {}).update(hash=rebase_to, revision=project.head_revision)
+                new_files[spec_path] = store.put_bytes((json.dumps(spec, indent=2) + "\n").encode())
             who = getattr(user, "username", None) or "dolly"
             try:
                 rev = commit(project, new_files, f"Approve: {item.summary.splitlines()[0][:120] if item.summary else item.path}",

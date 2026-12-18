@@ -68,6 +68,7 @@ export type ProdItem = {
   spec: Record<string, unknown>; spec_path: string | null; files: number; target: string; preview: string | null;
   has_inspect: boolean; jobs: { id: string; type: string; status: JobStatus }[]; pending_changes: number;
   in_script?: { cues?: string[]; locations?: string[]; scenes: number[] } | null;
+  base?: { type: string; path: string; missing: boolean; updated: boolean };
 };
 export type ProdList = {
   kind: "character" | "setting"; items: ProdItem[]; base_models: string[]; spec_fields: string[];

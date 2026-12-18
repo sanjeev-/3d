@@ -134,6 +134,16 @@ def look_frame(job_id: str, target: str, inputs: dict, edits: list, base_sheet: 
                             camera=camera, frame=frame)
 
 
+@app.function(image=blender, secrets=[AWS], cpu=2.0, memory=4096, timeout=900)
+def character_from_base(job_id: str, base: str, inputs: dict, target: str, name: str):
+    """Create from base: copy a style base model into characters/<slug>/ in Dolly's character-file convention."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.character import run_from_base
+    from dolly_worker.events import job
+    with job(job_id, target=target) as r:
+        r.result = run_from_base(reporter=r, store=store_from_env(), base=base, inputs=inputs, target=target, name=name)
+
+
 @app.function(image=blender, secrets=[AWS], gpu="L4", timeout=1800)
 def derive_preview(job_id: str, target: str, inputs: dict, kind: str):
     from dolly_core.config import store_from_env

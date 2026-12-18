@@ -5,6 +5,13 @@ from .services import catalog, inputs_for, style_guide
 
 
 def _resolve(project, target):
+    if target.startswith("style/base/"):                     # a base model: previewed like a character
+        files = files_at(project)
+        path = target + ".blend"
+        if path not in files:
+            raise ValueError(f"No base model {target}")
+        entry = {"blend": path, "blend_hash": files[path], "spec": {}}
+        return "character", target.rsplit("/", 1)[1], store_from_env(), files, entry
     area, _, slug = target.partition("/")
     kind = {"characters": "character", "settings": "setting"}.get(area)
     if not kind or not slug:
@@ -17,9 +24,18 @@ def _resolve(project, target):
     return kind, slug, store, files, entry
 
 
+REBASE = """Rebase this character onto the new version of its base model. The base it was made from has changed:
+the new base is {base} (in this job's files). Bring the base model's changes (body, rig, shared materials, fixes) into
+this character, and keep everything that makes this character theirs (costume, hair, colours, props and any other
+change made to the character since it was created). Don't change or decide anything about the look beyond carrying
+over the base's own changes. Summarise exactly what you carried over and anything you couldn't."""
+
+
 def agent(project, target, params):
     kind, slug, store, files, entry = _resolve(project, target)
     params["base_revision"] = project.head_revision
+    if params.get("rebase_to"):
+        params["instructions"] = REBASE.format(base=entry["spec"]["base"]["path"])
     return {"kind": kind, "target": entry["blend"], "inputs": inputs_for(files, kind, slug), "spec": entry["spec"],
             "instructions": params.get("instructions", ""), "style_guide": style_guide(files, store),
             "provider": params.get("provider") or {"kind": "claude_code"}, "control": params.get("control") or "scripts"}
@@ -28,7 +44,9 @@ def agent(project, target, params):
 def preview(project, target, params):
     kind, slug, store, files, entry = _resolve(project, target)
     params["source"] = entry["blend_hash"]
-    return {"target": entry["blend"], "inputs": inputs_for(files, kind, slug), "kind": kind}
+    inputs = ({p: h for p, h in files.items() if p.startswith("style/")} if target.startswith("style/base/")
+              else inputs_for(files, kind, slug))
+    return {"target": entry["blend"], "inputs": inputs, "kind": kind}
 
 
 def scene(project, target, params):
@@ -121,3 +139,21 @@ def shot_file(project, target, params):
     return {"kind": "shot", "target": file_of(shot.slug), "inputs": scene_inputs(files, shot.slug), "spec": plan,
             "instructions": params.get("instructions") or "", "style_guide": style_guide(files, store_from_env()),
             "provider": params.get("provider") or {"kind": "claude_code"}, "control": "scripts"}
+
+
+def from_base(project, target, params):
+    """character.from_base: characters/<slug> from style/base/<base>.blend (it must not have a .blend yet)."""
+    area, _, slug = target.partition("/")
+    files = files_at(project)
+    base = f"style/base/{params.get('base', '')}.blend"
+    if area != "characters" or not slug:
+        raise ValueError("target must be characters/<slug>")
+    if base not in files:
+        raise ValueError("Choose one of the style's base models.")
+    path = f"characters/{slug}/{slug}.blend"
+    if path in files:
+        raise ValueError(f"{slug} already has a .blend file.")
+    name = params.get("name") or slug.replace("_", " ").title()
+    name = name.title() if name.isupper() else name           # from a script cue (FEMALE FIGURE -> Female Figure)
+    params["name"] = name
+    return {"base": base, "inputs": {base: files[base]}, "target": path, "name": name}

@@ -122,8 +122,9 @@ def save_spec(project: Project, kind: str, slug: str, spec: dict, user, store) -
 
 
 def style_guide(files: Dict[str, str], store) -> str:
-    h = files.get("style/guide.md")
-    return store.get_bytes(h).decode("utf-8", "replace") if h and store is not None else ""
+    """The style text every agent job reads (guide, rules and palette; see production.style)."""
+    from .style import agent_guide
+    return agent_guide(files, store)
 
 
 from dolly_core.scenes import scene_inputs, scene_source  # noqa: E402,F401  (shared with the workers)

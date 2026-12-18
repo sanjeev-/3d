@@ -35,6 +35,7 @@ export type ShotRow = {
   id: number; slug: string; order: number; start: number; end: number; title: string; size: string; characters: string[];
   description: string; frames: number; status: "proposed" | "approved"; script_changed: boolean; has_file: boolean;
   file: SceneItem | null; needs: ShotNeeds | null;
+  pending_changes?: number; job?: { id: string; status: string; message: string; error: string } | null;
 };
 export type ScriptRow = { id: string; order: number; heading: string; location: string; time_of_day: string; characters: string[];
   scene_files: string[]; shots: ShotRow[]; breaking_down: boolean; lines: number };

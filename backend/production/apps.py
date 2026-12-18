@@ -12,4 +12,5 @@ class ProductionConfig(AppConfig):
                          "derive.preview": builders.preview,
                          "derive.scene": builders.scene, "scene.apply_edits": builders.apply_edits,
                          "render.look": builders.look,
-                         "script.shots": builders.shot_breakdown, "agent.shot": builders.shot_file})
+                         "script.shots": builders.shot_breakdown, "agent.shot": builders.shot_file,
+                         "character.from_base": builders.from_base})

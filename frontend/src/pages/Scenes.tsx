@@ -6,7 +6,7 @@ import DraftViewer, { cameraState, type CameraState, type CharOffset } from "../
 import Plan from "../scene/Plan";
 import Timeline from "../scene/Timeline";
 import type { SceneDetail, SceneItem, SceneSheet, ScriptRow } from "../scene/types";
-import { SceneShots } from "./Shots";
+import { SceneShots, useOpenScenes } from "./Shots";
 import { useJobStream } from "../useJobStream";
 
 const STATUS: Record<SceneItem["status"], string> = {
@@ -35,10 +35,12 @@ export function ScenesList() {
   useJobStream(true);
   const list = useQuery({ queryKey: ["scenes", slug],
     queryFn: () => api<{ items: SceneItem[]; script_imported: boolean; script: ScriptRow[]; unlinked: string[] }>(`/projects/${slug}/scenes/`),
-    refetchInterval: (q) => (q.state.data?.items.some((i) => i.preparing) || q.state.data?.script.some((r) => r.breaking_down) ? 6000 : 30000) });
+    refetchInterval: (q) => (q.state.data?.items.some((i) => i.preparing) || q.state.data?.script.some((r) => r.breaking_down
+      || r.shots.some((s) => s.job && ["queued", "running", "stuck"].includes(s.job.status))) ? 5000 : 30000) });
   const d = list.data;
   const bySlug = new Map((d?.items ?? []).map((i) => [i.slug, i]));
   const shots = d?.script.reduce((n, r) => n + r.shots.length, 0) ?? 0;
+  const openScenes = useOpenScenes(slug, d?.script.map((r) => r.id) ?? []);
   return (
     <div>
       <div className="section-head"><h2>Scenes</h2>
@@ -48,7 +50,13 @@ export function ScenesList() {
         <p className="muted">The script is the source of truth: import it first (Script → Import from Scrivener). Each of its scenes is then
           broken into shots here, and each shot gets its own .blend file.</p>
       )}
-      {d?.script.map((row) => <SceneShots key={row.id} slug={slug} row={row} />)}
+      {d && d.script.length > 0 && (
+        <div style={{ display: "flex", gap: 4, justifyContent: "flex-end", marginBottom: 4 }}>
+          <button className="btn btn-text" onClick={openScenes.all}>Expand all</button>
+          <button className="btn btn-text" onClick={openScenes.none}>Collapse all</button>
+        </div>
+      )}
+      {d?.script.map((row) => <SceneShots key={row.id} slug={slug} row={row} open={openScenes.isOpen(row.id)} onToggle={() => openScenes.toggle(row.id)} />)}
       {d && d.unlinked.length > 0 && (
         <section style={{ marginTop: 40 }}>
           <div className="section-head"><h3>Shot files not linked to the script</h3><span className="mono">open one to link it</span></div>

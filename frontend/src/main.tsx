@@ -8,12 +8,12 @@ import Login from "./pages/Login";
 import Projects from "./pages/Projects";
 import ProjectShell from "./pages/ProjectShell";
 import Meta from "./pages/Meta";
-import Area from "./pages/Area";
 import Jobs from "./pages/Jobs";
 import Script from "./pages/Script";
 import { ProductionDetail, ProductionList } from "./pages/Production";
 import { SceneWorkspace, ScenesList } from "./pages/Scenes";
 import { ShotEditor } from "./pages/Shots";
+import Style from "./pages/Style";
 
 const qc = new QueryClient({
   defaultOptions: { queries: { retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2, staleTime: 10_000 } },
@@ -54,7 +54,7 @@ function App() {
         <Route path="characters/:item" element={<ProductionDetail area="characters" />} />
         <Route path="sets" element={<ProductionList area="sets" />} />
         <Route path="sets/:item" element={<ProductionDetail area="sets" />} />
-        <Route path="style" element={<Area area="style" />} />
+        <Route path="style" element={<Style />} />
         <Route path="jobs" element={<Jobs />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

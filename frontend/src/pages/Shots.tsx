@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, blobUrl, type Job } from "../api";
 import Review from "../Review";
 import type { Breakdown, ScriptRow, ShotRow } from "../scene/types";
@@ -8,98 +8,117 @@ import { useJobStream } from "../useJobStream";
 
 const SIZES = ["unspecified", "wide", "full", "medium", "close", "extreme close", "insert", "over the shoulder", "two shot"];
 
-/** One script scene on the Scenes page: its shots in order, each with its file (or what's needed to create it). */
-export function SceneShots({ slug, row }: { slug: string; row: ScriptRow }) {
+const OPEN_KEY = (slug: string) => `dolly.scenes.open.${slug}`;
+
+/** Which scenes are expanded, remembered per project in this browser. */
+export function useOpenScenes(slug: string, ids: string[]) {
+  const [open, setOpen] = useState<Set<string>>(() => {
+    try { const v = localStorage.getItem(OPEN_KEY(slug)); if (v) return new Set(JSON.parse(v)); } catch { /* private mode */ }
+    return new Set<string>();
+  });
+  const [seeded, setSeeded] = useState(false);
+  useEffect(() => {                                     // first visit: open the first scene
+    if (!seeded && ids.length) { setSeeded(true); try { if (localStorage.getItem(OPEN_KEY(slug))) return; } catch { /* */ } setOpen(new Set([ids[0]])); }
+  }, [ids.length]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const save = (n: Set<string>) => { setOpen(n); try { localStorage.setItem(OPEN_KEY(slug), JSON.stringify([...n])); } catch { /* */ } };
+  return {
+    isOpen: (id: string) => open.has(id),
+    toggle: (id: string) => { const n = new Set(open); if (n.has(id)) n.delete(id); else n.add(id); save(n); },
+    all: () => save(new Set(ids)), none: () => save(new Set()),
+  };
+}
+
+const RUNNING = (st?: string) => !!st && ["queued", "running", "stuck"].includes(st);
+
+/** One script scene on the Scenes page: a collapsible header and its shots as rows. */
+export function SceneShots({ slug, row, open, onToggle }: { slug: string; row: ScriptRow; open: boolean; onToggle: () => void }) {
   const qc = useQueryClient();
   const propose = useMutation({
     mutationFn: (via: "claude" | "rules") => api(`/projects/${slug}/script-scenes/${row.id}/shots/propose/`, { json: { via } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["scenes", slug] }),
   });
   const err = (propose.error as Error | null)?.message;
+  const filed = row.shots.filter((s) => s.has_file).length;
+  const reviews = row.shots.reduce((n, s) => n + (s.pending_changes ?? 0), 0);
+  const changed = row.shots.filter((s) => s.script_changed).length;
   return (
-    <section style={{ padding: "22px 0", borderTop: "var(--hairline)" }}>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 16, flexWrap: "wrap" }}>
-        <span className="label" style={{ margin: 0 }}>SCENE {row.order + 1}</span>
-        <h3 style={{ fontSize: 20, margin: 0 }}>{row.heading}</h3>
-        <span className="muted" style={{ fontSize: 14 }}>{row.lines} lines{row.shots.length ? ` · ${row.shots.length} shots` : ""}</span>
-        <span style={{ flex: 1 }} />
-        {row.breaking_down ? <span className="chip"><span className="dot ink pulse" />Claude is breaking it into shots…</span> : <>
-          {row.shots.length > 0 && <Link className="btn" to={`script/${row.id}`}>Edit shots</Link>}
-          <button className="btn" onClick={() => propose.mutate("rules")} disabled={propose.isPending}
-            title="Instant: cut where the script marks a cut (shot lines and camera directions); nothing is invented">{row.shots.length ? "Re-split by script" : "Split by script"}</button>
-          <button className="btn btn-primary" onClick={() => propose.mutate("claude")} disabled={propose.isPending}
-            title="Claude reads the cuts the script marks, including camera directions written into action lines. It adds none of its own.">{row.shots.length ? "Propose again" : "Propose shots"}</button>
-        </>}
+    <section className="scene-block">
+      <div className="scene-row">
+        <button className="scene-toggle" onClick={onToggle} aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} scene ${row.order + 1}`}>
+          <span className={open ? "chev open" : "chev"} aria-hidden>▸</span>
+          <span className="mono" style={{ width: 64 }}>SCENE {row.order + 1}</span>
+          <span className="scene-title">{row.heading}</span>
+        </button>
+        <span className="mono scene-meta">
+          {row.shots.length ? `${row.shots.length} shots · ${filed} with files` : "no shots yet"}
+          {reviews > 0 && <strong> · {reviews} to review</strong>}{changed > 0 && <strong> · {changed} script changed</strong>}
+        </span>
+        <span className="scene-actions">
+          {row.breaking_down ? <span className="chip"><span className="dot ink pulse" />Reading the script’s cuts…</span> : <>
+            {row.shots.length > 0 && <Link className="btn btn-text" to={`script/${row.id}`}>Edit shots</Link>}
+            <button className="btn btn-text" onClick={() => propose.mutate("rules")} disabled={propose.isPending}
+              title="Instant: cut where the script marks a cut (shot lines and camera directions); nothing is invented">{row.shots.length ? "Re-split" : "Split by script"}</button>
+            <button className="btn btn-text" onClick={() => propose.mutate("claude")} disabled={propose.isPending}
+              title="Claude reads the cuts the script marks, including camera directions written into action lines. It adds none of its own.">{row.shots.length ? "Re-read with Claude" : "Read with Claude"}</button>
+          </>}
+        </span>
       </div>
       {err && <p className="error">{err}</p>}
-      {row.shots.length === 0 && !row.breaking_down && (
-        <p className="muted" style={{ fontSize: 14 }}>No shots yet. Dolly lists the cuts your script marks; you add, remove and approve them.
+      {open && (row.shots.length === 0 ? (
+        <p className="muted" style={{ fontSize: 14, margin: "4px 0 14px 32px" }}>No shots yet. Dolly lists the cuts your script marks; you add, remove and approve them.
           {row.scene_files.length > 0 && <> Linked files ({row.scene_files.join(", ")}) become its first shots.</>}</p>
-      )}
-      {row.shots.length > 0 && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 16, marginTop: 14 }}>
-          {row.shots.map((s) => <ShotCard key={s.slug} slug={slug} s={s} />)}
-        </div>
-      )}
-      {row.scene_files.length > 0 && row.shots.length > 0 && (
-        <p className="muted" style={{ fontSize: 13 }}>Also linked, not in a shot: {row.scene_files.map((f) => <Link key={f} to={f} style={{ marginRight: 8 }}>{f}</Link>)}</p>
+      ) : (
+        <table className="table shot-table">
+          <thead><tr><th style={{ width: 36 }}>#</th><th style={{ width: 108 }} /><th>Shot</th><th>Size</th><th>In shot</th><th>Lines</th><th>Length</th><th>Status</th><th /></tr></thead>
+          <tbody>{row.shots.map((s) => <ShotRowView key={s.slug} slug={slug} s={s} />)}</tbody>
+        </table>
+      ))}
+      {open && row.scene_files.length > 0 && row.shots.length > 0 && (
+        <p className="muted" style={{ fontSize: 13, marginLeft: 32 }}>Also linked, not in a shot: {row.scene_files.map((f) => <Link key={f} to={f} style={{ marginRight: 8 }}>{f}</Link>)}</p>
       )}
     </section>
   );
 }
 
-function ShotCard({ slug, s }: { slug: string; s: ShotRow }) {
+function ShotRowView({ slug, s }: { slug: string; s: ShotRow }) {
   const qc = useQueryClient();
-  const [jobId, setJobId] = useState<string | null>(null);
-  const job = useQuery({ queryKey: ["job", jobId], enabled: !!jobId, queryFn: () => api<Job>(`/jobs/${jobId}/`),
-    refetchInterval: (q) => (q.state.data && ["done", "failed", "cancelled", "waiting_approval"].includes(q.state.data.status) ? false : 3000) });
+  const nav = useNavigate();
+  const [review, setReview] = useState(false);
   const create = useMutation({ mutationFn: () => api<Job>(`/projects/${slug}/shots/${s.slug}/create/`, { json: {} }),
-    onSuccess: (j) => setJobId(j.id) });
-  useEffect(() => { if (job.data?.status === "done") qc.invalidateQueries({ queryKey: ["scenes", slug] }); }, [job.data?.status]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const f = s.file;
-  const head = (
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
-      <span style={{ color: "var(--ink)", fontWeight: 600 }}>{s.order + 1}. {s.title || s.slug}</span>
-      <span className="mono" style={{ fontSize: 12 }}>{s.slug}</span>
-    </div>
-  );
-  const meta = (
-    <span className="muted" style={{ fontSize: 13 }}>
-      {s.size}{s.characters.length ? ` · ${s.characters.join(", ")}` : ""} · lines {s.start + 1}–{s.end + 1} · ~{Math.round(s.frames / 24)} s
-      {s.status === "proposed" && " · proposed"}{s.script_changed && <strong style={{ color: "var(--ink)" }}> · script changed</strong>}
-    </span>
-  );
-  if (s.has_file && f) {
-    return (
-      <Link to={f.slug} className="panel card" style={{ padding: 12, gap: 8, minHeight: 0 }}>
-        {f.thumb ? <img src={blobUrl(slug, f.thumb)} alt={`${s.slug} thumbnail`} style={{ width: "100%", aspectRatio: "16 / 9", objectFit: "cover",
-          borderRadius: "var(--radius-view)", border: "var(--hairline)", display: "block", background: "#1d1c1a" }} />
-          : <div style={{ width: "100%", aspectRatio: "16 / 9", borderRadius: "var(--radius-view)", border: "var(--hairline)", display: "grid",
-              placeItems: "center", background: "var(--paper)" }}><span className="muted" style={{ fontSize: 14 }}>{f.preparing ? "Preparing… (about 2 min)" : f.status}</span></div>}
-        {head}{meta}
-      </Link>
-    );
-  }
-  const running = job.data && !["done", "failed", "cancelled", "waiting_approval"].includes(job.data.status);
-  const n = s.needs;
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["scenes", slug] }) });
+  const f = s.has_file ? s.file : null, n = s.needs, job = s.job;
+  const running = RUNNING(job?.status);
+  let status: React.ReactNode;
+  if (f) status = f.preparing ? <span className="chip"><span className="dot ink pulse" />Preparing</span> : <span className="chip"><span className={`dot ${f.status === "ready" ? "ink" : "pencil"}`} />{f.status === "ready" ? "Ready" : f.status}</span>;
+  else if (running) status = <span className="chip"><span className="dot ink pulse" />{job?.message || "Creating"}</span>;
+  else if ((s.pending_changes ?? 0) > 0) status = <span className="chip"><span className="dot" />New file to review</span>;
+  else if (job?.status === "failed") status = <span className="error" style={{ fontSize: 13 }}>{job.error || "Failed"}</span>;
+  else if (n && !n.ok) status = <span className="muted" style={{ fontSize: 13 }}>{n.problems.join(". ")}</span>;
+  else status = <span className="muted" style={{ fontSize: 13 }}>{s.status === "proposed" ? "Proposed · approve the shot list" : "No file yet"}</span>;
+  const open = () => f && nav(f.slug);
   return (
-    <div className="panel" style={{ padding: 12, display: "grid", gap: 8, alignContent: "start" }}>
-      <div style={{ width: "100%", aspectRatio: "16 / 9", borderRadius: "var(--radius-view)", border: "1px dashed var(--chalk)",
-        display: "grid", placeItems: "center", background: "var(--paper)", padding: 12, textAlign: "center" }}>
-        {running ? <span className="chip"><span className="dot ink pulse" />{job.data?.last_message || "Starting"}</span>
-          : n && !n.ok ? <span className="muted" style={{ fontSize: 13 }}>{n.problems.join(". ")}.</span>
-          : <span className="muted" style={{ fontSize: 13 }}>No shot file yet{n?.set ? ` · set: ${n.set.name}` : ""}</span>}
-      </div>
-      {head}{meta}
-      {!running && (
-        <button className="btn" disabled={!n?.ok || create.isPending || s.status !== "approved"} onClick={() => create.mutate()}
-          title={s.status !== "approved" ? "Approve the shot list first (Edit shots → Approve)" : !n?.ok ? n?.problems.join("; ") : "Claude Code links the set and characters and places them from the script"}>
-          Create shot file</button>
-      )}
-      {(create.error as Error | null) && <p className="error" style={{ margin: 0 }}>{(create.error as Error).message}</p>}
-      {job.data?.status === "failed" && <p className="error" style={{ margin: 0 }}>{job.data.error}</p>}
-      <Review slug={slug} target={`scenes/${s.slug}`} compact />
-    </div>
+    <>
+      <tr className={f ? "clickable" : undefined} onClick={open}>
+        <td className="mono">{s.order + 1}</td>
+        <td>{f?.thumb ? <img src={blobUrl(slug, f.thumb)} alt="" className="shot-thumb" /> : <div className={f ? "shot-thumb" : "shot-thumb empty"} />}</td>
+        <td><div style={{ color: "var(--ink)", fontWeight: 500 }}>{s.title || s.slug}{s.script_changed && <span className="chip" style={{ marginLeft: 8 }}><span className="dot" />script changed</span>}</div>
+          <div className="mono" style={{ fontSize: 12 }}>{s.slug}</div></td>
+        <td className="muted">{s.size === "unspecified" ? "—" : s.size}</td>
+        <td>{s.characters.join(", ") || <span className="muted">—</span>}</td>
+        <td className="mono">{s.start + 1}–{s.end + 1}</td>
+        <td className="mono">{Math.round(s.frames / 24)} s</td>
+        <td style={{ whiteSpace: "normal", maxWidth: 320 }}>{status}</td>
+        <td style={{ textAlign: "right", whiteSpace: "nowrap" }} onClick={(e) => e.stopPropagation()}>
+          {f ? <Link className="btn btn-text" to={f.slug}>Open</Link>
+            : (s.pending_changes ?? 0) > 0 ? <button className="btn btn-text" onClick={() => setReview(!review)}>{review ? "Hide" : "Review"}</button>
+            : !running && <button className="btn btn-text" disabled={!n?.ok || create.isPending || s.status !== "approved"} onClick={() => create.mutate()}
+                title={s.status !== "approved" ? "Approve the shot list first (Edit shots → Approve)" : !n?.ok ? n?.problems.join("; ") : "Claude Code links the set and characters and places them from the script"}>
+                Create file</button>}
+          {(create.error as Error | null) && <div className="error" style={{ fontSize: 12 }}>{(create.error as Error).message}</div>}
+        </td>
+      </tr>
+      {review && <tr><td colSpan={9} style={{ background: "var(--paper)" }}><Review slug={slug} target={`scenes/${s.slug}`} /></td></tr>}
+    </>
   );
 }
 

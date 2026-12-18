@@ -20,17 +20,20 @@ def offers(path: Path) -> dict:
         return json.loads(out.read_text())
 
 
-def character_collection(name: str, info: dict, wanted: str | None) -> str:
+def character_collection(name: str, info: dict, wanted) -> list[str]:
+    """Which top-level collections are the character: character.json "collection" (a name or a list) if set, else
+    every visible top-level collection except `Scene` (a base model keeps its rig, body and head apart)."""
     names = [c["name"] for c in info["collections"]]
     if wanted:
-        if wanted not in names:
-            raise BlenderError(f"{name}: character.json names collection {wanted!r}, but the file has {names}")
+        wanted = [wanted] if isinstance(wanted, str) else list(wanted)
+        bad = [w for w in wanted if w not in names]
+        if bad:
+            raise BlenderError(f"{name}: character.json names collection(s) {bad}, but the file has {names}")
         return wanted
-    rigs = [c["name"] for c in info["collections"] if c["armature"] and not c["hidden"] and not c["is_scene_collection"]]
-    if len(rigs) == 1:
-        return rigs[0]
-    raise BlenderError(f"{name}: can't tell which collection is the character ({rigs or names}); set \"collection\" in "
-                       f"its character.json")
+    visible = [c for c in info["collections"] if not c["hidden"] and not c["is_scene_collection"]]
+    if not any(c["armature"] for c in visible):
+        raise BlenderError(f"{name}: no visible collection with a rig ({names}); set \"collection\" in its character.json")
+    return [c["name"] for c in visible]
 
 
 def build_shot(root: Path, target: str, plan: dict, reporter=None) -> dict:
