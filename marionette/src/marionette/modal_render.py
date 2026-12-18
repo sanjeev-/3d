@@ -23,29 +23,53 @@ app = modal.App("marionette-blender-render")
 # Shared volume for .blend files and other assets
 assets_volume = modal.Volume.from_name("marionette-assets", create_if_missing=True)
 
-# Define the container image with Blender 4.5, CUDA, and Python dependencies
+# Keep in step with the local Blender app (`Blender --version`): a newer local
+# Blender saves .blend files an older container cannot open.
+BLENDER_VERSION = "5.1.1"
+_BLENDER_SERIES = BLENDER_VERSION.rsplit(".", 1)[0]
+
+# Container image with Blender, the GL/EGL libraries EEVEE needs to use the
+# NVIDIA GPU headless, and Python dependencies. debian_slim is stuck on
+# bullseye, whose apt mirror is broken, so this uses ubuntu:24.04.
 blender_image = (
-    modal.Image.debian_slim(python_version="3.11")
+    modal.Image.from_registry("ubuntu:24.04", add_python="3.12")
+    .run_commands("apt-get update")
     .apt_install(
         # System dependencies
         "wget",
         "xz-utils",
+        "ca-certificates",
+        "libegl1",
         "libgl1",
+        "libglvnd0",
+        "libglx0",
+        "libopengl0",
         "libglu1-mesa",
         "libsm6",
         "libxi6",
         "libxrender1",
         "libxkbcommon0",
+        "libxxf86vm1",
+        "libxfixes3",
+        "libx11-6",
         "libgomp1",
+        "libvulkan1",
         # CUDA dependencies will be handled by Modal's gpu parameter
     )
     .run_commands(
-        # Download and install Blender 4.5.6 (compatible with 4.5.x .blend files)
-        "wget -q https://download.blender.org/release/Blender4.5/blender-4.5.6-linux-x64.tar.xz -O /tmp/blender.tar.xz",
+        f"wget -q https://download.blender.org/release/Blender{_BLENDER_SERIES}/"
+        f"blender-{BLENDER_VERSION}-linux-x64.tar.xz -O /tmp/blender.tar.xz",
         "tar -xf /tmp/blender.tar.xz -C /opt/",
-        "mv /opt/blender-4.5* /opt/blender",
+        f"mv /opt/blender-{BLENDER_VERSION}* /opt/blender",
         "rm /tmp/blender.tar.xz",
         "ln -s /opt/blender/blender /usr/local/bin/blender",
+    )
+    # Point glvnd at the NVIDIA EGL driver so EEVEE doesn't fall back to llvmpipe.
+    .env({"NVIDIA_DRIVER_CAPABILITIES": "all", "__EGL_VENDOR_LIBRARY_DIRS": "/usr/share/glvnd/egl_vendor.d"})
+    .run_commands(
+        "mkdir -p /usr/share/glvnd/egl_vendor.d && "
+        "echo '{\"file_format_version\":\"1.0.0\",\"ICD\":{\"library_path\":\"libEGL_nvidia.so.0\"}}' "
+        "> /usr/share/glvnd/egl_vendor.d/10_nvidia.json"
     )
     .pip_install(
         "pydantic>=2.0.0",
@@ -54,6 +78,9 @@ blender_image = (
 )
 
 VOLUME_MOUNT_PATH = "/assets"
+
+# The Modal account allows 10 GPUs at once across all apps; extra frames queue.
+MAX_GPUS = 10
 
 
 class RenderConfig(BaseModel):
@@ -82,6 +109,7 @@ class FrameRenderTask(BaseModel):
     timeout=3600,
     retries=2,
     volumes={VOLUME_MOUNT_PATH: assets_volume},
+    max_containers=MAX_GPUS,
 )
 def render_single_frame(
     frame_number: int,

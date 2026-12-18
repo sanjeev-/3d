@@ -63,6 +63,10 @@ from .looks import (
 # --- lazy: cloud rendering, phonemes, transcription --------------------------
 
 _LAZY = {
+    "MotionCaptureClip": ".mocap",
+    "capture_video": ".mocap",
+    "RigProfile": ".character_rig",
+    "viktor_base_profile": ".character_rig",
     "Renderer": ".render",
     "RenderConfig": ".render",
     "render_frames_remote": ".modal_render",
@@ -109,6 +113,7 @@ def __dir__():
 
 
 __all__ = [
+    "MotionCaptureClip", "capture_video", "RigProfile", "viktor_base_profile",
     # cloud / audio (resolved lazily)
     "Renderer", "RenderConfig", "render_frames_remote",
     "Viseme", "text_to_phonemes", "phonemes_to_visemes", "text_to_visemes",

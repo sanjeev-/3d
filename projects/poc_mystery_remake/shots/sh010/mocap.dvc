@@ -1,0 +1,7 @@
+outs:
+- md5: 6f962138ac35ba8968671cce846f6c29.dir
+  size: 237193271
+  nfiles: 29
+  hash: md5
+  path: mocap
+  remote: poc_mystery_remake

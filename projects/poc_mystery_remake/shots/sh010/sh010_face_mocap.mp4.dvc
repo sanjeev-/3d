@@ -1,0 +1,6 @@
+outs:
+- md5: 5fb78616da8deeebbe0e7b6559195817
+  size: 999342
+  hash: md5
+  path: sh010_face_mocap.mp4
+  remote: poc_mystery_remake

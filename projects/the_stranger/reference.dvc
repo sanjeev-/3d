@@ -1,0 +1,7 @@
+outs:
+- md5: 81757b2f977a51e87ebfc0939310e737.dir
+  size: 872837
+  nfiles: 1
+  hash: md5
+  path: reference
+  remote: the_stranger

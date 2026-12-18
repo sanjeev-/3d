@@ -4,6 +4,9 @@ Cloud GPU rendering for Blender projects using [Modal](https://modal.com).
 
 ## Features
 
+- **Video motion capture and semantic character rigs**: see [Mocap guide](docs/MOCAP.md)
+  for capture, Viktor's native rig adapter, reference-video folders and current limits.
+
 - **Cloud GPU Rendering**: Leverage Modal's cloud infrastructure with NVIDIA A10G/A100 GPUs
 - **Parallel Rendering**: Distribute frames across multiple containers for faster rendering
 - **Blender 3.6+ Support**: Uses latest Blender LTS with Cycles GPU rendering
@@ -106,6 +109,28 @@ marionette render --modal --blend-file scene.blend --frames 1-120 --preset high_
 # Render specific frames only
 marionette render --local --blend-file scene.blend --frames "1,10,20,30"
 ```
+
+## Cel shading and lights
+
+Cel-shaded characters and objects react to the scene's real lights (EEVEE only):
+
+- Objects: `CelLook` defaults to `light_source="scene"`. Each material reads the total
+  light reaching it (every point, spot, area and sun lamp, their colours, cast shadows)
+  through a Diffuse BSDF and Shader to RGB, then hard-steps it into flat lit/shadow
+  colours. A scene with no lights gets one default key sun; scenes with their own lamps
+  (e.g. an indoor room) are left untouched. `light_source="fixed"` restores the old
+  direction-constant shading that ignores lamps.
+- Characters (Arc System Works shader): `marionette.shading.scene_light.apply_scene_lighting`
+  feeds the same light into the shader's own bands, tints, rims and outlines. The base
+  characters ship with it applied (`scripts/characters/apply_scene_light.py`).
+- One threshold for both: a surface counts as fully lit at diffuse level
+  `full_light = 0.48`; `shadow_push` then sets where the shadow edge falls. Brighter lamps
+  light more of a surface; lamp colour tints only the lit band.
+- Crisp edges: `scene_light.sharpen_cel_shadows(scene)` sets every lamp's shadow filter to 0
+  and a fine shadow-map resolution (CelLook does this when it configures a scene). Call it
+  again after adding lamps to a shot.
+- Cel materials driven by scene light render "Dithered": the blended (forward) path runs
+  out of texture slots on Metal and the shader fails to compile (magenta).
 
 ## Commands
 

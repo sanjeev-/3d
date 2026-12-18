@@ -6,3 +6,7 @@
     url = s3://12thststudio-3d/common
 ['remote "poc_mystery_remake"']
     url = s3://12thststudio-3d/poc_mystery_remake
+['remote "the_stranger"']
+    url = s3://12thststudio-3d/the_stranger
+['remote "served"']
+    url = s3://12thststudio-3d/served

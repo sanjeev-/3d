@@ -1,0 +1,6 @@
+outs:
+- md5: c0e1ab234d8e632443904baa48c6b4eb
+  size: 16831956
+  hash: md5
+  path: sh010.blend
+  remote: poc_mystery_remake

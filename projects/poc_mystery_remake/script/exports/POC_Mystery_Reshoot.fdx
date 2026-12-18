@@ -1,0 +1,523 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FinalDraft DocumentType="Script" Version="2">
+    <ElementSettings Type="Scene Heading">
+        <FontSpec Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0"/>
+        <ParagraphSpec Alignment="Left" Spacing="1" SpaceBefore="24" Leading="Regular" LeftIndent="1.50" FirstIndent="0.00" RightIndent="7.50"/>
+        <Behavior PaginateAs="Scene Heading" Shortcut="1" ReturnKey="Action"/>
+    </ElementSettings>
+    <ElementSettings Type="Action">
+        <FontSpec Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0"/>
+        <ParagraphSpec Alignment="Left" Spacing="1" SpaceBefore="12" Leading="Regular" LeftIndent="1.50" FirstIndent="0.00" RightIndent="7.50"/>
+        <Behavior PaginateAs="Action" Shortcut="2" ReturnKey="Action"/>
+    </ElementSettings>
+    <ElementSettings Type="Character">
+        <FontSpec Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0"/>
+        <ParagraphSpec Alignment="Left" Spacing="1" SpaceBefore="12" Leading="Regular" LeftIndent="3.50" FirstIndent="0.00" RightIndent="7.25"/>
+        <Behavior PaginateAs="Character" Shortcut="3" ReturnKey="Dialogue"/>
+    </ElementSettings>
+    <ElementSettings Type="Parenthetical">
+        <FontSpec Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0"/>
+        <ParagraphSpec Alignment="Left" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="3.00" FirstIndent="-0.10" RightIndent="5.50"/>
+        <Behavior PaginateAs="Parenthetical" Shortcut="4" ReturnKey="Dialogue"/>
+    </ElementSettings>
+    <ElementSettings Type="Dialogue">
+        <FontSpec Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0"/>
+        <ParagraphSpec Alignment="Left" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="2.50" FirstIndent="0.00" RightIndent="6.00"/>
+        <Behavior PaginateAs="Dialogue" Shortcut="5" ReturnKey="Action"/>
+    </ElementSettings>
+    <ElementSettings Type="Transition">
+        <FontSpec Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0"/>
+        <ParagraphSpec Alignment="Right" Spacing="1" SpaceBefore="12" Leading="Regular" LeftIndent="5.50" FirstIndent="0.00" RightIndent="7.12"/>
+        <Behavior PaginateAs="Transition" Shortcut="6" ReturnKey="Scene Heading"/>
+    </ElementSettings>
+    <ElementSettings Type="Shot">
+        <FontSpec Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0"/>
+        <ParagraphSpec Alignment="Left" Spacing="1" SpaceBefore="24" Leading="Regular" LeftIndent="1.50" FirstIndent="0.00" RightIndent="7.50"/>
+        <Behavior PaginateAs="Action" Shortcut="7" ReturnKey="Action"/>
+    </ElementSettings>
+    <ElementSettings Type="General">
+        <FontSpec Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0"/>
+        <ParagraphSpec Alignment="Left" Spacing="1" SpaceBefore="12" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50"/>
+        <Behavior PaginateAs="General" Shortcut="0" ReturnKey="General"/>
+    </ElementSettings>
+    <Content>
+        <Paragraph Type="Scene Heading" StartsNewPage="No">
+            <SceneProperties Title="Scene">
+                <Summary/>
+            </SceneProperties>
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">INT. PRIVATE CLUB - LOUNGE - NIGHT</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">MEDIUM WIDE, LOW: Past a table, an untouched glass of water and a black envelope.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Viktor (50s) sprawls on a leather chair, arms spread across both rests like he owns them.  He stares at the empty chair opposite.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">He waits.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">He leans forward, picking up the envelope and leafing through the photos inside.  He looks at one.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">INSERT - POLAROID</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">A hand holds a Polaroid.  In it: Viktor, seated at this same table, staring down at a Polaroid of his own. Its image hasn't developed yet.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">BACK TO SCENE</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">MEDIUM WIDE - OVER A FIGURE'S SHOULDER</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Viktor has slumped over the table, head bowed, dozing.  One hand still rests against the empty glass.  Beside it, a cigarette pack and an empty ash tray.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">A FIGURE, blurred and unrecognizable, moves into the foreground and takes the seat across from him.  Viktor groggily wakes up.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">	</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">FEMALE FIGURE</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Good afternoon.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Viktor takes in a deep breath and exhales.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">VIKTOR</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Agreed.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">He looks up at a waiter (O.S.) who has approached.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">VIKTOR (CONT'D)</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Same again please.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">And he slides his glass on the table towards the waiter, who takes the glass away.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Viktor reaches into his suit coat pocket and takes out the black envelope, placing it on the table.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">VIKTOR (CONT'D)</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">He's all here.  Every step of him.  Almost every minute.  Photos, some video.  A complete report.  So...everything as we agreed.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">He starts to slide the black envelope towards MIRA.</Text>
+        </Paragraph>
+        <Paragraph Type="Shot" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">INSERT - ENVELOPE</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Viktor's hand slides the black envelope across the table.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">BACK TO SCENE</Text>
+        </Paragraph>
+        <Paragraph Type="Shot" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MEDIUM WIDE - OVER VIKTOR'S SHOULDER - ON MIRA</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Mira (40s, cautious, expensive coat) regards the envelope but doesn't touch it.  She reaches into her large black handbag and pulls out a white envelope, placing it on the table towards Viktor.  She puts her handbag away and places both elbows on the table as Viktor takes the white envelope.</Text>
+        </Paragraph>
+        <Paragraph Type="Shot" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MEDIUM WIDE - OVER MIRA'S SHOULDER - ON VIKTOR</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">The waiter sets down a fresh whiskey.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Viktor silently counts what's in the envelope, which stays out of view.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">He nods, then places the white envelope in his coat pocket</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">VIKTOR</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Just right.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MIRA</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Tell me.</Text>
+        </Paragraph>
+        <Paragraph Type="Shot" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MEDIUM WIDE - OVER VIKTOR'S SHOULDER - ON MIRA</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MIRA (CONT'D)</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">This is ridiculous, but I'm simply afraid to open this damn envelope.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">VIKTOR</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">You are a - </Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">MEDIUM - ON VIKTOR</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">VIKTOR (CONT'D)</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">- brave person if you dare to admit it.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MIRA (O.S.)</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">I feel like I'm committing some meanness against him.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No"/>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">MEDIUM - ON MIRA</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MIRA (CONT'D)</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">And to myself.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Mira takes a breath.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MIRA (CONT'D)</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">I almost committed it myself. So...as a personal...simply to cushion the shock.  Tell me, is there something?</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">VIKTOR (O.S.)</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">There is always something.  A man is a mystery.</Text>
+        </Paragraph>
+        <Paragraph Type="Shot" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MEDIUM - ON VIKTOR</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">VIKTOR (CONT'D)</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">And a mystery may have its own secrets.  We all hide something from each other.  If you really love a person let him hide - </Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">MEDIUM - ON MIRA</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">VIKTOR (O.S.) (CONT'D)</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">- whatever he's hiding</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Mira takes in Viktor's comments.  Viktor's hand enters the frame and lifts up the whiskey glass.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">VIKTOR (O.S.) (CONT'D)</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Well, I have to go.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MIRA</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Leave it.</Text>
+        </Paragraph>
+        <Paragraph Type="Shot" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MEDIUM - ON VICTOR</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">VIKTOR</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Thanks.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MIRA (O.S.)</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Good luck.</Text>
+        </Paragraph>
+        <Paragraph Type="Shot" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MEDIUM - ON MIRA</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">VIKTOR (O.S.)</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">All is well anyways.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Mira takes in his words, then calls over the waiter by raising her hand.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MIRA</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">The check, please.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">She grabs the black envelope, her book bag, and gets up from the seat.</Text>
+        </Paragraph>
+        <Paragraph Type="Scene Heading" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">INT. PRIVATE CLUB - BATHROOM HALLWAY - NIGHT</Text>
+        </Paragraph>
+        <Paragraph Type="Shot" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MEDIUM WIDE - DOWN THE HALLWAY</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">YURIY (40s, male, sweater vest), leaves the men's bathroom.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">As he is walking off frame, MIRA enters the frame, and walks in the women's bathroom.  On the bathroom door is a painted black and white Marilyn Monroe, leaning over slightly and looking back over her shoulder.</Text>
+        </Paragraph>
+        <Paragraph Type="Scene Heading" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">INT. PRIVATE CLUB - WOMEN'S BATHROOM - NIGHT</Text>
+        </Paragraph>
+        <Paragraph Type="Shot" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MEDIUM - ON BATHROOM MIRROR</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">A WOMAN (30s, red hair) is touching up her hair and leaves the bathroom.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">MIRA enters, visible through the mirror, reaches into the black envelope, grabs a CD and snaps it in half.  </Text>
+        </Paragraph>
+        <Paragraph Type="Scene Heading" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">INT. PRIVATE CLUB - LOUNGE - NIGHT</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">ANNA (late 20s, black dress) sits on the black couch at the back end of the lounge as YURIY comes and sits close to her.  She is more attractive than him, and younger.</Text>
+        </Paragraph>
+        <Paragraph Type="Shot" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">INT. PRIVATE CLUB - WOMEN'S BATHROOM - NIGHT</Text>
+        </Paragraph>
+        <Paragraph Type="Shot" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">INSERT - BURNING ENVELOPE</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">The envelope is completely engulfed.</Text>
+        </Paragraph>
+        <Paragraph Type="Shot" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">TIGHT OVER MIRA'S SHOULDER</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Mira stares at the burning envelope off screen, the fire lights her face.</Text>
+        </Paragraph>
+        <Paragraph Type="Shot" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MEDIUM - ON MIRA'S SIDE PROFILE</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Mira stands facing the mirror.  In the back of the frame Marilyn Monroe matches her side profile and they stand back to back.  Mira takes the burning envelope and throws it in the trash.  Then she walks out the door.</Text>
+        </Paragraph>
+        <Paragraph Type="Scene Heading" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">INT. PRIVATE CLUB - LOUNGE - NIGHT</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Mira walks back to the table and sits down.  The waiter brings the check.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MIRA</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Thank you.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Mira looks at the bill and places her card in the checkbook. She pauses, looking in front of her, watching the couple on the couch.  She reaches into her purse for a tip without looking away.</Text>
+        </Paragraph>
+        <Paragraph Type="Shot" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">WIDE - ON YURIY AND ANNA</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Yuriy and Anna kiss on the couch.  </Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">MEDIUM WIDE - ON MIRA</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Mira takes out her phones and dials a number.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MIRA</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Good afternoon again.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">VIKTOR (O.S.)</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Once again, agreed.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MIRA</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Tell me after all, you've certainly kept a copy of all this stuff?</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">VIKTOR (O.S.)</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Yes, as a rule I store a copy on a hard drive for a week before I delete it.  But I can keep it forever for a special price.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MIRA</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Please, delete it all with no chance of recovering it.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">VIKTOR (O.S.)</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Are you sure?</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MIRA</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Absolutely.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">VIKTOR (O.S.)</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Right now or in a week?</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MIRA</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Right now.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">VIKTOR (O.S.)</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Good.</Text>
+        </Paragraph>
+        <Paragraph Type="Character" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">MIRA</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Thank you.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Mira stands up and walks out of the room past the couple on the couch who is making out.  We see the couple making out in the background.  </Text>
+        </Paragraph>
+        <Paragraph Type="Shot" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="AllCaps" AdornmentStyle="0" RevisionID="0">PUSH IN ON ANNA</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No">
+            <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Anna takes a sip of wine.  Then she looks at Yuriy, and then directly into the camera.</Text>
+        </Paragraph>
+        <Paragraph Type="Action" StartsNewPage="No"/>
+        <Paragraph Type="Action" StartsNewPage="No"/>
+    </Content>
+    <HeaderAndFooter HeaderFirstPage="No" FooterFirstPage="No" StartingPage="1" HeaderVisible="Yes" FooterVisible="No">
+        <Header>
+            <Paragraph Alignment="Right" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="-1.00" StartsNewPage="No">
+                <DynamicLabel Type="Page #"/>
+                <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">.</Text>
+            </Paragraph>
+        </Header>
+    </HeaderAndFooter>
+    <SpellCheckIgnoreLists>
+        <IgnoredWords/>
+        <IgnoredRanges/>
+    </SpellCheckIgnoreLists>
+    <LockedPages/>
+    <PageLayout TopMargin="72.000000" BottomMargin="72.000000" HeaderMargin="36.000000" FooterMargin="36.000000" BackgroundColor="#FFFFFFFFFFFF" ForegroundColor="#000000000000" InvisiblesColor="#8A8A6868C1C1" UseSmartQuotes="Yes" BreakDialogueAndActionAtSentences="Yes" DocumentLeading="Regular">
+        <PageSize Width="8.50" Height="11.00"/>
+    </PageLayout>
+    <Revisions ActiveSet="1" Location="7.75" RevisionMode="No" ShowAllMarks="No" RevisionsShown="All" ShowAllRevisions="No" ShowPageColor="No">
+        <Revision Color="#FBFB00001717" ID="1" Mark="*" Name="Revision 1" Style="" FullRevision="Yes"/>
+        <Revision Color="#0F0F7F7FD6D6" ID="2" Mark="*" Name="Revision 2" Style="" FullRevision="Yes"/>
+        <Revision Color="#2F2F96960202" ID="3" Mark="*" Name="Revision 3" Style="" FullRevision="Yes"/>
+        <Revision Color="#DADA65650606" ID="4" Mark="*" Name="Revision 4" Style="" FullRevision="Yes"/>
+        <Revision Color="#7F7F2121AEAE" ID="5" Mark="*" Name="Revision 5" Style="" FullRevision="Yes"/>
+    </Revisions>
+    <TextState Scaling="100" Selection="0,0" ShowInvisibles="No"/>
+    <TitlePage>
+        <Content>
+            <Paragraph Alignment="Left" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Left" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Left" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Left" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Left" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Left" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Left" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Left" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Left" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Left" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Left" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Left" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No">
+                <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">POC_MYSTERY_RESHOOT</Text>
+            </Paragraph>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No">
+                <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">by</Text>
+            </Paragraph>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Center" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No"/>
+            <Paragraph Alignment="Left" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No">
+                <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Your Name</Text>
+            </Paragraph>
+            <Paragraph Alignment="Left" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No">
+                <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Your Address</Text>
+            </Paragraph>
+            <Paragraph Alignment="Left" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No">
+                <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Your phone number</Text>
+            </Paragraph>
+            <Paragraph Alignment="Left" Spacing="1" SpaceBefore="0" Leading="Regular" LeftIndent="1.00" FirstIndent="0.00" RightIndent="7.50" StartsNewPage="No">
+                <Text Background="#FFFFFFFFFFFF" Color="#000000000000" Font="Courier Final Draft" Size="12" Style="" AdornmentStyle="0" RevisionID="0">Your e-mail address</Text>
+            </Paragraph>
+        </Content>
+    </TitlePage>
+</FinalDraft>

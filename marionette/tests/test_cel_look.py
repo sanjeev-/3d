@@ -35,7 +35,7 @@ class TestHardTerminator:
         assert _node(g, "lit")["inputs"]["1"] == pytest.approx(0.7)
 
     def test_half_lambert_is_push_then_halve(self):
-        g = CelLook().build_graph()
+        g = CelLook(CelParams(light_source="fixed")).build_graph()
         assert _node(g, "pushed")["inputs"]["1"] == pytest.approx(1.0)
         assert _node(g, "half_lambert")["inputs"]["1"] == pytest.approx(0.5)
 
@@ -86,7 +86,7 @@ class TestVertexMask:
         assert "vertex_mask" not in [n["key"] for n in CelLook().build_graph().to_dict()["nodes"]]
 
     def test_present_for_the_painted_preset(self):
-        g = CelLook(bridget_preset()).build_graph()
+        g = CelLook(bridget_preset().model_copy(update={"light_source": "fixed"})).build_graph()
         assert "vertex_mask" in [n["key"] for n in g.to_dict()["nodes"]]
 
 
@@ -136,3 +136,38 @@ class TestGraphHygiene:
         zen = CelLook(zen_preset()).build_graph().to_dict()
         bridget = CelLook(bridget_preset()).build_graph().to_dict()
         assert zen != bridget
+
+
+class TestSceneLight:
+    """Default mode: bands come from the scene's lamps via EEVEE Shader to RGB."""
+
+    def test_scene_is_the_default(self):
+        assert CelParams().light_source == "scene"
+
+    def test_reads_actual_light_not_a_direction(self):
+        types = _node_types(CelLook().build_graph())
+        assert {"ShaderNodeBsdfDiffuse", "ShaderNodeShaderToRGB"} <= set(types)
+        assert "ShaderNodeCombineXYZ" not in types
+
+    def test_light_level_is_normalised_by_full_light(self):
+        g = CelLook(CelParams(full_light=0.3)).build_graph()
+        level = _node(g, "lit_level")
+        assert level["props"]["operation"] == "DIVIDE"
+        assert level["inputs"]["1"] == pytest.approx(0.3)
+        assert {"from": ["lit_level", "Value"], "to": ["lit", 0]} in g.to_dict()["links"]
+
+    def test_full_light_matches_the_character_scene_light_group(self):
+        from marionette.shading.scene_light import FULL_LIGHT
+        assert CelParams().full_light == FULL_LIGHT
+
+    def test_default_sun_reads_as_exactly_full_light_head_on(self):
+        p = CelParams()
+        assert p.sun_energy == pytest.approx(math.pi * p.full_light, rel=1e-3)
+
+    def test_lamp_colour_tints_only_the_lit_band(self):
+        links = CelLook().build_graph().to_dict()["links"]
+        assert {"from": ["lit", 0], "to": ["light_tint", "Factor"]} in links
+
+    def test_fixed_mode_ignores_lamps(self):
+        types = _node_types(CelLook(CelParams(light_source="fixed")).build_graph())
+        assert "ShaderNodeShaderToRGB" not in types

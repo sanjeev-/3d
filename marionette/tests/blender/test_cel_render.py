@@ -52,8 +52,10 @@ def _roles():
     return RoleMap({MaterialRole.SKIN: Selector(names=("body",))})
 
 
-def _render_colors(scene, tmp_path, name="cel") -> list:
+def _render_colors(scene, tmp_path, name="cel", keep_xy=False) -> list:
     """Render and return the linear RGB of every opaque pixel.
+
+    With ``keep_xy``, returns ``((x, y), rgb)`` pairs with x, y in 0..1.
 
     Renders in EEVEE, the engine cel shading is designed around. Two settings
     matter for measuring a *quantized* image, and both are wrong by default:
@@ -74,8 +76,11 @@ def _render_colors(scene, tmp_path, name="cel") -> list:
 
     image = bpy.data.images.load(str(out))
     px = list(image.pixels)
+    width, height = image.size
     colors = [
-        tuple(px[i : i + 3]) for i in range(0, len(px), 4) if px[i + 3] > 0.999
+        (((i // 4) % width / width, (i // 4) // width / height), tuple(round(c, 2) for c in px[i : i + 3]))
+        if keep_xy else tuple(px[i : i + 3])
+        for i in range(0, len(px), 4) if px[i + 3] > 0.999
     ]
     bpy.data.images.remove(image)
     return colors
@@ -88,7 +93,9 @@ def _bands(colors, places=2):
 
 #: A light perpendicular to the view, so the terminator crosses the sphere
 #: near its centre and both bands cover roughly half the surface.
-SIDE_LIT = CelParams(light_direction=(0.0, 90.0, 0.0))
+SIDE_LIT = CelParams(light_direction=(0.0, 90.0, 0.0), light_source="fixed")
+#: The same side light from a real sun (default scene mode).
+SIDE_LIT_SCENE = CelParams(light_direction=(0.0, 90.0, 0.0))
 NO_RIM = SIDE_LIT.model_copy(update={"rim_size": -1.0})
 
 
@@ -130,12 +137,24 @@ class TestPipeline:
         assert result.context.objects_for(MaterialRole.SKIN) == ["body"]
         assert sphere_scene.view_settings.view_transform == "Standard"
 
-    def test_direction_proxy_sun_is_created_with_zero_energy(self, sphere_scene):
-        LookPipeline(CelLook(), roles=_roles()).apply(sphere_scene)
+    def test_fixed_mode_creates_a_zero_energy_direction_proxy(self, sphere_scene):
+        LookPipeline(CelLook(CelParams(light_source="fixed")), roles=_roles()).apply(sphere_scene)
         suns = [o for o in bpy.data.objects if o.type == "LIGHT"]
         assert len(suns) == 1
         assert suns[0].data.type == "SUN"
         assert suns[0].data.energy == 0.0
+
+    def test_scene_mode_adds_a_key_sun_only_to_an_unlit_scene(self, sphere_scene):
+        LookPipeline(CelLook(), roles=_roles()).apply(sphere_scene)
+        suns = [o for o in bpy.data.objects if o.type == "LIGHT"]
+        assert len(suns) == 1
+        assert suns[0].data.energy == pytest.approx(CelParams().sun_energy)
+
+    def test_scene_mode_keeps_an_indoor_scene_lamp_only(self, sphere_scene):
+        lamp = bpy.data.objects.new("Lamp", bpy.data.lights.new("Lamp", "POINT"))
+        sphere_scene.collection.objects.link(lamp)
+        LookPipeline(CelLook(), roles=_roles()).apply(sphere_scene)
+        assert [o.name for o in bpy.data.objects if o.type == "LIGHT"] == ["Lamp"]
 
     def test_outlines_are_off_by_default(self, sphere_scene):
         result = LookPipeline(CelLook(), roles=_roles()).apply(sphere_scene)
@@ -191,6 +210,31 @@ class TestRenderedOutput:
         # A side light splits the visible hemisphere down the middle.
         for _, count in bands:
             assert 0.4 < count / total < 0.6, bands
+
+    def test_scene_light_still_renders_exactly_two_flat_colors(self, sphere_scene, tmp_path):
+        """Real lamps decide where the light falls; the bands stay flat and hard."""
+        params = SIDE_LIT_SCENE.model_copy(update={"rim_size": -1.0})
+        LookPipeline(CelLook(params), roles=_roles()).apply(sphere_scene)
+        bands = _bands(_render_colors(sphere_scene, tmp_path))
+        assert len(bands) == 2, bands[:6]
+        total = sum(n for _, n in bands)
+        # Terminator at 60 degrees from a side light: the lit side is the smaller band.
+        assert all(0.15 < n / total < 0.85 for _, n in bands), bands
+
+    def test_a_point_lamp_alone_lights_the_scene(self, sphere_scene, tmp_path):
+        """Indoor scenes: no sun, just a lamp, and the lit side faces the lamp."""
+        lamp = bpy.data.objects.new("Lamp", bpy.data.lights.new("Lamp", "POINT"))
+        lamp.data.energy = 400.0
+        lamp.location = (3.0, -1.0, 0.0)  # screen right
+        sphere_scene.collection.objects.link(lamp)
+        params = CelParams(rim_size=-1.0)
+        LookPipeline(CelLook(params), roles=_roles()).apply(sphere_scene)
+        pixels = _render_colors(sphere_scene, tmp_path, keep_xy=True)
+        lit = max(c for _, c in pixels)
+        right = [c for (x, _), c in pixels if x > 0.5]
+        left = [c for (x, _), c in pixels if x < 0.5]
+        share = lambda half: sum(1 for c in half if c == lit) / max(len(half), 1)  # noqa: E731
+        assert share(right) > 0.5 > share(left), (share(left), share(right))
 
     def test_the_two_colors_are_the_configured_base_and_shadow(self, sphere_scene, tmp_path):
         LookPipeline(CelLook(NO_RIM), roles=_roles()).apply(sphere_scene)

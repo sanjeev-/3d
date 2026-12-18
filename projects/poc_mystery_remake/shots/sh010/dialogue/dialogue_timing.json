@@ -1,0 +1,733 @@
+{
+  "text": "He's all here. Every step of him. Almost every minute. Photos, some video. A complete report. So...everything as we agreed.",
+  "voice": "Temporary synthetic Daniel (macOS), pitch 0.9, rate 0.43",
+  "fps": 24,
+  "duration": 13.035691609977324,
+  "timing_method": "Measured phrase boundaries; duration-weighted phoneme timing inside each phrase; hand-set casual pauses. Not forced alignment.",
+  "phrases": [
+    {
+      "text": "He's all here.",
+      "start": 0.5,
+      "end": 1.438639455782313,
+      "pause_after": 0.45
+    },
+    {
+      "text": "Every step of him.",
+      "start": 1.8886167800453515,
+      "end": 3.314920634920635,
+      "pause_after": 0.4
+    },
+    {
+      "text": "Almost every minute.",
+      "start": 3.714920634920635,
+      "end": 5.062585034013606,
+      "pause_after": 0.4
+    },
+    {
+      "text": "Photos,",
+      "start": 5.462585034013605,
+      "end": 6.26530612244898,
+      "pause_after": 0.22
+    },
+    {
+      "text": "some video.",
+      "start": 6.485306122448979,
+      "end": 7.377414965986395,
+      "pause_after": 0.45
+    },
+    {
+      "text": "A complete report.",
+      "start": 7.827392290249433,
+      "end": 9.097959183673469,
+      "pause_after": 0.5
+    },
+    {
+      "text": "So...",
+      "start": 9.597959183673469,
+      "end": 10.099002267573695,
+      "pause_after": 0.65
+    },
+    {
+      "text": "everything as we agreed.",
+      "start": 10.748979591836735,
+      "end": 12.285668934240363,
+      "pause_after": 0.75
+    }
+  ],
+  "words": [
+    {
+      "word": "He's",
+      "start": 0.5,
+      "end": 0.83698
+    },
+    {
+      "word": "all",
+      "start": 0.85904,
+      "end": 1.09798
+    },
+    {
+      "word": "here",
+      "start": 1.12004,
+      "end": 1.43864
+    },
+    {
+      "word": "Every",
+      "start": 1.88862,
+      "end": 2.32199
+    },
+    {
+      "word": "step",
+      "start": 2.34493,
+      "end": 2.75281
+    },
+    {
+      "word": "of",
+      "start": 2.77575,
+      "end": 2.96058
+    },
+    {
+      "word": "him",
+      "start": 2.98352,
+      "end": 3.31492
+    },
+    {
+      "word": "Almost",
+      "start": 3.71492,
+      "end": 4.26413
+    },
+    {
+      "word": "every",
+      "start": 4.28314,
+      "end": 4.64223
+    },
+    {
+      "word": "minute",
+      "start": 4.66124,
+      "end": 5.06259
+    },
+    {
+      "word": "Photos",
+      "start": 5.46259,
+      "end": 6.26531
+    },
+    {
+      "word": "some",
+      "start": 6.48531,
+      "end": 6.83366
+    },
+    {
+      "word": "video",
+      "start": 6.85646,
+      "end": 7.37741
+    },
+    {
+      "word": "A",
+      "start": 7.82739,
+      "end": 7.90789
+    },
+    {
+      "word": "complete",
+      "start": 7.93018,
+      "end": 8.53698
+    },
+    {
+      "word": "report",
+      "start": 8.55927,
+      "end": 9.09796
+    },
+    {
+      "word": "So",
+      "start": 9.59796,
+      "end": 10.099
+    },
+    {
+      "word": "everything",
+      "start": 10.74898,
+      "end": 11.38474
+    },
+    {
+      "word": "as",
+      "start": 11.4043,
+      "end": 11.63252
+    },
+    {
+      "word": "we",
+      "start": 11.65208,
+      "end": 11.864
+    },
+    {
+      "word": "agreed",
+      "start": 11.88356,
+      "end": 12.28567
+    }
+  ],
+  "phonemes": [
+    {
+      "word": "He's",
+      "phoneme": "HH",
+      "stressed_phoneme": "HH",
+      "start": 0.5,
+      "end": 0.57965
+    },
+    {
+      "word": "He's",
+      "phoneme": "IY",
+      "stressed_phoneme": "IY1",
+      "start": 0.57965,
+      "end": 0.73895
+    },
+    {
+      "word": "He's",
+      "phoneme": "Z",
+      "stressed_phoneme": "Z",
+      "start": 0.73895,
+      "end": 0.83698
+    },
+    {
+      "word": "all",
+      "phoneme": "AO",
+      "stressed_phoneme": "AO1",
+      "start": 0.85904,
+      "end": 1.01833
+    },
+    {
+      "word": "all",
+      "phoneme": "L",
+      "stressed_phoneme": "L",
+      "start": 1.01833,
+      "end": 1.09798
+    },
+    {
+      "word": "here",
+      "phoneme": "HH",
+      "stressed_phoneme": "HH",
+      "start": 1.12004,
+      "end": 1.19969
+    },
+    {
+      "word": "here",
+      "phoneme": "IY",
+      "stressed_phoneme": "IY1",
+      "start": 1.19969,
+      "end": 1.35899
+    },
+    {
+      "word": "here",
+      "phoneme": "R",
+      "stressed_phoneme": "R",
+      "start": 1.35899,
+      "end": 1.43864
+    },
+    {
+      "word": "Every",
+      "phoneme": "EH",
+      "stressed_phoneme": "EH1",
+      "start": 1.88862,
+      "end": 2.05432
+    },
+    {
+      "word": "Every",
+      "phoneme": "V",
+      "stressed_phoneme": "V",
+      "start": 2.05432,
+      "end": 2.15629
+    },
+    {
+      "word": "Every",
+      "phoneme": "R",
+      "stressed_phoneme": "R",
+      "start": 2.15629,
+      "end": 2.23914
+    },
+    {
+      "word": "Every",
+      "phoneme": "IY",
+      "stressed_phoneme": "IY0",
+      "start": 2.23914,
+      "end": 2.32199
+    },
+    {
+      "word": "step",
+      "phoneme": "S",
+      "stressed_phoneme": "S",
+      "start": 2.34493,
+      "end": 2.4469
+    },
+    {
+      "word": "step",
+      "phoneme": "T",
+      "stressed_phoneme": "T",
+      "start": 2.4469,
+      "end": 2.51701
+    },
+    {
+      "word": "step",
+      "phoneme": "EH",
+      "stressed_phoneme": "EH1",
+      "start": 2.51701,
+      "end": 2.68271
+    },
+    {
+      "word": "step",
+      "phoneme": "P",
+      "stressed_phoneme": "P",
+      "start": 2.68271,
+      "end": 2.75281
+    },
+    {
+      "word": "of",
+      "phoneme": "AH",
+      "stressed_phoneme": "AH0",
+      "start": 2.77575,
+      "end": 2.85861
+    },
+    {
+      "word": "of",
+      "phoneme": "V",
+      "stressed_phoneme": "V",
+      "start": 2.85861,
+      "end": 2.96058
+    },
+    {
+      "word": "him",
+      "phoneme": "HH",
+      "stressed_phoneme": "HH",
+      "start": 2.98352,
+      "end": 3.06637
+    },
+    {
+      "word": "him",
+      "phoneme": "IH",
+      "stressed_phoneme": "IH1",
+      "start": 3.06637,
+      "end": 3.23207
+    },
+    {
+      "word": "him",
+      "phoneme": "M",
+      "stressed_phoneme": "M",
+      "start": 3.23207,
+      "end": 3.31492
+    },
+    {
+      "word": "Almost",
+      "phoneme": "AO",
+      "stressed_phoneme": "AO1",
+      "start": 3.71492,
+      "end": 3.85222
+    },
+    {
+      "word": "Almost",
+      "phoneme": "L",
+      "stressed_phoneme": "L",
+      "start": 3.85222,
+      "end": 3.92087
+    },
+    {
+      "word": "Almost",
+      "phoneme": "M",
+      "stressed_phoneme": "M",
+      "start": 3.92087,
+      "end": 3.98952
+    },
+    {
+      "word": "Almost",
+      "phoneme": "OW",
+      "stressed_phoneme": "OW2",
+      "start": 3.98952,
+      "end": 4.12154
+    },
+    {
+      "word": "Almost",
+      "phoneme": "S",
+      "stressed_phoneme": "S",
+      "start": 4.12154,
+      "end": 4.20604
+    },
+    {
+      "word": "Almost",
+      "phoneme": "T",
+      "stressed_phoneme": "T",
+      "start": 4.20604,
+      "end": 4.26413
+    },
+    {
+      "word": "every",
+      "phoneme": "EH",
+      "stressed_phoneme": "EH1",
+      "start": 4.28314,
+      "end": 4.42044
+    },
+    {
+      "word": "every",
+      "phoneme": "V",
+      "stressed_phoneme": "V",
+      "start": 4.42044,
+      "end": 4.50493
+    },
+    {
+      "word": "every",
+      "phoneme": "R",
+      "stressed_phoneme": "R",
+      "start": 4.50493,
+      "end": 4.57358
+    },
+    {
+      "word": "every",
+      "phoneme": "IY",
+      "stressed_phoneme": "IY0",
+      "start": 4.57358,
+      "end": 4.64223
+    },
+    {
+      "word": "minute",
+      "phoneme": "M",
+      "stressed_phoneme": "M",
+      "start": 4.66124,
+      "end": 4.72989
+    },
+    {
+      "word": "minute",
+      "phoneme": "IH",
+      "stressed_phoneme": "IH1",
+      "start": 4.72989,
+      "end": 4.86719
+    },
+    {
+      "word": "minute",
+      "phoneme": "N",
+      "stressed_phoneme": "N",
+      "start": 4.86719,
+      "end": 4.93585
+    },
+    {
+      "word": "minute",
+      "phoneme": "AH",
+      "stressed_phoneme": "AH0",
+      "start": 4.93585,
+      "end": 5.0045
+    },
+    {
+      "word": "minute",
+      "phoneme": "T",
+      "stressed_phoneme": "T",
+      "start": 5.0045,
+      "end": 5.06259
+    },
+    {
+      "word": "Photos",
+      "phoneme": "F",
+      "stressed_phoneme": "F",
+      "start": 5.46259,
+      "end": 5.59038
+    },
+    {
+      "word": "Photos",
+      "phoneme": "OW",
+      "stressed_phoneme": "OW1",
+      "start": 5.59038,
+      "end": 5.84997
+    },
+    {
+      "word": "Photos",
+      "phoneme": "T",
+      "stressed_phoneme": "T",
+      "start": 5.84997,
+      "end": 5.93783
+    },
+    {
+      "word": "Photos",
+      "phoneme": "OW",
+      "stressed_phoneme": "OW2",
+      "start": 5.93783,
+      "end": 6.13751
+    },
+    {
+      "word": "Photos",
+      "phoneme": "Z",
+      "stressed_phoneme": "Z",
+      "start": 6.13751,
+      "end": 6.26531
+    },
+    {
+      "word": "some",
+      "phoneme": "S",
+      "stressed_phoneme": "S",
+      "start": 6.48531,
+      "end": 6.58665
+    },
+    {
+      "word": "some",
+      "phoneme": "AH",
+      "stressed_phoneme": "AH1",
+      "start": 6.58665,
+      "end": 6.75132
+    },
+    {
+      "word": "some",
+      "phoneme": "M",
+      "stressed_phoneme": "M",
+      "start": 6.75132,
+      "end": 6.83366
+    },
+    {
+      "word": "video",
+      "phoneme": "V",
+      "stressed_phoneme": "V",
+      "start": 6.85646,
+      "end": 6.9578
+    },
+    {
+      "word": "video",
+      "phoneme": "IH",
+      "stressed_phoneme": "IH1",
+      "start": 6.9578,
+      "end": 7.12248
+    },
+    {
+      "word": "video",
+      "phoneme": "D",
+      "stressed_phoneme": "D",
+      "start": 7.12248,
+      "end": 7.19215
+    },
+    {
+      "word": "video",
+      "phoneme": "IY",
+      "stressed_phoneme": "IY0",
+      "start": 7.19215,
+      "end": 7.27449
+    },
+    {
+      "word": "video",
+      "phoneme": "OW",
+      "stressed_phoneme": "OW0",
+      "start": 7.27449,
+      "end": 7.37741
+    },
+    {
+      "word": "A",
+      "phoneme": "AH",
+      "stressed_phoneme": "AH0",
+      "start": 7.82739,
+      "end": 7.90789
+    },
+    {
+      "word": "complete",
+      "phoneme": "K",
+      "stressed_phoneme": "K",
+      "start": 7.93018,
+      "end": 7.99829
+    },
+    {
+      "word": "complete",
+      "phoneme": "AH",
+      "stressed_phoneme": "AH0",
+      "start": 7.99829,
+      "end": 8.07878
+    },
+    {
+      "word": "complete",
+      "phoneme": "M",
+      "stressed_phoneme": "M",
+      "start": 8.07878,
+      "end": 8.15928
+    },
+    {
+      "word": "complete",
+      "phoneme": "P",
+      "stressed_phoneme": "P",
+      "start": 8.15928,
+      "end": 8.22739
+    },
+    {
+      "word": "complete",
+      "phoneme": "L",
+      "stressed_phoneme": "L",
+      "start": 8.22739,
+      "end": 8.30788
+    },
+    {
+      "word": "complete",
+      "phoneme": "IY",
+      "stressed_phoneme": "IY1",
+      "start": 8.30788,
+      "end": 8.46887
+    },
+    {
+      "word": "complete",
+      "phoneme": "T",
+      "stressed_phoneme": "T",
+      "start": 8.46887,
+      "end": 8.53698
+    },
+    {
+      "word": "report",
+      "phoneme": "R",
+      "stressed_phoneme": "R",
+      "start": 8.55927,
+      "end": 8.63976
+    },
+    {
+      "word": "report",
+      "phoneme": "IY",
+      "stressed_phoneme": "IY0",
+      "start": 8.63976,
+      "end": 8.72026
+    },
+    {
+      "word": "report",
+      "phoneme": "P",
+      "stressed_phoneme": "P",
+      "start": 8.72026,
+      "end": 8.78837
+    },
+    {
+      "word": "report",
+      "phoneme": "AO",
+      "stressed_phoneme": "AO1",
+      "start": 8.78837,
+      "end": 8.94935
+    },
+    {
+      "word": "report",
+      "phoneme": "R",
+      "stressed_phoneme": "R",
+      "start": 8.94935,
+      "end": 9.02985
+    },
+    {
+      "word": "report",
+      "phoneme": "T",
+      "stressed_phoneme": "T",
+      "start": 9.02985,
+      "end": 9.09796
+    },
+    {
+      "word": "So",
+      "phoneme": "S",
+      "stressed_phoneme": "S",
+      "start": 9.59796,
+      "end": 9.76325
+    },
+    {
+      "word": "So",
+      "phoneme": "OW",
+      "stressed_phoneme": "OW1",
+      "start": 9.76325,
+      "end": 10.099
+    },
+    {
+      "word": "everything",
+      "phoneme": "EH",
+      "stressed_phoneme": "EH1",
+      "start": 10.74898,
+      "end": 10.89026
+    },
+    {
+      "word": "everything",
+      "phoneme": "V",
+      "stressed_phoneme": "V",
+      "start": 10.89026,
+      "end": 10.9772
+    },
+    {
+      "word": "everything",
+      "phoneme": "R",
+      "stressed_phoneme": "R",
+      "start": 10.9772,
+      "end": 11.04784
+    },
+    {
+      "word": "everything",
+      "phoneme": "IY",
+      "stressed_phoneme": "IY0",
+      "start": 11.04784,
+      "end": 11.11848
+    },
+    {
+      "word": "everything",
+      "phoneme": "TH",
+      "stressed_phoneme": "TH",
+      "start": 11.11848,
+      "end": 11.20542
+    },
+    {
+      "word": "everything",
+      "phoneme": "IH",
+      "stressed_phoneme": "IH2",
+      "start": 11.20542,
+      "end": 11.3141
+    },
+    {
+      "word": "everything",
+      "phoneme": "NG",
+      "stressed_phoneme": "NG",
+      "start": 11.3141,
+      "end": 11.38474
+    },
+    {
+      "word": "as",
+      "phoneme": "AE",
+      "stressed_phoneme": "AE1",
+      "start": 11.4043,
+      "end": 11.54558
+    },
+    {
+      "word": "as",
+      "phoneme": "Z",
+      "stressed_phoneme": "Z",
+      "start": 11.54558,
+      "end": 11.63252
+    },
+    {
+      "word": "we",
+      "phoneme": "W",
+      "stressed_phoneme": "W",
+      "start": 11.65208,
+      "end": 11.72272
+    },
+    {
+      "word": "we",
+      "phoneme": "IY",
+      "stressed_phoneme": "IY1",
+      "start": 11.72272,
+      "end": 11.864
+    },
+    {
+      "word": "agreed",
+      "phoneme": "AH",
+      "stressed_phoneme": "AH0",
+      "start": 11.88356,
+      "end": 11.9542
+    },
+    {
+      "word": "agreed",
+      "phoneme": "G",
+      "stressed_phoneme": "G",
+      "start": 11.9542,
+      "end": 12.01398
+    },
+    {
+      "word": "agreed",
+      "phoneme": "R",
+      "stressed_phoneme": "R",
+      "start": 12.01398,
+      "end": 12.08462
+    },
+    {
+      "word": "agreed",
+      "phoneme": "IY",
+      "stressed_phoneme": "IY1",
+      "start": 12.08462,
+      "end": 12.2259
+    },
+    {
+      "word": "agreed",
+      "phoneme": "D",
+      "stressed_phoneme": "D",
+      "start": 12.2259,
+      "end": 12.28567
+    }
+  ]
+}

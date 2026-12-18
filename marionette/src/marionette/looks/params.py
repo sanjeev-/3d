@@ -7,7 +7,7 @@ auxiliary geometry exists. That is the whole argument for pydantic params:
 art direction becomes YAML, not code edits.
 """
 
-from typing import Optional, Tuple
+from typing import Literal, Optional, Tuple
 
 from pydantic import BaseModel, Field
 
@@ -87,10 +87,27 @@ class CelParams(BaseModel):
         default=False, description="Honor painted vertex colors as a shadow mask."
     )
 
-    # -- light direction ----------------------------------------------------
+    # -- light source -------------------------------------------------------
+    light_source: Literal["scene", "fixed"] = Field(
+        default="scene",
+        description="'scene': bands follow the scene's real lights, colours and cast shadows "
+        "(EEVEE Shader to RGB). 'fixed': N·L against light_direction, lamps ignored.",
+    )
+    full_light: float = Field(
+        default=0.48, gt=0.0,
+        description="Scene mode: diffuse light level that counts as fully lit. Shared with "
+        "marionette.shading.scene_light so characters and objects threshold alike.",
+    )
+    sun_energy: float = Field(
+        default=1.508, ge=0.0,
+        description="Scene mode, only when the scene has no lights: strength of the default "
+        "key sun. pi * full_light, so a surface facing it reads exactly 'fully lit' and "
+        "shadow_push maps to cos(angle to the light): 0.5 puts the terminator at 60 degrees.",
+    )
     light_direction: Tuple[float, float, float] = Field(
         default=(45.0, -35.0, 0.0),
-        description="Euler degrees. Mirrored onto a proxy sun so artists can grab it.",
+        description="Euler degrees. Scene mode: the default key sun's rotation. Fixed mode: "
+        "the shading direction, mirrored onto a zero-energy proxy sun.",
     )
 
     def as_shader_inputs(self) -> dict:

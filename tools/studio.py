@@ -32,6 +32,7 @@ BUCKET = "12thststudio-3d"
 PROJECT_DIRS = [
     "script/exports",
     "reference/images",
+    "reference/mocap",
     "storyboard/source",
     "storyboard/boards",
     "storyboard/animatic",
@@ -74,7 +75,15 @@ DVC_OUTPUTS = [
 COMMON_DVC_OUTPUTS = ["assets", "audio", "reference"]
 
 # shots/ mixes .blend files (DVC) with .py scripts (git), so blends are tracked one by one.
-SHOT_GLOBS = ["shots/**/*.blend"]
+SHOT_GLOBS = [
+    "shots/**/*.blend",
+    "shots/*/mocap",  # capture takes: video, CSV/JSON tracks, audio (tracked as one folder)
+    "shots/**/*.mp4",
+    "shots/**/*.mov",
+    "shots/**/*.wav",
+    "shots/**/*.caf",
+    "shots/**/*.mp3",
+]
 
 # Files this big outside DVC would bloat git (GitHub rejects anything over 100 MB).
 LARGE_FILE_BYTES = 5 * 1024 * 1024
@@ -311,6 +320,9 @@ def track(p: Project) -> None:
     if not p.is_common:
         for pattern in SHOT_GLOBS:
             targets += [rel(f) for f in sorted(p.root.glob(pattern))]
+        # a file inside a tracked folder (e.g. audio under shots/x/mocap) is covered by that folder
+        folders = [Path(t) for t in targets if Path(t).is_dir()]
+        targets = [t for t in dict.fromkeys(targets) if not any(d in Path(t).parents for d in folders)]
     if targets:
         dvc("add", "--quiet", *targets)
         for ptr in pointer_files(p):

@@ -1,0 +1,6 @@
+outs:
+- md5: a27783031f5394f8660495081c569854
+  size: 574918
+  hash: md5
+  path: viktor_dialogue.wav
+  remote: poc_mystery_remake

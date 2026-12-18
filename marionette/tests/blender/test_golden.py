@@ -129,7 +129,9 @@ class TestHarness:
         zen_px = load_pixels(zen)
 
         build_scene()
-        shifted = CelParams(**{**SIDE_LIT.model_dump(), "shadow_push": 0.8})
+        # Scene lighting: shadow_push is cos(angle to the light), so 0.5 -> 0.95 moves
+        # the terminator from 60 to 18 degrees, a clearly visible repaint.
+        shifted = CelParams(**{**SIDE_LIT.model_dump(), "shadow_push": 0.95})
         LookPipeline(CelLook(shifted), roles=ROLES).apply(bpy.context.scene)
         moved = render_view(bpy.context.scene, 0, tmp_path / "moved.exr")
 

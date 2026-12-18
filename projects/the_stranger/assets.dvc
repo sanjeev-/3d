@@ -1,0 +1,7 @@
+outs:
+- md5: 0a51ba85be51f6788c67e1afa91397ee.dir
+  size: 133374
+  nfiles: 1
+  hash: md5
+  path: assets
+  remote: the_stranger

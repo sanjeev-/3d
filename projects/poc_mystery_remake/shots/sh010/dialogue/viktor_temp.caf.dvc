@@ -1,0 +1,6 @@
+outs:
+- md5: 4fdff264c8479f407ba21356a6918d89
+  size: 927484
+  hash: md5
+  path: viktor_temp.caf
+  remote: poc_mystery_remake

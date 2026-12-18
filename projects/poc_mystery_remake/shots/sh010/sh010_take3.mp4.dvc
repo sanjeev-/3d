@@ -1,0 +1,6 @@
+outs:
+- md5: e8eaa23edcb9cc8c286df917505fedaa
+  size: 3672512
+  hash: md5
+  path: sh010_take3.mp4
+  remote: poc_mystery_remake

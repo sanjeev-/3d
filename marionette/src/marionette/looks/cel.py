@@ -3,7 +3,8 @@
 This is the transferable core of the two production rigs analyzed for this
 library, reimplemented rather than copied. The shading math, in one line:
 
-    ModifiedNdotL = clamp(0.5 * vertex_mask * (N·L + light_push) + offset)
+    ModifiedNdotL = clamp(0.5 * vertex_mask * (N·L + light_push) + offset)   # fixed mode
+                  = clamp(scene_light / full_light)                       # scene mode
     lit           = ModifiedNdotL >= shadow_push          # hard step
     color         = lit ? base : shadow_color             # no blending
     color        += rim  (thresholded on N·V)
@@ -15,8 +16,13 @@ Four decisions make it read as 2D rather than 3D, and all four are defaults:
    shadow hue; it does not darken the base.
 2. The terminator is a hard step. ``shadow_smoothness = 0`` selects
    GREATER_THAN over a smooth MapRange.
-3. Light direction comes from a rotation constant, not a lamp. A zero-energy
-   sun mirrors it so artists have something to grab (DirectionProxyRig).
+3. Where the light falls comes from the scene's real lamps (default
+   ``light_source="scene"``): a white Diffuse read through EEVEE's Shader to
+   RGB gives the total light including cast shadows, which is then hard-stepped
+   like N·L, so the result is still two flat colours. Multiple lamps add; lamp
+   colour tints the lit band. ``light_source="fixed"`` restores the analyzed
+   rigs' behaviour: N·L against a rotation constant, mirrored by a zero-energy
+   sun (DirectionProxyRig), with lamps ignored.
 4. Detail arrives as a multiply overlay — hand-drawn artwork on top of flat
    computed shading, never computed lighting.
 
@@ -31,6 +37,7 @@ from typing import Optional
 from ..configs import LightType
 from ..rigs import DirectionProxyRig
 from ..shading.graph import NodeGraph
+from ..shading.scene_light import sharpen_cel_shadows
 from ..shading.selectors import MaterialRole, RoleMap, Selector, anime_character_roles
 from .base import Look, LookContext, LookRequirements
 from .params import CelParams
@@ -140,9 +147,30 @@ class CelLook(Look):
         ctx.data["materials"] = built
 
     def build_lighting(self, scene, ctx: LookContext) -> None:
-        """A zero-energy sun mirroring the shader's baked light direction."""
-        rig = DirectionProxyRig(rotation=self.params.light_direction, energy=0.0)
+        """Scene mode uses whatever lamps the scene has (point, spot, area, sun).
+
+        Only a scene with no lights at all gets a default key sun, so a look still
+        renders out of the box; indoor scenes lit by lamps are left untouched.
+        Fixed mode adds a zero-energy sun that just carries ``light_direction``.
+        """
+        import bpy  # noqa: PLC0415
+
+        scene_lit = self.params.light_source == "scene"
+        target = scene or bpy.context.scene
+        existing = [o.name for o in target.objects if o.type == "LIGHT" and not o.hide_render]
+        if scene_lit and existing:
+            ctx.data["light_direction"] = None
+            ctx.data["lights"] = existing
+            sharpen_cel_shadows(target)
+            return
+        rig = DirectionProxyRig(
+            rotation=self.params.light_direction,
+            energy=self.params.sun_energy if scene_lit else 0.0,
+            light_name="Sun [[ cel key ]]" if scene_lit else "Sun [[ direction proxy ]]",
+        )
         lights = rig.apply(scene)
+        if scene_lit:
+            sharpen_cel_shadows(target)
         ctx.data["light_direction"] = self.params.light_direction
         ctx.data["lights"] = [light.obj.name for light in lights]
 
@@ -164,6 +192,27 @@ class CelLook(Look):
 
         g = NodeGraph(OWNER)
 
+        if p.light_source == "scene":
+            # --- actual light: every lamp, colour and cast shadow ----------
+            receiver = g.node("ShaderNodeBsdfDiffuse", "receiver", location=(-1000, 200),
+                              inputs={"Color": (1.0, 1.0, 1.0, 1.0)})
+            to_rgb = g.node("ShaderNodeShaderToRGB", "scene_light", location=(-820, 200))
+            g.link(receiver.out("BSDF"), to_rgb.inp("Shader"))
+            level = g.node("ShaderNodeRGBToBW", "light_level", location=(-640, 200))
+            g.link(to_rgb.out("Color"), level.inp("Color"))
+            # Same mapping as scene_light: level / full_light, clamped to 0..1.
+            terminator_source = g.node(
+                "ShaderNodeMath", "lit_level", operation="DIVIDE", use_clamp=True,
+                location=(-460, 200), inputs={1: p.full_light},
+            )
+            g.link(level.out("Val"), terminator_source.inp(0))
+            light_colour = to_rgb
+        else:
+            terminator_source, light_colour = self._fixed_terminator(g, p), None
+
+        return self._finish_graph(g, p, terminator_source, light_colour, base_color, shadow_color)
+
+    def _fixed_terminator(self, g, p):
         # --- N·L against the baked light direction -------------------------
         geometry = g.node("ShaderNodeNewGeometry", "geometry", location=(-1000, 200))
         light_vec = g.node(
@@ -200,7 +249,9 @@ class CelLook(Look):
             g.link(half.out("Value"), masked.inp(0))
             g.link(vcol.out("Color"), masked.inp(1))
             terminator_source = masked
+        return terminator_source
 
+    def _finish_graph(self, g, p, terminator_source, light_colour, base_color, shadow_color):
         # --- hard step (or a narrow smooth band) ---------------------------
         if p.shadow_smoothness <= 0.0:
             lit = g.node(
@@ -228,6 +279,29 @@ class CelLook(Look):
         g.link(lit.out(0), bands.inp("Factor"))
 
         current = bands.out("Result")
+
+        if light_colour is not None:
+            # Lamp colour tints the lit band only, normalised so it never brightens.
+            channels = g.node("ShaderNodeSeparateColor", "light_channels", location=(-460, 380))
+            g.link(light_colour.out("Color"), channels.inp("Color"))
+            peak_rg = g.node("ShaderNodeMath", "light_peak_rg", operation="MAXIMUM", location=(-300, 380))
+            g.link(channels.out(0), peak_rg.inp(0))
+            g.link(channels.out(1), peak_rg.inp(1))
+            peak = g.node("ShaderNodeMath", "light_peak", operation="MAXIMUM", location=(-140, 380))
+            g.link(peak_rg.out("Value"), peak.inp(0))
+            g.link(channels.out(2), peak.inp(1))
+            floor = g.node("ShaderNodeMath", "light_floor", operation="MAXIMUM", location=(20, 380),
+                           inputs={1: 1e-4})
+            g.link(peak.out("Value"), floor.inp(0))
+            hue = g.node("ShaderNodeVectorMath", "light_hue", operation="DIVIDE", location=(180, 380))
+            g.link(light_colour.out("Color"), hue.inp(0))
+            g.link(floor.out("Value"), hue.inp(1))
+            tint = g.node("ShaderNodeMix", "light_tint", data_type="RGBA", blend_type="MULTIPLY",
+                          location=(300, 200))
+            g.link(lit.out(0), tint.inp("Factor"))
+            g.link(current, tint.inp("A"))
+            g.link(hue.out("Vector"), tint.inp("B"))
+            current = tint.out("Result")
 
         # --- rim, thresholded on N·V ----------------------------------------
         if p.rim_enabled:

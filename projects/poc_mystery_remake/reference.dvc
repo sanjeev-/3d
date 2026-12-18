@@ -1,0 +1,7 @@
+outs:
+- md5: 1c3001eee550872bb6a271f81b32b104.dir
+  size: 3349212
+  nfiles: 3
+  hash: md5
+  path: reference
+  remote: poc_mystery_remake

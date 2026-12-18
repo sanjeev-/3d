@@ -69,6 +69,11 @@ class Project:
         return self.root / "reference"
 
     @property
+    def mocap(self) -> Path:
+        """Source performance videos; capture outputs belong under the shot."""
+        return self.reference / "mocap"
+
+    @property
     def audio(self) -> Path:
         return self.root / "audio"
 
