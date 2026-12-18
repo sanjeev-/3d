@@ -48,6 +48,16 @@ def run(blend: Path, script: Path, *args: str, timeout: int = 600) -> str:
     return out
 
 
+def run_empty(script: Path, *args: str, timeout: int = 600) -> str:
+    """Run a script in Blender with no file open (e.g. to create a new .blend)."""
+    r = subprocess.run([BLENDER, "-b", "--factory-startup", "--python", str(script), "--", *args],
+                       capture_output=True, text=True, timeout=timeout, env=_env())
+    out = r.stdout + r.stderr
+    if r.returncode != 0 or "Traceback" in out:
+        raise BlenderError(out[-3000:])
+    return out
+
+
 class Workspace:
     """``root`` holds the materialised project files; ``target`` is the .blend being worked on (relative path)."""
 
@@ -111,6 +121,7 @@ print("set", m.name, n.name, i.name)
         fingerprint_src = (SCRIPTS / "fingerprint.py").read_text()
         wrapper = f'''
 import bpy, json, sys
+sys.path.insert(0, {str(SCRIPTS)!r})          # agent scripts may `import shot_tools`
 {fingerprint_src}
 fingerprint = _dolly_fingerprint
 before = fingerprint()

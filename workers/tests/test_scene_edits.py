@@ -66,3 +66,14 @@ def test_look_with_pending_edits(scene, tmp_path):
                    edits=[{"op": "set_camera", "camera": cam["name"], "frame": None, "lens": 35}], width=320, height=180)
     assert out["ok"] and (store.root / out["png"]).read_bytes()[:4] == b"\x89PNG"
     assert (store.root / inputs[TARGET]).read_bytes() == (ROOT / TARGET).read_bytes()   # the original is untouched
+
+
+def test_turning_a_character(scene, tmp_path):
+    store, inputs, root, sheet = scene
+    ch = sheet["characters"][0]
+    r = apply_edits(root / TARGET, [{"op": "move_mark", "character": ch["collection"], "turn": 0.5}], sheet, tmp_path)
+    assert r == {"ok": True, "applied": ["move_mark"]}
+    from dolly_worker.blender import SCRIPTS, run
+    run(root / TARGET, SCRIPTS / "scene_sheet.py", str(tmp_path / "after.json"))
+    after = json.loads((tmp_path / "after.json").read_text())["characters"][0]
+    assert after["mark"] == ch["mark"]                       # turned in place

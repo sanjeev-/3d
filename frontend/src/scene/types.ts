@@ -26,4 +26,17 @@ export type SceneDetail = SceneItem & {
   sheet_data: SceneSheet | null;
   script: { id: string; order: number; heading: string; elements: { type: string; text: string }[] }[];
   script_choices: { id: string; order: number; heading: string }[];
+  shot: { scene_id: string; start: number; end: number; title: string; size: string; order: number; characters: string[] } | null;
 };
+
+export type ShotNeeds = { ok: boolean; problems: string[]; set: { slug: string; name: string; blend: string | null } | null;
+  characters: { slug: string; name: string; blend: string | null }[] };
+export type ShotRow = {
+  id: number; slug: string; order: number; start: number; end: number; title: string; size: string; characters: string[];
+  description: string; frames: number; status: "proposed" | "approved"; script_changed: boolean; has_file: boolean;
+  file: SceneItem | null; needs: ShotNeeds | null;
+};
+export type ScriptRow = { id: string; order: number; heading: string; location: string; time_of_day: string; characters: string[];
+  scene_files: string[]; shots: ShotRow[]; breaking_down: boolean; lines: number };
+export type Breakdown = { id: string; order: number; heading: string; elements: { type: string; text: string }[]; cast: string[];
+  shots: ShotRow[]; breaking_down: boolean };

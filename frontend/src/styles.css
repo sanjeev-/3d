@@ -210,3 +210,14 @@ input[type=range] { accent-color: var(--ink); }
 .script-col { max-height: 560px; overflow: auto; font: 400 13px/1.5 var(--font-mono); }
 .script-col .el { margin: 0 0 8px; } .script-col .scene_heading { font-weight: 700; }
 .script-col .character { margin: 12px 0 0 25%; } .script-col .dialogue { margin: 0 8% 8px 12%; } .script-col .parenthetical { margin-left: 18%; }
+.input { height: 40px; padding: 0 12px; border-radius: var(--radius-input); border: var(--hairline); background: var(--sheet);
+  font: 400 14px var(--font-ui); color: var(--ink); width: 100%; }
+.input:focus { outline: none; border-color: var(--ink); }
+.page .panel { font-family: var(--font-ui); }
+.cut { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; padding: 2px 0; cursor: pointer;
+  font: 400 11px var(--font-mono); color: transparent; }
+.cut span { flex: 1; height: 1px; background: transparent; }
+.cut:hover { color: var(--lead); } .cut:hover span { background: var(--chalk); }
+.cut.on { color: var(--ink); padding: 10px 0 4px; } .cut.on span { background: var(--ink); height: 2px; }
+.script-col { max-height: 640px; overflow-y: auto; }
+.script-col .el.dim { opacity: 0.45; }

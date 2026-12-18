@@ -2,7 +2,7 @@
 
 Secrets: dolly-dev-aws (S3 + SQS, scoped IAM user), dolly-anthropic (ANTHROPIC_API_KEY: Claude and Claude Code agents)
 and dolly-openai (OPENAI_API_KEY: Codex). Blender agents run only through harnesses (Claude Code or Codex) using
-Dolly's MCP tools; the raw model APIs aren't used here.
+Dolly's MCP tools. The Anthropic API is used only for script features that don't touch Blender (shot breakdowns).
 
 GPU only where it's needed: agent jobs (thinking, inspecting, bpy edits) run on CPU and send each EEVEE render to
 render_png, a GPU function kept warm between calls. Preview jobs are renders, so they run on the GPU directly.
@@ -43,6 +43,10 @@ blender = (
     .pip_install("boto3==1.35.99", "click==8.1.8", "mcp==2.3.0")       # mcp: the Dolly MCP server both harnesses use
     .add_local_python_source("dolly_worker", "dolly_core")
 )
+
+# script features (shot breakdowns, script doctor): the Anthropic API, no Blender. Allowed: they don't touch Blender.
+text = (modal.Image.debian_slim(python_version="3.12").pip_install("boto3==1.35.99", "anthropic==2.22.0")
+        .add_local_python_source("dolly_worker", "dolly_core"))
 
 AWS = modal.Secret.from_name("dolly-dev-aws")
 ANTHROPIC = modal.Secret.from_name("dolly-anthropic")
@@ -137,3 +141,16 @@ def derive_preview(job_id: str, target: str, inputs: dict, kind: str):
     from dolly_worker.events import job
     with job(job_id, target=target) as r:
         r.result = run_derive_job(reporter=r, store=store_from_env(), target=target, inputs=inputs, kind=kind)
+
+
+@app.function(image=text, secrets=[AWS, ANTHROPIC], timeout=600)
+def shot_breakdown(job_id: str, heading: str, elements: list, cast: list):
+    """Claude proposes a shot list for one script scene (ranges of its lines); Django saves it as a proposal."""
+    import anthropic
+
+    from dolly_core.shots import propose_with_claude
+    from dolly_worker.events import job
+    with job(job_id, target=heading) as r:
+        r.heartbeat("Claude is reading the scene", progress=0.2)
+        shots = propose_with_claude(heading, elements, cast, anthropic.Anthropic())
+        r.result = {"shots": shots, "count": len(shots)}

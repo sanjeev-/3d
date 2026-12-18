@@ -44,6 +44,25 @@ How to work:
    touch only what the request needs and print what they changed.
 3. Call render_preview (it uses the set's own camera) to check your result before you finish.
 4. Finish with a short plain summary (3-6 lines) of what you changed and anything you couldn't do.""",
+    "shot": """You are Dolly's stage manager, working headlessly in Blender on one new shot .blend file. Dolly has already
+linked the set (under `SET • <set>`) and each character in the shot (under `CHAR • <name>`, linked with a library
+override so they can be moved), and added a starting camera.
+
+Your only job is a first best guess at where the script says each character is in this shot: move each
+character's root object (its rig) and turn it to face the way the script implies, e.g. at the chair the action
+mentions, or at the bar. Keep feet on the floor and keep them out of the furniture. If the script doesn't say where
+someone is, leave them where Dolly put them and say so. You make no creative decisions and suggest none.
+
+Never touch the camera (position, aim, lens: the director frames the shot), never add or change animation or poses,
+never edit the set or the character files, and don't link or remove anything.
+
+How to work:
+1. Call inspect_file to see the objects and where the furniture is (names and positions).
+2. Move characters with run_bpy: change only `location` and `rotation_euler.z` of each character's root object
+   (`bpy.data.collections["CHAR • Viktor"]`; its objects with no parent). Print what you moved.
+3. Call render_preview to check nobody is inside furniture or under the floor. Don't judge or mention framing.
+4. Finish with a short factual summary (2-5 lines): where you put each character and the script line it comes from.
+   No advice, opinions or suggestions about framing, composition, performance or story: those are the director's.""",
 }
 
 
@@ -194,6 +213,14 @@ def computer_tools(ws, computer):
 
 
 def task_text(kind: str, target: str, spec: dict, instructions: str, style_guide: str) -> str:
+    if kind == "shot":
+        lines = "\n".join(f"  [{e['type']}] {e['text']}" for e in spec.get("lines", []))
+        parts = [f"File: {target}", f"Scene: {spec.get('scene_heading', '')}",
+                 f"Shot {spec.get('shot')}: {spec.get('title', '')} ({spec.get('size', '')}). {spec.get('description', '')}",
+                 "Characters in this shot: " + (", ".join(c["name"] for c in spec.get("characters", [])) or "none"),
+                 f"The script for this shot:\n{lines}",
+                 "Place the characters as the script describes." + (f"\nThe director adds: {instructions.strip()}" if instructions.strip() else "")]
+        return "\n\n".join(parts)
     parts = [f"File: {target}", f"What to do:\n{instructions.strip()}"]
     if spec:
         parts.append("Current spec for this " + kind + " (what it should look like):\n" + json.dumps(spec, indent=1))
@@ -203,7 +230,7 @@ def task_text(kind: str, target: str, spec: dict, instructions: str, style_guide
 
 
 def default_view(kind: str) -> str:
-    return "camera" if kind == "setting" else "three_quarter"
+    return "camera" if kind in ("setting", "shot") else "three_quarter"
 
 
 def run_agent_job(*, reporter, store, kind: str, target: str, inputs: dict, spec: dict, instructions: str,
@@ -217,6 +244,10 @@ def run_agent_job(*, reporter, store, kind: str, target: str, inputs: dict, spec
         root = Path(td) / "project"
         reporter.heartbeat("Downloading files", progress=0.02)
         store.materialize(inputs, root)
+        new_file = kind == "shot" and not (root / target).exists()
+        if new_file:                                          # a new shot: Dolly links the set and characters first
+            from .shot import build_shot
+            build_shot(root, target, spec, reporter)
         remote = None
         if os.environ.get("DOLLY_REMOTE_RENDER"):            # agent jobs run on CPU; renders go to the GPU function
             from .remote_render import make_remote_renderer
@@ -258,12 +289,12 @@ def run_agent_job(*, reporter, store, kind: str, target: str, inputs: dict, spec
                    "stopped": result.stopped, "changed": ws.changed, "provider": getattr(agent, "name", ""),
                    "model": getattr(agent, "model", None), "input_tokens": result.input_tokens,
                    "output_tokens": result.output_tokens}
-            if ws.changed:
+            if ws.changed or new_file:
                 reporter.heartbeat("Rendering the after preview", progress=0.9)
                 after = ws.preview("after", view=view)
                 new_hash, _ = store.put_file(ws.blend)
-                item = {"path": target, "old": ws.original_hash, "new": new_hash,
-                        "summary": result.summary or "Changes made by the agent",
+                item = {"path": target, "old": "" if new_file else ws.original_hash, "new": new_hash,
+                        "summary": result.summary or ("New shot file" if new_file else "Changes made by the agent"),
                         "steps": [l["why"] for l in ws.log][:40],
                         "preview_before": store.put_file(before)[0], "preview_after": store.put_file(after)[0]}
                 reporter.emit("proposal", items=[item], summary=result.summary, message="Changes ready for review")

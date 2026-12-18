@@ -78,3 +78,46 @@ def look(project, target, params):
         raise ValueError("Choose a camera.")
     return {"target": entry["blend"], "inputs": inputs, "edits": params.get("edits") or [], "base_sheet": sheet,
             "camera": params["camera"], "frame": int(params.get("frame", 1))}
+
+
+def shot_breakdown(project, target, params):
+    """script/<scene dolly_id> -> the scene's lines and cast, for Claude to propose a shot list."""
+    from .shots import cast_of, elements_of, script_scene
+    area, _, sid = target.partition("/")
+    sc = script_scene(project, sid) if area == "script" else None
+    if sc is None:
+        raise ValueError("That script scene isn't in the current screenplay import.")
+    els = elements_of(sc)
+    if not els:
+        raise ValueError("That scene has no lines.")
+    return {"heading": sc.heading, "elements": els, "cast": cast_of(els)}
+
+
+def shot_file(project, target, params):
+    """agent.shot: build scenes/<slug>/<slug>.blend from the shot's set and characters (all must exist)."""
+    from .models import Shot
+    from .services import scene_inputs
+    from .shots import elements_of, file_of, needs, script_scene
+    shot = Shot.objects.filter(project=project, pk=params.get("shot")).first()
+    if shot is None or target != f"scenes/{shot.slug}":
+        raise ValueError("Unknown shot.")
+    files = files_at(project)
+    if file_of(shot.slug) in files:
+        raise ValueError(f"{shot.slug} already has a file.")
+    sc = script_scene(project, shot.scene_id)
+    if sc is None:
+        raise ValueError("The shot's script scene isn't in the current screenplay import.")
+    n = needs(project, sc, shot, files)
+    if not n["ok"]:
+        raise ValueError("Can't create this shot yet: " + "; ".join(n["problems"]) + ".")
+    els = elements_of(sc)
+    params["base_revision"] = project.head_revision
+    plan = {"shot": shot.slug, "title": shot.title, "size": shot.size, "description": shot.description,
+            "scene_heading": sc.heading, "frames": shot.frames, "fps": 24, "resolution": [1920, 1080],
+            "lines": els[shot.start:shot.end + 1],
+            "set": {"name": n["set"]["slug"], "file": n["set"]["blend"]},
+            "characters": [{"name": c["name"], "file": c["blend"], "collection": c["spec"].get("collection")}
+                           for c in n["characters"]]}
+    return {"kind": "shot", "target": file_of(shot.slug), "inputs": scene_inputs(files, shot.slug), "spec": plan,
+            "instructions": params.get("instructions") or "", "style_guide": style_guide(files, store_from_env()),
+            "provider": params.get("provider") or {"kind": "claude_code"}, "control": "scripts"}

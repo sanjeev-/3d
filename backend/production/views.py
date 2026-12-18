@@ -14,7 +14,7 @@ from projects.models import RevisionFile
 from projects.revisions import files_at
 from screenplay.services import current_import
 from screenplay.views import project_for
-from .models import DerivedFile
+from .models import DerivedFile, Shot
 from .services import AREAS, catalog, match_characters, match_settings, save_spec, slugify
 
 # Blender work runs only through agent harnesses (Claude Code or Codex); keep in step with workers/dolly_worker/providers.py
@@ -183,6 +183,7 @@ def _scene_entries(p, store, request=None):
     running = {j.target for j in Job.objects.filter(project=p, type="derive.scene").exclude(status__in=list(Job.FINISHED))}
     imp = current_import(p)
     script = {str(s.dolly_id): s for s in imp.scenes.all()} if imp else {}
+    shot_scene = {sh.slug: str(sh.scene_id) for sh in Shot.objects.filter(project=p)}
     started = 0
     for e in entries:
         t = f"scenes/{e['slug']}"
@@ -197,6 +198,8 @@ def _scene_entries(p, store, request=None):
             except ValueError:
                 pass
         links = [x for x in e["spec"].get("script_scenes", []) if isinstance(x, str)]
+        if e["slug"] in shot_scene and shot_scene[e["slug"]] not in links:      # a shot file belongs to its shot's scene
+            links = [shot_scene[e["slug"]], *links]
         e["script_scenes"] = [{"id": x, "order": script[x].order, "heading": script[x].heading} for x in links if x in script]
         e["status"] = "ready" if e["sheet"] else ("preparing" if e["preparing"] else ("no .blend" if not e["blend"] else "not prepared"))
     return entries, imp
@@ -206,18 +209,33 @@ def _scene_entries(p, store, request=None):
 def scenes(request, slug):
     """Scenes in screenplay order (the script is the source of truth), each with the scene files linked to it, plus
     any scene files not linked to the script yet."""
+    from .shots import elements_of, shot_dict
     p = project_for(request, slug)
     entries, imp = _scene_entries(p, store_from_env(), request)
     script = []
     if imp:
+        files = files_at(p)
+        by_slug = {e["slug"]: e for e in entries}
+        shots = {}
+        for sh in Shot.objects.filter(project=p):
+            shots.setdefault(str(sh.scene_id), []).append(sh)
         files_for = {}
         for e in entries:
             for link in e["script_scenes"]:
                 files_for.setdefault(link["id"], []).append(e["slug"])
-        script = [{"id": str(s.dolly_id), "order": s.order, "heading": s.heading, "location": s.location,
-                   "time_of_day": s.time_of_day, "characters": s.characters, "scene_files": files_for.get(str(s.dolly_id), [])}
-                  for s in imp.scenes.all()]
-    unlinked = [e["slug"] for e in entries if not e["script_scenes"]]
+        breakdown = running_breakdowns(p)
+        for sc in imp.scenes.prefetch_related("elements"):
+            sid = str(sc.dolly_id)
+            els = elements_of(sc)
+            mine = shots.get(sid, [])
+            in_shots = {x.slug for x in mine}
+            script.append({"id": sid, "order": sc.order, "heading": sc.heading, "location": sc.location,
+                           "time_of_day": sc.time_of_day, "characters": sc.characters,
+                           "scene_files": [f for f in files_for.get(sid, []) if f not in in_shots],
+                           "shots": [shot_dict(p, sc, x, els, files, by_slug) for x in mine],
+                           "breaking_down": sid in breakdown, "lines": len(els)})
+    in_any_shot = set(Shot.objects.filter(project=p).values_list("slug", flat=True))
+    unlinked = [e["slug"] for e in entries if not e["script_scenes"] and e["slug"] not in in_any_shot]
     return Response({"items": entries, "script_imported": bool(imp), "script": script, "unlinked": unlinked})
 
 
@@ -240,7 +258,10 @@ def scene_detail(request, slug, item):
             script.append({"id": link["id"], "order": sc.order, "heading": sc.heading,
                            "elements": [{"type": el.type, "text": el.text} for el in sc.elements.all()]})
     choices = [{"id": str(s.dolly_id), "order": s.order, "heading": s.heading} for s in imp.scenes.all()] if imp else []
-    return Response({**e, "sheet_data": sheet, "script": script, "script_choices": choices})
+    sh = Shot.objects.filter(project=p, slug=item).first()
+    shot = sh and {"scene_id": str(sh.scene_id), "start": sh.start, "end": sh.end, "title": sh.title, "size": sh.size,
+                   "order": sh.order, "characters": sh.characters}
+    return Response({**e, "sheet_data": sheet, "script": script, "script_choices": choices, "shot": shot})
 
 
 @api_view(["POST"])
@@ -289,6 +310,82 @@ def scene_look(request, slug, item):
     try:
         job = start_job(p, "render.look", user=request.user, target=f"scenes/{item}",
                         params={k: request.data.get(k) for k in ("camera", "frame", "edits", "source")})
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
+
+# ---------- shots (script scene -> shot list -> shot files) ----------
+def running_breakdowns(p) -> set:
+    return {j.target.split("/", 1)[1] for j in Job.objects.filter(project=p, type="script.shots").exclude(status__in=list(Job.FINISHED))}
+
+
+def _script_scene_or_404(p, scene_id):
+    from .shots import script_scene
+    sc = script_scene(p, scene_id)
+    if sc is None:
+        from django.http import Http404
+        raise Http404("no such script scene")
+    return sc
+
+
+@api_view(["GET", "PUT"])
+def scene_shots(request, slug, scene_id):
+    """GET: the scene's script lines and its shot list. PUT {"shots": [{start, end, title, size, characters,
+    description, slug?}], "approve": bool}: replace the breakdown (shots with files keep their slug)."""
+    from .shots import cast_of, elements_of, save_breakdown, shot_dict
+    p = project_for(request, slug)
+    sc = _script_scene_or_404(p, scene_id)
+    if request.method == "PUT":
+        shots = request.data.get("shots")
+        if not isinstance(shots, list):
+            return Response({"detail": "shots must be a list"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            save_breakdown(p, sc, shots, approve=bool(request.data.get("approve")))
+        except (ValueError, TypeError, KeyError) as err:
+            return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    els = elements_of(sc)
+    files = files_at(p) if p.head_revision else {}
+    entries = {e["slug"]: e for e in _scene_entries(p, store_from_env())[0]}
+    return Response({"id": str(sc.dolly_id), "order": sc.order, "heading": sc.heading, "elements": els, "cast": cast_of(els),
+                     "shots": [shot_dict(p, sc, x, els, files, entries) for x in Shot.objects.filter(project=p, scene_id=sc.dolly_id)],
+                     "breaking_down": str(sc.dolly_id) in running_breakdowns(p)})
+
+
+@api_view(["POST"])
+def scene_shots_propose(request, slug, scene_id):
+    """Propose a breakdown: {"via": "claude"} (a job; Claude reads the scene) or {"via": "rules"} (instant: cut at the
+    script's own shot lines, else at each speaker)."""
+    from .shots import propose_rules
+    p = project_for(request, slug)
+    sc = _script_scene_or_404(p, scene_id)
+    if request.data.get("via") == "rules":
+        try:
+            propose_rules(p, sc)
+        except ValueError as err:
+            return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"ok": True})
+    try:
+        job = start_job(p, "script.shots", user=request.user, target=f"script/{sc.dolly_id}")
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
+def shot_create(request, slug, shot):
+    """Create the shot's file with an agent job (Claude Code by default): link the set and the shot's characters, and
+    place the characters from the script. Needs the set and every character to exist."""
+    p = project_for(request, slug)
+    sh = get_object_or_404(Shot, project=p, slug=shot)
+    provider = request.data.get("provider") or {"kind": "claude_code"}
+    if provider.get("kind") not in AGENTS:
+        return Response({"detail": f"provider must be one of {AGENTS}"}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        job = start_job(p, "agent.shot", user=request.user, target=f"scenes/{sh.slug}", provider=provider["kind"],
+                        params={"shot": sh.id, "instructions": str(request.data.get("instructions", ""))[:4000],
+                                "provider": provider})
     except ValueError as err:
         return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
     return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)

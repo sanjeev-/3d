@@ -2,17 +2,17 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { api, blobStreamUrl, blobUrl, type Job } from "../api";
-import DraftViewer, { cameraState, type CameraState } from "../scene/DraftViewer";
+import DraftViewer, { cameraState, type CameraState, type CharOffset } from "../scene/DraftViewer";
 import Plan from "../scene/Plan";
 import Timeline from "../scene/Timeline";
-import type { SceneDetail, SceneItem, SceneSheet } from "../scene/types";
+import type { SceneDetail, SceneItem, SceneSheet, ScriptRow } from "../scene/types";
+import { SceneShots } from "./Shots";
 import { useJobStream } from "../useJobStream";
 
 const STATUS: Record<SceneItem["status"], string> = {
   ready: "Ready", preparing: "Preparing…", "not prepared": "Not prepared", "no .blend": "No .blend",
 };
 
-type ScriptRow = { id: string; order: number; heading: string; location: string; time_of_day: string; characters: string[]; scene_files: string[] };
 
 function SceneCard({ slug, s }: { slug: string; s: SceneItem }) {
   return (
@@ -35,48 +35,34 @@ export function ScenesList() {
   useJobStream(true);
   const list = useQuery({ queryKey: ["scenes", slug],
     queryFn: () => api<{ items: SceneItem[]; script_imported: boolean; script: ScriptRow[]; unlinked: string[] }>(`/projects/${slug}/scenes/`),
-    refetchInterval: (q) => (q.state.data?.items.some((i) => i.preparing) ? 8000 : 30000) });
+    refetchInterval: (q) => (q.state.data?.items.some((i) => i.preparing) || q.state.data?.script.some((r) => r.breaking_down) ? 6000 : 30000) });
   const d = list.data;
   const bySlug = new Map((d?.items ?? []).map((i) => [i.slug, i]));
+  const shots = d?.script.reduce((n, r) => n + r.shots.length, 0) ?? 0;
   return (
     <div>
       <div className="section-head"><h2>Scenes</h2>
-        <span className="mono">{d ? `${d.script.length} in the script · ${d.items.length} scene files` : ""}</span></div>
+        <span className="mono">{d ? `${d.script.length} scenes in the script · ${shots} shots · ${d.items.length} shot files` : ""}</span></div>
       {list.isError && <p className="error">{(list.error as Error).message}</p>}
       {d && !d.script_imported && (
-        <p className="muted">The script is the source of truth: import it first (Script → Import from Scrivener), then link each
-          scene file to the scene it covers.</p>
+        <p className="muted">The script is the source of truth: import it first (Script → Import from Scrivener). Each of its scenes is then
+          broken into shots here, and each shot gets its own .blend file.</p>
       )}
-      {d?.script.map((row) => (
-        <section key={row.id} style={{ display: "grid", gridTemplateColumns: "minmax(240px, 1fr) 2fr", gap: 24, padding: "20px 0", borderTop: "var(--hairline)" }}>
-          <div>
-            <span className="label">SCENE {row.order + 1}</span>
-            <h3 style={{ fontSize: 20 }}>{row.location || row.heading}</h3>
-            <p className="muted" style={{ fontSize: 14, margin: "4px 0 0" }}>{row.heading}</p>
-            {row.characters.length > 0 && <p className="muted" style={{ fontSize: 13 }}>{row.characters.join(", ")}</p>}
-          </div>
-          {row.scene_files.length ? (
-            <div className="grid-cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 16 }}>
-              {row.scene_files.map((f) => bySlug.get(f) && <SceneCard key={f} slug={slug} s={bySlug.get(f)!} />)}
-            </div>
-          ) : <p className="muted" style={{ fontSize: 14, alignSelf: "center" }}>No scene file yet. Link one from its workspace, or add it in Blender.</p>}
-        </section>
-      ))}
+      {d?.script.map((row) => <SceneShots key={row.id} slug={slug} row={row} />)}
       {d && d.unlinked.length > 0 && (
         <section style={{ marginTop: 40 }}>
-          <div className="section-head"><h3>Scene files not linked to the script</h3><span className="mono">open one to link it</span></div>
+          <div className="section-head"><h3>Shot files not linked to the script</h3><span className="mono">open one to link it</span></div>
           <div className="grid-cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" }}>
             {d.unlinked.map((f) => bySlug.get(f) && <SceneCard key={f} slug={slug} s={bySlug.get(f)!} />)}
           </div>
         </section>
       )}
-      {d && d.items.length === 0 && <p className="muted">No scene files yet (scenes/&lt;name&gt;/&lt;name&gt;.blend).</p>}
     </div>
   );
 }
 
-type Pending = { cams: Record<string, { state: CameraState; frame: number | null }>; marks: Record<string, number[]> };
-const EMPTY: Pending = { cams: {}, marks: {} };
+type Pending = { cams: Record<string, { state: CameraState; frame: number | null }>; marks: Record<string, number[]>; turns: Record<string, number> };
+const EMPTY: Pending = { cams: {}, marks: {}, turns: {} };
 const r3 = (v: number[]) => v.map((x) => Math.round(x * 1000) / 1000);
 const same = (a: number[], b: number[]) => r3(a).every((x, i) => x === r3(b)[i]);
 
@@ -92,15 +78,23 @@ function toEdits(sheet: SceneSheet, p: Pending) {
     if (Math.round(state.lens * 100) !== Math.round(c.lens * 100)) e.lens = Math.round(state.lens * 100) / 100;
     if (Object.keys(e).length > 3) out.push(e);
   }
-  for (const [coll, mark] of Object.entries(p.marks)) {
+  for (const coll of new Set([...Object.keys(p.marks), ...Object.keys(p.turns)])) {
     const ch = sheet.characters.find((x) => x.collection === coll);
-    if (ch?.mark && !same(mark, ch.mark)) out.push({ op: "move_mark", character: coll, location: r3(mark) });
+    if (!ch?.mark) continue;
+    const e: Record<string, unknown> = { op: "move_mark", character: coll };
+    if (p.marks[coll] && !same(p.marks[coll], ch.mark)) e.location = r3(p.marks[coll]);
+    const turn = Math.round((p.turns[coll] ?? 0) * 1e4) / 1e4;
+    if (turn) e.turn = turn;
+    if (Object.keys(e).length > 2) out.push(e);
   }
   return out;
 }
 
 function describe(e: Record<string, unknown>, sheet: SceneSheet) {
-  if (e.op === "move_mark") return `Move ${sheet.characters.find((c) => c.collection === e.character)?.name ?? e.character}'s mark`;
+  if (e.op === "move_mark") {
+    const who = sheet.characters.find((c) => c.collection === e.character)?.name ?? e.character;
+    return [e.location && `Move ${who}`, e.turn !== undefined && `turn ${who} ${Math.round((e.turn as number) * 180 / Math.PI)}°`].filter(Boolean).join(", ");
+  }
   const parts = [e.location && "move", e.rotation_euler && "aim", e.lens !== undefined && `${e.lens} mm`].filter(Boolean);
   return `${e.camera}: ${parts.join(", ")}${e.frame != null ? ` (key at ${e.frame})` : ""}`;
 }
@@ -144,8 +138,16 @@ export function SceneWorkspace() {
     [sheet, camName, shotCam]);
   const camState: CameraState | null = cam ? (pending.cams[cam.name]?.state ?? cameraState(cam)) : null;
   const edits = useMemo(() => (sheet ? toEdits(sheet, pending) : []), [sheet, pending]);
-  const offsets = useMemo(() => Object.fromEntries((sheet?.characters ?? []).filter((c) => c.rig && c.mark && pending.marks[c.collection])
-    .map((c) => [c.rig!, pending.marks[c.collection].map((v, i) => v - c.mark![i])])), [sheet, pending]);
+  const offsets = useMemo(() => Object.fromEntries((sheet?.characters ?? [])
+    .filter((c) => c.rig && c.mark && (pending.marks[c.collection] || pending.turns[c.collection]))
+    .map((c) => [c.rig!, { d: (pending.marks[c.collection] ?? c.mark!).map((v, i) => v - c.mark![i]), turn: pending.turns[c.collection] ?? 0 }])),
+    [sheet, pending]);
+  const onCharacter = (rig: string, o: CharOffset) => {
+    const ch = sheet?.characters.find((c) => c.rig === rig);
+    if (!ch?.mark) return;
+    change(`mark:${ch.collection}`, (p) => ({ ...p, marks: { ...p.marks, [ch.collection]: ch.mark!.map((v, i) => v + o.d[i]) },
+      turns: { ...p.turns, [ch.collection]: o.turn } }));
+  };
   const setCam = (c: CameraState) => cam && change(`cam:${cam.name}`, (p) => ({ ...p, cams: { ...p.cams, [cam.name]: { state: c, frame: p.cams[cam.name]?.frame ?? frame } } }));
   const link = useMutation({
     mutationFn: (ids: string[]) => api(`/projects/${slug}/scenes/${item}/links/`, { method: "PUT", json: { script_scenes: ids } }),
@@ -161,7 +163,7 @@ export function SceneWorkspace() {
   }, [applyJob.data?.status]);   // eslint-disable-line react-hooks/exhaustive-deps
   const applying = !!applyId && !!applyJob.data && !["done", "failed", "cancelled"].includes(applyJob.data.status);
   // Look: an EEVEE frame at the playhead, with the pending edits
-  const [view, setView] = useState<"draft" | "look">("draft");
+  const [view, setView] = useState<"draft" | "free" | "look">("draft");
   const [look, setLook] = useState<{ id: string; frame: number; camera: string; n: number } | null>(null);
   const lookJob = useJob(look?.id ?? null);
   const lookReq = useMutation({
@@ -187,7 +189,7 @@ export function SceneWorkspace() {
             <span className="label" style={{ margin: 0 }}>EDITS</span>
             {applying ? <span className="chip"><span className="dot ink pulse" />Applying · {applyJob.data?.last_message || "starting"}</span>
               : edits.length ? <span title={edits.map((e) => describe(e, sheet)).join("\n")}>{edits.length} pending: {edits.map((e) => describe(e, sheet)).join(" · ")}</span>
-              : <span className="muted">None. Drag the camera or a mark on the plan, or change the lens.</span>}
+              : <span className="muted">None. Move the camera or a character in 3D or on the plan, or change the lens.</span>}
             <span style={{ flex: 1 }} />
             <button className="btn" onClick={undo} disabled={!hist.past.length || applying}>Undo</button>
             <button className="btn" onClick={redo} disabled={!hist.future.length || applying}>Redo</button>
@@ -200,7 +202,14 @@ export function SceneWorkspace() {
             <section className="panel" style={{ padding: 16 }}>
               <span className="label">SCRIPT</span>
               {d.script.length ? (
-                <div className="script-col">{d.script.flatMap((sc) => sc.elements.map((e, i) => <p key={sc.id + i} className={`el ${e.type}`}>{e.text}</p>))}</div>
+                <div className="script-col">
+                  {d.shot && <p className="mono" style={{ margin: "0 0 10px" }}>Shot {d.shot.order + 1} · {d.shot.title} · lines {d.shot.start + 1}–{d.shot.end + 1}</p>}
+                  {d.script.flatMap((sc) => sc.elements.map((e, i) => {
+                    const mine = !d.shot || (d.shot.scene_id === sc.id && i >= d.shot.start && i <= d.shot.end);
+                    return <p key={sc.id + i} ref={mine && d.shot && i === d.shot.start ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
+                      className={`el ${e.type}${mine ? "" : " dim"}`}>{e.text}</p>;
+                  }))}
+                </div>
               ) : (
                 <div>
                   <p className="muted" style={{ fontSize: 14 }}>Which screenplay scene is this?</p>
@@ -217,6 +226,7 @@ export function SceneWorkspace() {
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, gap: 12 }}>
                 <div className="tabs" role="tablist">
                   <button role="tab" aria-selected={view === "draft"} className={view === "draft" ? "on" : ""} onClick={() => setView("draft")}>Draft</button>
+                  <button role="tab" aria-selected={view === "free"} className={view === "free" ? "on" : ""} onClick={() => setView("free")}>3D</button>
                   <button role="tab" aria-selected={view === "look"} className={view === "look" ? "on" : ""} onClick={() => setView("look")}>Look</button>
                 </div>
                 <select className="select" value={camName ?? ""} onChange={(e) => setCamName(e.target.value || null)}>
@@ -224,8 +234,10 @@ export function SceneWorkspace() {
                   {sheet.cameras.map((c) => <option key={c.name} value={c.name}>{c.name} · {c.lens} mm</option>)}
                 </select>
               </div>
-              <div style={{ display: view === "draft" ? "block" : "none" }}>
-                {d.glb && camState && <DraftViewer glbUrl={blobStreamUrl(slug, d.glb)} sheet={sheet} camera={camState} sensor={cam!.sensor_width} frame={frame} offsets={offsets} />}
+              <div style={{ display: view !== "look" ? "block" : "none" }}>
+                {d.glb && camState && <DraftViewer glbUrl={blobStreamUrl(slug, d.glb)} sheet={sheet} camera={camState} sensor={cam!.sensor_width}
+                  frame={frame} offsets={offsets} mode={view === "free" ? "free" : "camera"} editable={!applying}
+                  cameraEditable={cam!.web_editable && !applying} onCamera={setCam} onCharacter={onCharacter} />}
               </div>
               {view === "look" && (
                 <div>

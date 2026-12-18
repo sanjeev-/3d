@@ -8,8 +8,9 @@ Every edit is checked against the Scene sheet it was made on (``base_sheet.json`
 Edits:
   {"op": "set_camera", "camera": NAME, "frame": null|int, "location": [x,y,z]?, "rotation_euler": [x,y,z]?, "lens": mm?}
       static camera + frame null: set the values; animated camera (or a frame given): insert keys at that frame
-  {"op": "move_mark", "character": COLLECTION, "location": [x,y,z]}
-      move the character's anchor (rig) so its mark is at that world position; refused if its location is animated
+  {"op": "move_mark", "character": COLLECTION, "location": [x,y,z]?, "turn": radians?}
+      move the character's anchor (rig) so its mark is at that world position, and/or turn it about its own Z;
+      refused if its location is animated
   {"op": "move_cut", "marker": NAME, "frame": int}
       move a camera-bound timeline marker (a cut)
 """
@@ -108,8 +109,17 @@ try:
                 if "lens" in e:
                     t.data.keyframe_insert("lens", frame=frame)
         elif e["op"] == "move_mark":
-            delta = [n - o for n, o in zip(e["location"], t.matrix_world.translation)]
-            t.location = [v + d for v, d in zip(t.location, delta)]
+            if "location" in e:
+                delta = [n - o for n, o in zip(e["location"], t.matrix_world.translation)]
+                t.location = [v + d for v, d in zip(t.location, delta)]
+            if e.get("turn"):
+                if t.rotation_mode == "QUATERNION":
+                    from mathutils import Quaternion
+                    t.rotation_quaternion = Quaternion((0, 0, 1), float(e["turn"])) @ t.rotation_quaternion
+                elif t.rotation_mode == "AXIS_ANGLE":
+                    raise Reject(f"{t.name} uses axis-angle rotation; turn it in Blender")
+                else:
+                    t.rotation_euler[2] += float(e["turn"])
         elif e["op"] == "move_cut":
             t.frame = int(e["frame"])
         applied.append(e["op"])

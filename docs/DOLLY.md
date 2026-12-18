@@ -37,13 +37,20 @@ packages in git, and the work happens in Claude Code sessions in a terminal. Tha
 2. Built for one user working locally, but easy to deploy to production as a web app.
 3. Built on Blender, with the script coming from Scrivener.
 
+**Dolly never makes or suggests a creative decision.** The script is the writer's and the shots are the director's.
+Dolly derives things from the script (a shot list from the cuts the writer marked, a first placement of characters
+from the action lines) and checks consistency (formatting, characters or sets the script needs that don't exist
+yet), but it never invents cuts, suggests story, dialogue, framing or performance changes, or gives creative advice.
+Agents report what they did and which script line it came from.
+
 ### Goals
 
 - **Clean UI:** project view → scene-centred workspace, following the design system.
 - **Agent jobs** (character updates, set changes, script doctoring, renders) run on Modal, report live status, and
   survive the laptop closing.
-- **The scene is the unit of work.** Each scene is one `.blend` file containing its animation, and changes are
-  reviewed and applied scene by scene.
+- **The script drives the work.** Each script scene is split into shots (ranges of its lines, taken from the cuts the
+  writer marked); each shot is one `.blend` file (`scenes/<shot>/<shot>.blend`) that links its set and characters and
+  holds its animation. Changes are reviewed and applied shot by shot.
 - **Direct scenes like a director.** See a scene's dialogue, characters, actions and cameras on one timeline, with an
   instant draft preview, a fast true-look frame, and full renders.
 - **Internal screenplay:** a structured, queryable script imported from Scrivener on demand. The screenplay is the only
@@ -154,17 +161,14 @@ packages in git, and the work happens in Claude Code sessions in a terminal. Tha
 - Sub-tabs: *Screenplay · Notes*.
 - **Screenplay:** read-only formatted reader. It has Import from Scrivener (with a per-scene diff of what changed),
   and Save to Scrivener (enabled when approved edits are waiting).
-- **Notes:** the doctor's analysis, stored with the screenplay revision it was run on, and marked stale after an
-  import that changes those scenes. It covers:
-  - themes
-  - character arcs
-  - how the script maps to the structure
-  - pacing by page count
-  - a list of story issues, each pointing at scenes
-- **Script doctor (agent panel):** discuss the script, ask for analysis, and request edits. Edits come back as
-  per-scene suggestions to approve.
-  - It can read the screenplay, notes, characters and settings, plus a built-in story-structure library
-    (framework descriptions and common story problems).
+- **Notes:** your own notes per scene (Dolly writes none).
+- **Script doctor** (Script → Check script): formatting and consistency only, never content. It lists, per scene:
+  - elements that look mislabelled (an all-caps camera direction formatted as action, a scene heading formatted as a
+    shot, a character cue spelled two ways such as VIKTOR / VICTOR);
+  - heading problems (missing INT./EXT. or time of day);
+  - characters who speak or are named but have no character in Dolly yet, and locations with no set.
+  Each formatting fix is shown as before → after and applied only if you approve it; story, dialogue, structure and
+  pacing are never commented on or changed.
 
 **Characters**
 - **Base models.** At the top, the base models of the project's style (for example *adult, child*), with
@@ -484,8 +488,7 @@ Mac: Dolly helper (localhost) ── Blender add-on, Scrivener import/save
 - **Real character files need scripts.** Viktor's colours mostly come from texture maps (Strive-style cel shaders
   driven by ILM textures), so few changes are a plain colour value; `run_bpy` covers the rest.
 - **Older design notes**, kept for reference:
-- **Read tools:** screenplay and notes queries; list scenes, characters and settings; inspect a `.blend`; the
-  story-structure library.
+- **Read tools:** screenplay and notes queries; list scenes, characters and settings; inspect a `.blend`.
 - **Write tools.** These add to the job's changeset, scoped to its target:
   - **Fixed marionette operations:** apply look, set material, recolour from palette, set-light mood, swap a costume
     piece, edit scene text.
@@ -579,8 +582,9 @@ Mac: Dolly helper (localhost) ── Blender add-on, Scrivener import/save
   - Dolly shows what changed in each scene.
   - **Script lint.** Formatting that looks unintended is listed for the script doctor. For example: a line that reads
     like a scene heading but is formatted as a shot, or an all-caps camera direction formatted as action.
-- **Suggestions.** Script doctor edits are changeset items against the `Screenplay`, approved per scene. Approved
-  edits are marked *approved, not yet in Scrivener*.
+- **Formatting fixes.** Script doctor fixes (element type, cue spelling, heading format) are changes against the
+  `Screenplay`, approved one by one. Approved fixes are marked *approved, not yet in Scrivener*. Text is never
+  rewritten beyond the fix itself.
 - **Save to Scrivener** (write, on demand). Writes approved scenes into the documents that contain them.
   - **Splices instead of regenerating.** Each approved scene's paragraphs are replaced, from its heading's `\pard`
     to the end of its last paragraph, with self-contained paragraphs in the Screenplay geometry. Every byte outside
@@ -698,10 +702,11 @@ read-only until each project is verified.
 | 4 | Blender workers + Scene sheet | **Done 2026-12-18.** `derive_scene` (CPU, 4 cores / 8 GB; about 2.5 min for sh010): Scene sheet (`scene_sheet.py`) and Draft GLB (`export_draft.py`: modifiers applied, all materials made local and given a draft colour (Principled base, toon-ramp lit tone, emission, or the most diffuse-looking texture), outline shells tagged, emitters dropped, no cameras), plus a thumbnail through the scene camera from the GPU function. The cache key is a hash over the scene **and everything it links**, so an approved character or set change makes dependent scenes stale. Opening Scenes prepares unready scenes automatically (3 at a time). The Draft GLB is streamed through the API (no S3 CORS rule needed), with immutable caching. |
 | 4b | Scene workspace (read) | **Done 2026-12-18** (as phase 4a). Script column (linked screenplay scene; link picker, saved as `scene.json`), Draft viewer (three.js, camera from the sheet, toon shading, outline shells), plan (footprints, camera frustum, marks, focus info), timeline (camera shots and keys, character clips, sound) with a playhead that drives everything. Not yet: dialogue alignment and the Rendered view. Known gap: texture-driven costumes get a weak draft colour (Viktor's suit shows skin-toned), so Look is the colour check. |
 | 4c | Scene workspace (edit) | **Done 2026-12-18.** On the plan: drag the camera to move it, drag its aim ring (or shift-drag) to aim it, and drag a character's mark; there is also a lens slider. Edits show in the Draft at once, collect in a pending list with undo/redo (⌘Z / ⇧⌘Z; a drag is one step) and become typed ops (`set_camera`, `move_mark`, `move_cut`; animated cameras get keys at the playhead). **Apply** (`scene.apply_edits`, CPU) checks every op against the Scene sheet the edits were made on, rejects the whole batch if the scene changed, saves, re-prepares the scene and commits a revision (yours, so no approval step). **Look** (`render.look`, warm L4) renders the EEVEE frame at the playhead through the chosen camera with the pending edits applied to a throwaway copy. Verified live on a copy of sh010: Look 66 s cold, Apply + refresh 100 s. Still to do: dragging cuts and clips on the timeline, and dialogue placement from the audio (transcription). |
+| 4d | Shots from the script | **Done 2026-12-18.** Each script scene gets a shot list: ranges of its lines, cut only where the writer marked a cut (shot lines, including ones formatted as capitalised action, and camera directions written into action lines such as `MEDIUM WIDE, LOW:`). **Split by script** does it instantly; **Propose shots** has Claude (API, no Blender) read the same marks in prose, and its answer must keep every marked cut and invent none, else the rules answer is used. You cut, merge, name and approve in the shot editor. Slugs `sc01_sh020` (numbers between neighbours when you split), existing files keep theirs (sh010 became shot 1), and a re-proposal never undoes a shot that has a file. A script edit marks the shots it touches. **Create shot file** needs the scene's set and every character in the shot to exist with a `.blend` (else it says what's missing); a deterministic step links the set's top-level collections (never `Scene`) under `SET • <set>` with its World, adds a starting camera at the set's own camera, and links each character with a library override under `CHAR • <name>`; then Claude Code (`agent.shot`) places the characters as a first best guess from the action lines, never touching the camera, animation or framing. The file arrives as a reviewable new-file change. **3D view** in the workspace: orbit the set, click a character or the camera and move or turn it with handles; edits join the pending list (`move_mark` gained `turn`). Verified live on a copy: breakdowns 35 s, shot file 221 s ($0.17), prepare 77 s, 3D move + Apply 76 s. |
 | 5 | Agent runtime | **Done 2026-12-18.** Agents run through harnesses only (Claude Code or Codex, chosen per job), using Dolly's Blender tools via the Dolly MCP server, with no shell and no secrets. Agent jobs run on CPU; renders go to the warm GPU function `render_png`. Proposals become changesets: per-item Approve commits only if the file is unchanged since the job started (else *conflict*); Reject discards; an approved file gets a fresh preview. Crashed jobs fail within about a minute with Modal's error; the consumer reloads on code changes. Computer use is next, as an option. |
 | 6 | Characters and Settings | **Done 2026-12-18** (minus base models). Views list `characters/<slug>` and `settings/<slug>` (folders starting with `_` are shared libraries), with cached previews: framed three-quarter for characters, the set's own camera for settings. Cross-checks: cues to characters (name/aliases), scene-heading locations to settings (word match/aliases), with 'in the script, no X yet' lists and Add. Detail: preview, file inspection, spec form (`character.json`/`setting.json`, a revision per save), **Update** (agent job), and the review panel. *Create from base* and *Rebase* wait for base models (Style, phase 9). |
-| 7 | Helper and add-on | Open in Blender, save → revision, Create scene from script |
-| 8 | Script doctor and Save to Scrivener | Notes, story-structure library, edit suggestions, Save to Scrivener with snapshots and conflicts |
+| 7 | Helper and add-on | Open in Blender, save → revision |
+| 8 | Script doctor and Save to Scrivener | Formatting and consistency only (never content): mislabelled elements, heading and cue consistency, characters and sets the script needs that don't exist yet; fixes you approve; Save to Scrivener with snapshots and conflicts |
 | 9 | Style | Style view, clone, project colour scheme, golden-image style checks; Claude Code and OpenAI providers |
 | 10 | Deployment | Terraform, GitHub Actions to ECR, `modal deploy` |
 

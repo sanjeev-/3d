@@ -1,0 +1,120 @@
+import time
+
+import pytest
+
+from jobs.models import Job
+from jobs.services import apply_event
+from production.models import Shot
+from projects.revisions import commit, files_at
+
+from .test_production import SCRIV, setup, spawned, store  # noqa: F401  (fixtures)
+
+pytestmark = pytest.mark.skipif(not SCRIV.exists(), reason="POC project not present")
+
+
+def ev(job, seq, kind, **data):
+    return {"job_id": job.id, "seq": seq, "type": kind, "ts": time.time(), "data": data}
+
+
+@pytest.fixture
+def scene1(setup, spawned):
+    c, p, _ = setup
+    c.post("/api/projects/poc/screenplay/import/", {"source": "project"}, format="json")
+    sid = c.get("/api/projects/poc/scenes/").json()["script"][0]["id"]
+    c.put("/api/projects/poc/scenes/sh010/links/", {"script_scenes": [sid]}, format="json")
+    return c, p, sid
+
+
+def test_rules_breakdown_cuts_at_script_shot_lines_and_keeps_sh010(scene1):
+    c, p, sid = scene1
+    assert c.post(f"/api/projects/poc/script-scenes/{sid}/shots/propose/", {"via": "rules"}, format="json").status_code == 200
+    d = c.get(f"/api/projects/poc/script-scenes/{sid}/shots/").json()
+    shots = d["shots"]
+    assert shots[0]["slug"] == "sh010" and shots[0]["has_file"]               # the existing file is shot 1
+    assert shots[1]["slug"] == "sc01_sh020" and not shots[1]["has_file"]
+    from dolly_core.shots import is_cut
+    assert all(is_cut(d["elements"][s["start"]]) for s in shots[1:])                  # only the writer's cuts
+    assert shots[0]["title"] == "MEDIUM WIDE, LOW" and shots[1]["title"] == "INSERT - POLAROID"
+    assert shots[-1]["end"] == len(d["elements"]) - 1
+    lst = c.get("/api/projects/poc/scenes/").json()
+    assert [s["slug"] for s in lst["script"][0]["shots"]][:2] == ["sh010", "sc01_sh020"] and lst["unlinked"] == []
+
+
+def test_editing_keeps_slugs_and_validates_coverage(scene1):
+    c, p, sid = scene1
+    c.post(f"/api/projects/poc/script-scenes/{sid}/shots/propose/", {"via": "rules"}, format="json")
+    d = c.get(f"/api/projects/poc/script-scenes/{sid}/shots/").json()
+    s = d["shots"]
+    gap = [dict(x) for x in s]; gap[1] = dict(gap[1], start=gap[1]["start"] + 1)
+    r = c.put(f"/api/projects/poc/script-scenes/{sid}/shots/", {"shots": gap}, format="json")
+    assert r.status_code == 400 and "expected" in r.json()["detail"]
+    # split shot 2 in two: the first half keeps its slug, the new half gets a number in between
+    a, b = s[1]["start"], s[1]["end"]
+    split = [s[0], dict(s[1], end=a), dict(s[1], start=a + 1, slug=None, title="new"), *s[2:]]
+    r = c.put(f"/api/projects/poc/script-scenes/{sid}/shots/", {"shots": split, "approve": True}, format="json")
+    assert r.status_code == 200, r.json()
+    slugs = [x["slug"] for x in r.json()["shots"]]
+    assert slugs[:4] == ["sh010", "sc01_sh020", "sc01_sh025", "sc01_sh030"] and all(x["status"] == "approved" for x in r.json()["shots"])
+    # dropping the shot that has a file isn't allowed
+    merged = [dict(s[0], end=s[1]["end"], slug=None), *s[2:]]
+    r = c.put(f"/api/projects/poc/script-scenes/{sid}/shots/", {"shots": [dict(x, slug=None) for x in merged]}, format="json")
+    assert r.status_code == 200 and r.json()["shots"][0]["slug"] == "sh010"     # it passes to the overlapping shot
+
+
+def test_create_needs_the_set_and_every_character(scene1, spawned, store):
+    c, p, sid = scene1
+    c.post(f"/api/projects/poc/script-scenes/{sid}/shots/propose/", {"via": "rules"}, format="json")
+    shots = c.get(f"/api/projects/poc/script-scenes/{sid}/shots/").json()["shots"]
+    with_mira = next(s for s in shots if "Mira" in s["characters"] and not s["has_file"])
+    assert not with_mira["needs"]["ok"] and "Mira" in " ".join(with_mira["needs"]["problems"])
+    r = c.post(f"/api/projects/poc/shots/{with_mira['slug']}/create/", {}, format="json")
+    assert r.status_code == 400 and "Mira" in r.json()["detail"]
+    sh = Shot.objects.get(project=p, slug=with_mira["slug"])
+    sh.characters = ["Viktor"]; sh.save()
+    r = c.post(f"/api/projects/poc/shots/{sh.slug}/create/", {}, format="json")
+    assert r.status_code == 201, r.json()
+    call = spawned[-1]
+    assert call["fn"] == "agent_job" and call["kind"] == "shot" and call["target"] == f"scenes/{sh.slug}/{sh.slug}.blend"
+    assert call["spec"]["set"]["file"] == "settings/lounge/lounge.blend"
+    assert [x["name"] for x in call["spec"]["characters"]] == ["Viktor"] and call["provider"] == {"kind": "claude_code"}
+    # the agent's proposal is a new file; approving it commits it, and it becomes the shot's file
+    job = Job.objects.get(pk=r.json()["id"])
+    new = store.put_bytes(b"new shot file")
+    apply_event(ev(job, 1, "proposal", items=[{"path": call["target"], "old": "", "new": new, "summary": "New shot"}], summary="x"))
+    apply_event(ev(job, 2, "done", summary="x"))
+    item = job.changeset.items.get()
+    assert c.post(f"/api/changeset-items/{item.id}/approve/").status_code == 200
+    p.refresh_from_db()
+    assert files_at(p)[call["target"]] == new
+
+
+def test_claude_breakdown_job_saves_a_proposal(scene1, spawned):
+    c, p, sid = scene1
+    r = c.post(f"/api/projects/poc/script-scenes/{sid}/shots/propose/", {}, format="json")
+    assert r.status_code == 201 and spawned[-1]["fn"] == "shot_breakdown", r.json()
+    assert {"Viktor", "Mira"} <= set(spawned[-1]["cast"]), spawned[-1]["cast"]
+    n = len(spawned[-1]["elements"])
+    job = Job.objects.get(pk=r.json()["id"])
+    assert c.get("/api/projects/poc/scenes/").json()["script"][0]["breaking_down"]
+    apply_event(ev(job, 1, "done", shots=[{"start": 0, "end": 10, "title": "Wide", "size": "wide", "characters": ["Viktor"], "description": ""},
+                                          {"start": 11, "end": n - 1, "title": "Rest", "size": "medium", "characters": [], "description": ""}]))
+    shots = c.get(f"/api/projects/poc/script-scenes/{sid}/shots/").json()["shots"]
+    assert [s["slug"] for s in shots] == ["sh010", "sc01_sh020"] and shots[0]["status"] == "proposed"
+
+
+def test_reproposing_keeps_shots_that_have_files(scene1, store):
+    c, p, sid = scene1
+    c.post(f"/api/projects/poc/script-scenes/{sid}/shots/propose/", {"via": "rules"}, format="json")
+    shots = c.get(f"/api/projects/poc/script-scenes/{sid}/shots/").json()["shots"]
+    # you split shot 1 and the second half got a file
+    a = shots[0]
+    split = [dict(a, end=a["start"] + 1), dict(a, start=a["start"] + 2, slug=None), *shots[1:]]
+    new = c.put(f"/api/projects/poc/script-scenes/{sid}/shots/", {"shots": split, "approve": True}, format="json").json()["shots"]
+    filed = new[1]["slug"]
+    p.refresh_from_db()
+    commit(p, dict(files_at(p), **{f"scenes/{filed}/{filed}.blend": store.put_bytes(b"x")}), "file", "t", p.head_revision, store=store)
+    r = c.post(f"/api/projects/poc/script-scenes/{sid}/shots/propose/", {"via": "rules"}, format="json")
+    assert r.status_code == 200, r.json()
+    again = c.get(f"/api/projects/poc/script-scenes/{sid}/shots/").json()["shots"]
+    kept = next(x for x in again if x["slug"] == filed)
+    assert (kept["start"], kept["end"]) == (new[1]["start"], new[1]["end"]) and kept["has_file"]

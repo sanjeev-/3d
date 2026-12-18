@@ -55,7 +55,7 @@ def decide(item: ChangesetItem, approve: bool, user=None, store=None) -> Changes
     if approve:
         project.refresh_from_db()
         current = files_at(project)
-        if current.get(item.path) != item.old_hash:
+        if current.get(item.path, "") != item.old_hash:          # "" = a new file (it must still not exist)
             item.state = ChangesetItem.State.CONFLICT              # someone changed the file since the job started
         else:
             new_files = dict(current, **{item.path: item.new_hash})
