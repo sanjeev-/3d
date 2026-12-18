@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, upload, type DiffOp, type ScreenplayImport, type ScriptScene } from "../api";
 import { TakeCircle } from "../doodles";
 import { ago } from "../time";
 
-type Tab = "screenplay" | "notes";
-const TABS: [Tab, string][] = [["screenplay", "Screenplay"], ["notes", "Notes"]];
+type Tab = "screenplay" | "check";
+const TABS: [Tab, string][] = [["screenplay", "Screenplay"], ["check", "Check"]];
 
 export function useScreenplay(slug: string) {
   return useQuery({ queryKey: ["screenplay", slug],
@@ -37,7 +37,7 @@ export default function Script() {
         <ImportButton slug={slug} current={sp.data ?? null} />
       </div>
       {sp.isLoading ? null : sp.isError ? <p className="error">{(sp.error as Error).message}</p> : !sp.data ? <Empty /> :
-        tab === "screenplay" ? <Reader sp={sp.data} /> : <Notes sp={sp.data} />}
+        tab === "screenplay" ? <Reader sp={sp.data} /> : <Check slug={slug} />}
     </div>
   );
 }
@@ -47,7 +47,8 @@ function Empty() {
     <div style={{ maxWidth: 560 }}>
       <h3 style={{ marginBottom: 12 }}>No screenplay yet</h3>
       <p className="muted">Import from Scrivener: use the .scriv that's already in this project's files, or upload a
-        .scriv folder from your Mac. Dolly only reads it; your Scrivener project isn't changed.</p>
+        .scriv folder from your Mac. Dolly reads it; the only thing it ever writes back is a formatting fix you approve, when
+        you press Save to Scrivener.</p>
     </div>
   );
 }
@@ -173,35 +174,90 @@ function DiffView({ ops }: { ops: DiffOp[] }) {
   ))}</>;
 }
 
-function Notes({ sp }: { sp: ScreenplayImport }) {
-  const lint = sp.scenes.flatMap((s) => s.elements.filter((e) => e.lint.length).map((e) => ({ s, e })));
+type Issue = { id: string; kind: string; scene: number | null; scene_id: string | null; element: number | null; message: string;
+  before: { type: string; text: string } | null; fix: { type: string; text: string } | null; state: "open" | "approved" | "saved" | "info" };
+type CheckData = { issues: Issue[]; approved: { issue_id: string; stale: boolean; before: { type: string; text: string }; after: { type: string; text: string } }[];
+  saved: { issue_id: string; after: string; revision: number }[]; scrivener_path: string; source: string };
+const TYPE: Record<string, string> = { scene_heading: "scene heading", action: "action", shot: "shot", character: "character cue",
+  dialogue: "dialogue", parenthetical: "parenthetical", transition: "transition" };
+
+/** The script doctor: formatting and consistency only. It never comments on or changes the writing. */
+function Check({ slug }: { slug: string }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["check", slug], queryFn: () => api<CheckData>(`/projects/${slug}/screenplay/check/`) });
+  const set = (d: CheckData) => qc.setQueryData(["check", slug], d);
+  const approve = useMutation({ mutationFn: (id: string) => api<CheckData>(`/projects/${slug}/screenplay/fixes/`, { json: { issue_id: id } }), onSuccess: set });
+  const undo = useMutation({ mutationFn: (id: string) => api<CheckData>(`/projects/${slug}/screenplay/fixes/${id}/`, { method: "DELETE" }), onSuccess: set });
+  const [path, setPath] = useState<string | null>(null);
+  const savePath = useMutation({ mutationFn: () => api(`/projects/${slug}/screenplay/scrivener-path/`, { method: "PUT", json: { path: path ?? "" } }),
+    onSuccess: () => { setPath(null); qc.invalidateQueries({ queryKey: ["check", slug] }); } });
+  const save = useMutation({ mutationFn: () => api<{ revision: number; fixes: number; local: string | null }>(`/projects/${slug}/screenplay/save-to-scrivener/`, { json: {} }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["check", slug] }); qc.invalidateQueries({ queryKey: ["screenplay", slug] }); } });
+  if (!q.data) return null;
+  const d = q.data;
+  const fixes = d.issues.filter((i) => i.fix);
+  const look = d.issues.filter((i) => !i.fix && i.kind === "heading");
+  const missing = d.issues.filter((i) => i.kind.startsWith("missing"));
+  const waiting = d.approved.length;
+  const err = (m: { error: unknown }) => (m.error as Error | null)?.message;
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 48, maxWidth: 1100 }}>
-      <section>
-        <h3 style={{ marginBottom: 12 }}>Characters</h3>
-        <p className="muted" style={{ fontSize: 14, marginTop: 0 }}>From character cues. The Characters view checks these against the project's characters.</p>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 360px", gap: 40, maxWidth: 1240 }}>
+      <div>
+        <p className="muted" style={{ marginTop: 0 }}>Formatting and consistency only. Dolly never changes your words, and never comments on story,
+          dialogue or structure. Approve a fix and it waits here until you press Save to Scrivener.</p>
+        <h3 style={{ margin: "24px 0 8px" }}>Formatting fixes <span className="muted" style={{ fontSize: 16 }}>{fixes.length}</span></h3>
+        {fixes.length === 0 && <p className="muted">Nothing to fix.</p>}
         <table className="table"><tbody>
-          {sp.characters.map((c) => <tr key={c.name}><td style={{ color: "var(--ink)", fontWeight: 500 }}>{c.name}</td>
-            <td className="mono" style={{ textAlign: "right" }}>{c.scenes.length} scene{c.scenes.length === 1 ? "" : "s"} · {c.scenes.map((n) => n + 1).join(", ")}</td></tr>)}
+          {fixes.map((i) => (
+            <tr key={i.id}>
+              <td className="mono" style={{ verticalAlign: "top", width: 70 }}>scene {(i.scene ?? 0) + 1}</td>
+              <td style={{ whiteSpace: "normal" }}>
+                <div style={{ color: "var(--ink)" }}>{i.before?.text}</div>
+                <div className="muted" style={{ fontSize: 13 }}>{i.message}</div>
+                <div className="mono" style={{ fontSize: 12, marginTop: 4 }}>
+                  {TYPE[i.before!.type] ?? i.before!.type} → {TYPE[i.fix!.type] ?? i.fix!.type}{i.fix!.text !== i.before!.text ? ` · “${i.fix!.text}”` : ""}</div>
+              </td>
+              <td style={{ textAlign: "right", verticalAlign: "top", width: 150 }}>
+                {i.state === "approved" ? <button className="btn" onClick={() => undo.mutate(i.id)}>Undo</button>
+                  : <button className="btn" onClick={() => approve.mutate(i.id)} disabled={approve.isPending}>Approve</button>}
+              </td>
+            </tr>
+          ))}
         </tbody></table>
-        <h3 style={{ margin: "40px 0 12px" }}>Locations</h3>
-        <table className="table"><tbody>
-          {sp.locations.map((l) => <tr key={l.name}><td style={{ color: "var(--ink)", fontWeight: 500 }}>{l.name}</td>
-            <td className="mono" style={{ textAlign: "right" }}>scenes {l.scenes.map((n) => n + 1).join(", ")}</td></tr>)}
-        </tbody></table>
-      </section>
-      <section>
-        <h3 style={{ marginBottom: 12 }}>Formatting to check</h3>
-        <p className="muted" style={{ fontSize: 14, marginTop: 0 }}>Lines whose Scrivener formatting may not be what you meant. Fix them in Scrivener, then import again.</p>
-        {lint.length === 0 && <p className="muted">Nothing to check.</p>}
-        <table className="table"><tbody>
-          {lint.map(({ s, e }, i) => <tr key={i}>
-            <td className="mono">scene {s.order + 1}</td>
-            <td style={{ whiteSpace: "normal" }}><div style={{ color: "var(--ink)" }}>{e.text}</div><div className="muted" style={{ fontSize: 13 }}>{e.lint.join("; ")}</div></td>
-          </tr>)}
-        </tbody></table>
-        <p className="muted" style={{ fontSize: 14, marginTop: 32 }}>Theme analysis, structure and story notes come with the script doctor (phase 8).</p>
-      </section>
+        {(err(approve) || err(undo)) && <p className="error">{err(approve) || err(undo)}</p>}
+        {look.length > 0 && <>
+          <h3 style={{ margin: "36px 0 8px" }}>To look at in Scrivener <span className="muted" style={{ fontSize: 16 }}>{look.length}</span></h3>
+          <p className="muted" style={{ fontSize: 14, marginTop: 0 }}>Dolly can't tell what you meant, so these are only listed.</p>
+          <table className="table"><tbody>{look.map((i) => (
+            <tr key={i.id}><td className="mono" style={{ width: 70 }}>scene {(i.scene ?? 0) + 1}</td>
+              <td style={{ whiteSpace: "normal" }}><div style={{ color: "var(--ink)" }}>{i.before?.text}</div><div className="muted" style={{ fontSize: 13 }}>{i.message}</div></td></tr>
+          ))}</tbody></table>
+        </>}
+        {missing.length > 0 && <>
+          <h3 style={{ margin: "36px 0 8px" }}>Missing in Dolly <span className="muted" style={{ fontSize: 16 }}>{missing.length}</span></h3>
+          <p className="muted" style={{ fontSize: 14, marginTop: 0 }}>The script needs these before their shots can be created.</p>
+          <table className="table"><tbody>{missing.map((i) => (
+            <tr key={i.id}><td className="mono" style={{ width: 70 }}>scene {(i.scene ?? 0) + 1}</td><td style={{ whiteSpace: "normal" }}>{i.message}</td>
+              <td style={{ textAlign: "right" }}><Link to={`../${i.kind === "missing_set" ? "sets" : "characters"}`}>{i.kind === "missing_set" ? "Sets" : "Characters"} →</Link></td></tr>
+          ))}</tbody></table>
+        </>}
+      </div>
+      <aside className="panel" style={{ padding: 20, alignSelf: "start", position: "sticky", top: 24 }}>
+        <span className="label">SAVE TO SCRIVENER</span>
+        <p style={{ margin: "6px 0 14px" }}>{waiting ? `${waiting} approved fix${waiting === 1 ? "" : "es"}, not yet in Scrivener` : "No approved fixes waiting."}</p>
+        {d.approved.some((a) => a.stale) && <p className="error" style={{ fontSize: 13 }}>Some approved fixes are on lines that changed since; import again.</p>}
+        <label className="mono" style={{ display: "block", marginBottom: 6 }}>Your .scriv on this Mac</label>
+        <input className="input" value={path ?? d.scrivener_path} placeholder={`/Users/…/${d.source}`} onChange={(e) => setPath(e.target.value)} aria-label="Scrivener project path" />
+        {path !== null && path !== d.scrivener_path && <button className="btn" style={{ marginTop: 8 }} onClick={() => savePath.mutate()}>Use this path</button>}
+        {err(savePath) && <p className="error" style={{ fontSize: 13 }}>{err(savePath)}</p>}
+        <p className="muted" style={{ fontSize: 13 }}>{d.scrivener_path
+          ? "Saving writes only the fixed lines into this .scriv (close it in Scrivener first). Every other byte stays as it is, and Dolly keeps the previous version."
+          : "Without a path, fixes are saved to Dolly's copy of the script only."}</p>
+        <button className="btn btn-primary" style={{ width: "100%" }} disabled={!waiting || save.isPending} onClick={() => save.mutate()}>
+          {save.isPending ? "Saving…" : "Save to Scrivener"}</button>
+        {err(save) && <p className="error" style={{ fontSize: 13 }}>{err(save)}</p>}
+        {save.data && <p className="muted" style={{ fontSize: 13 }}>Saved {save.data.fixes} fix{save.data.fixes === 1 ? "" : "es"}{save.data.local ? " to your .scriv" : ""} (revision {save.data.revision}); the script was re-imported.</p>}
+      </aside>
     </div>
   );
 }

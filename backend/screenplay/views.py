@@ -9,6 +9,7 @@ from accounts.models import orgs_for
 from dolly_core.config import store_from_env
 from dolly_core.screenplay.model import Element, Scene, Screenplay, to_fountain
 from projects.models import Project
+from projects.revisions import files_at
 from .models import ScreenplayImport
 from .services import current_import, import_from_project, import_upload
 
@@ -86,3 +87,99 @@ def fountain(request, slug):
     resp = HttpResponse(to_fountain(sp), content_type="text/plain; charset=utf-8")
     resp["Content-Disposition"] = f'attachment; filename="{imp.title or slug}.fountain"'
     return resp
+
+
+# ---------- script doctor (formatting and consistency only) and Save to Scrivener ----------
+def _catalogs(p):
+    from production.services import catalog
+    store = store_from_env()
+    files = files_at(p) if p.head_revision else {}
+    return catalog(p, "character", store, files), catalog(p, "setting", store, files)
+
+
+def _check_payload(p):
+    from .doctor import check
+    from .models import ScriptFix
+    imp = current_import(p)
+    if not imp:
+        return None
+    chars, sets = _catalogs(p)
+    issues = check(imp, chars, sets)
+    fixes = {f.issue_id: f for f in ScriptFix.objects.filter(project=p)}
+    current = {(str(s.dolly_id), e.order): e for s in imp.scenes.prefetch_related("elements") for e in s.elements.all()}
+    for i in issues:
+        f = fixes.get(i["id"])
+        i["state"] = f.status if f else ("open" if i["fix"] else "info")
+    approved = []
+    for f in fixes.values():
+        if f.status != ScriptFix.Status.APPROVED:
+            continue
+        e = current.get((str(f.scene_id), f.element))
+        approved.append({"issue_id": f.issue_id, "kind": f.kind, "message": f.message, "scene_id": str(f.scene_id),
+                         "before": {"type": f.before_type, "text": f.before_text}, "after": {"type": f.after_type, "text": f.after_text},
+                         "stale": e is None or e.text != f.before_text or e.type != f.before_type})
+    saved = [{"issue_id": f.issue_id, "after": f.after_text, "revision": f.saved_revision}
+             for f in ScriptFix.objects.filter(project=p, status=ScriptFix.Status.SAVED).order_by("-saved_revision")[:20]]
+    return {"issues": issues, "approved": approved, "saved": saved, "scrivener_path": p.scrivener_path, "source": imp.source}
+
+
+@api_view(["GET"])
+def script_check(request, slug):
+    d = _check_payload(project_for(request, slug))
+    return Response(d) if d is not None else Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@api_view(["POST"])
+def script_fix_approve(request, slug):
+    """Approve one formatting fix: {"issue_id"}. It waits, marked 'not yet in Scrivener', until Save to Scrivener."""
+    from .doctor import check
+    from .models import ScriptElement, ScriptFix
+    p = project_for(request, slug)
+    imp = current_import(p)
+    chars, sets = _catalogs(p)
+    issue = next((i for i in check(imp, chars, sets) if i["id"] == request.data.get("issue_id")), None) if imp else None
+    if issue is None or not issue["fix"]:
+        return Response({"detail": "That fix isn't available any more (the script may have changed)."}, status=status.HTTP_400_BAD_REQUEST)
+    el = ScriptElement.objects.get(scene__imp=imp, scene__dolly_id=issue["scene_id"], order=issue["element"])
+    ScriptFix.objects.update_or_create(project=p, issue_id=issue["id"], defaults=dict(
+        kind=issue["kind"], scene_id=issue["scene_id"], element=issue["element"], before_type=el.type, before_text=el.text,
+        after_type=issue["fix"]["type"], after_text=issue["fix"]["text"], source=el.source, message=issue["message"],
+        status=ScriptFix.Status.APPROVED, approved_by=request.user, saved_revision=None))
+    return Response(_check_payload(p))
+
+
+@api_view(["DELETE"])
+def script_fix_undo(request, slug, issue_id):
+    from .models import ScriptFix
+    p = project_for(request, slug)
+    ScriptFix.objects.filter(project=p, issue_id=issue_id, status=ScriptFix.Status.APPROVED).delete()
+    return Response(_check_payload(p))
+
+
+@api_view(["PUT"])
+def scrivener_path(request, slug):
+    """{"path": "/Users/me/Documents/My Film.scriv"} or "" to clear. Local only: where Save to Scrivener writes."""
+    from pathlib import Path
+    p = project_for(request, slug)
+    path = str(request.data.get("path", "")).strip()
+    if path:
+        q = Path(path).expanduser()
+        if not q.is_absolute() or q.suffix != ".scriv":
+            return Response({"detail": "Give the full path to a .scriv folder."}, status=status.HTTP_400_BAD_REQUEST)
+        if not (q / "Files" / "Data").is_dir() or not list(q.glob("*.scrivx")):
+            return Response({"detail": f"{q} isn't a Scrivener project Dolly can read."}, status=status.HTTP_400_BAD_REQUEST)
+        path = str(q)
+    p.scrivener_path = path
+    p.save(update_fields=["scrivener_path", "updated"])
+    return Response({"scrivener_path": p.scrivener_path})
+
+
+@api_view(["POST"])
+def save_to_scrivener(request, slug):
+    from .scrivener import SaveError, save
+    p = project_for(request, slug)
+    try:
+        out = save(p, store_from_env(), request.user)
+    except SaveError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_409_CONFLICT)
+    return Response(out)

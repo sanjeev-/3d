@@ -9,6 +9,8 @@ class Project(models.Model):
     org = models.ForeignKey(Org, on_delete=models.PROTECT, related_name="projects")
     title = models.CharField(max_length=200)
     head_revision = models.PositiveIntegerField(null=True)
+    # local only: the .scriv on this Mac that Save to Scrivener writes to (Dolly never guesses it)
+    scrivener_path = models.CharField(max_length=1000, blank=True)
     created = models.DateTimeField(auto_now_add=True)
     updated = models.DateTimeField(auto_now=True)
 

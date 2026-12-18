@@ -155,3 +155,33 @@ def splice_scene(rtf: str, scene, new_els) -> str:
     between = rtf[a:first["start"]] if a != -1 else ""
     a = a if a != -1 and "\\\n" not in between else first["start"]
     return rtf[:a] + render(new_els) + rtf[last["end"]:]
+
+
+PARD_LINE = re.compile(r"\\pard[^\n]*\n")
+KEEP_TAG = "<$ScrKeepWithNext>"
+
+
+def splice_element(rtf: str, el: dict, new_type: str, new_text: str) -> str:
+    """Change one paragraph's element type and/or text, leaving every other byte alone.
+
+    Scrivener's consecutive paragraphs often share one ``\\pard`` (paragraph formatting carries over until the next
+    one), so a type change gives this paragraph its own ``\\pard`` and then restores the original one for the
+    paragraphs after it. Character formatting is untouched (it isn't re-emitted)."""
+    start, end = el["start"], el["end"]
+    body = rtf[start:end]
+    brk = "\\\n" if body.endswith("\\\n") else ""
+    if brk:
+        body = body[:-len(brk)]
+    keep = (KEEP_TAG in body) if new_type == el["type"] else (new_type in KEEP_WITH_NEXT)
+    new_body = (KEEP_TAG if keep else "") + rtf_escape(new_text)
+    if new_type == el["type"]:
+        return rtf[:start] + new_body + brk + rtf[end:]
+    pards = list(PARD_LINE.finditer(rtf, 0, start))
+    if not pards:
+        raise ValueError("no paragraph formatting before this element")
+    m = pards[-1]
+    own = "\\\n" not in rtf[m.end():start]                    # this paragraph starts its own \pard run
+    head = (rtf[:m.start()] + PARD[new_type] + "\n" + rtf[m.end():start]) if own else (rtf[:start] + PARD[new_type] + "\n")
+    rest = rtf[end:]
+    restore = "" if rest.lstrip().startswith("\\pard") or not rest.strip(" \n}") else m.group(0)
+    return head + new_body + brk + restore + rest

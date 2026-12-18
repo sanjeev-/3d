@@ -68,3 +68,30 @@ class RemovedScene(models.Model):
     dolly_id = models.UUIDField()
     heading = models.CharField(max_length=500, blank=True)
     previous_order = models.PositiveIntegerField()
+
+
+class ScriptFix(models.Model):
+    """A script-doctor formatting fix you approved: one element's type and/or text, before -> after. Saved into the
+    .scriv by Save to Scrivener (``source`` locates the paragraph in its content.rtf)."""
+    class Status(models.TextChoices):
+        APPROVED = "approved"            # approved, not yet in Scrivener
+        SAVED = "saved"
+
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="script_fixes")
+    issue_id = models.CharField(max_length=32)
+    kind = models.CharField(max_length=30)
+    scene_id = models.UUIDField()
+    element = models.PositiveIntegerField()
+    before_type = models.CharField(max_length=20)
+    before_text = models.TextField()
+    after_type = models.CharField(max_length=20)
+    after_text = models.TextField()
+    source = models.JSONField(null=True)                        # {"doc", "start", "end"} at approval
+    message = models.TextField(blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.APPROVED)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    approved_at = models.DateTimeField(auto_now_add=True)
+    saved_revision = models.PositiveIntegerField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["project", "issue_id"], name="one_fix_per_issue")]
