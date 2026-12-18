@@ -113,6 +113,7 @@ export function ProductionDetail({ area }: { area: Area }) {
   const [instructions, setInstructions] = useState("");
   const [agent, setAgent] = useState<keyof typeof AGENTS>("claude_code");
   const [model, setModel] = useState(AGENTS.claude_code.model);
+  const [computerUse, setComputerUse] = useState(false);
   useEffect(() => {
     if (!it) return;
     const s: Record<string, string> = {};
@@ -129,7 +130,7 @@ export function ProductionDetail({ area }: { area: Area }) {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["prod", slug, area] }); qc.invalidateQueries({ queryKey: ["project", slug] }); },
   });
   const update = useMutation({
-    mutationFn: () => api<Job>(`/projects/${slug}/${area}/${item}/update/`, { json: { instructions, provider: { kind: agent, model: model.trim() || undefined } } }),
+    mutationFn: () => api<Job>(`/projects/${slug}/${area}/${item}/update/`, { json: { instructions, control: computerUse ? "computer_use" : "scripts", provider: { kind: agent, model: model.trim() || undefined } } }),
     onSuccess: () => { setInstructions(""); qc.invalidateQueries({ queryKey: ["prod", slug, area] }); qc.invalidateQueries({ queryKey: ["jobs", slug] }); },
   });
   const inspect = useQuery({ queryKey: ["inspect", slug, area, item, it?.blend_hash], enabled: !!it?.has_inspect,
@@ -173,6 +174,10 @@ export function ProductionDetail({ area }: { area: Area }) {
               <input className="select" style={{ width: 200 }} value={model} onChange={(e) => setModel(e.target.value)}
                 placeholder={agent === "claude_code" ? "default model" : "model"} aria-label="Model" />
             </div>
+            <label style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 12, fontSize: 14 }}>
+              <input type="checkbox" checked={computerUse} onChange={(e) => setComputerUse(e.target.checked)} />
+              <span>Computer use <span className="muted">(adds Blender's GUI on a virtual screen; slower, for GUI-only work like node wiring)</span></span>
+            </label>
             {update.error && <p className="error">{(update.error as Error).message}</p>}
             <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
               <button className="btn btn-primary" disabled={!it.blend || !instructions.trim() || update.isPending} onClick={() => update.mutate()}>{w.update}</button>

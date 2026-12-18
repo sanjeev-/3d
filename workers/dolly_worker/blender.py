@@ -106,29 +106,11 @@ print("set", m.name, n.name, i.name)
     def run_bpy(self, code: str, why: str) -> str:
         """Run a bpy script on the working copy and save it. Reports which datablocks changed."""
         script = self.scratch / "agent_script.py"
+        fingerprint_src = (SCRIPTS / "fingerprint.py").read_text()
         wrapper = f'''
-import bpy, json, hashlib, sys
-def fingerprint():
-    fp = {{}}
-    for coll in ("objects", "materials", "meshes", "node_groups", "images", "collections", "lights", "worlds"):
-        for idb in getattr(bpy.data, coll):
-            if getattr(idb, "library", None): continue
-            parts = [idb.name]
-            if coll == "objects": parts += [tuple(round(x, 4) for x in idb.location), tuple(round(x, 4) for x in idb.scale), idb.hide_render]
-            if coll == "meshes": parts += [len(idb.vertices), round(sum(v.co.length for v in idb.vertices[:2000]), 3)]
-            if coll in ("materials", "node_groups", "worlds") and getattr(idb, "node_tree", None) is not None or coll == "node_groups":
-                tree = idb if coll == "node_groups" else idb.node_tree
-                vals = []
-                for n in tree.nodes:
-                    for i in n.inputs:
-                        try: vals.append(str(i.default_value[:]) if hasattr(i.default_value, "__len__") else str(i.default_value))
-                        except Exception: pass
-                    vals.append(n.name)
-                parts.append(hashlib.sha1("|".join(vals).encode()).hexdigest()[:12])
-            if coll == "images": parts += [idb.filepath, bool(idb.packed_file)]
-            if coll == "lights": parts += [round(idb.energy, 3), tuple(round(c, 3) for c in idb.color)]
-            fp[coll + ":" + idb.name] = str(parts)
-    return fp
+import bpy, json, sys
+{fingerprint_src}
+fingerprint = _dolly_fingerprint
 before = fingerprint()
 ns = {{"bpy": bpy, "__name__": "__agent__"}}
 try:

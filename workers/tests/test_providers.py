@@ -156,3 +156,15 @@ Path(sys.argv[sys.argv.index("-o") + 1]).write_text("Brows are auburn.")
                                               {"root": ws.root, "target": ws.target, "view": "three_quarter", "ws": ws})
     assert res.summary == "Brows are auburn." and res.turns == 2 and res.stopped is None
     assert (res.input_tokens, res.output_tokens) == (1500, 400) and ws.log[0]["why"] == "set brows"
+
+
+def test_computer_use_adds_screen_tools_to_the_harnesses(tmp_path):
+    from dolly_worker.providers import COMPUTER_TOOL_NAMES, mcp_server_spec
+    plain = ClaudeCodeProvider().command("S", "T", "/c.json")
+    cu = ClaudeCodeProvider().command("S", "T", "/c.json", computer_use=True)
+    allowed = lambda cmd: cmd[cmd.index("--allowedTools") + 1].split(",")
+    assert not any(t.endswith("__screenshot") for t in allowed(plain))
+    assert {f"mcp__dolly__{t}" for t in COMPUTER_TOOL_NAMES} <= set(allowed(cu))
+    ctx = {"root": tmp_path, "target": "x.blend", "view": "three_quarter"}
+    assert "--computer-use" not in mcp_server_spec(ctx, tmp_path / "l")["args"]
+    assert "--computer-use" in mcp_server_spec(dict(ctx, computer_use=True), tmp_path / "l")["args"]

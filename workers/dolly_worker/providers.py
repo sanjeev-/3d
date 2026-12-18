@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import List, Optional
 
 TOOL_NAMES = ("inspect_file", "set_material_input", "run_bpy", "render_preview")
+COMPUTER_TOOL_NAMES = ("screenshot", "click", "drag", "scroll", "type_text", "key", "save_file")
 # environment the Dolly MCP server needs (S3 + Modal for remote renders, Blender path); nothing else is passed
 MCP_ENV_KEYS = ("PATH", "HOME", "LANG", "PYTHONPATH", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
                 "AWS_DEFAULT_REGION", "DOLLY_BUCKET", "DOLLY_PREFIX", "DOLLY_AWS_PROFILE", "DOLLY_REMOTE_RENDER",
@@ -43,10 +44,11 @@ def mcp_server_spec(ctx: dict, log: Path) -> dict:
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(Path(__file__).resolve().parents[1]), env.get("PYTHONPATH")]))
     if ctx.get("inputs_file"):
         env["DOLLY_JOB_INPUTS"] = str(ctx["inputs_file"])
-    return {"command": sys.executable,
-            "args": ["-m", "dolly_worker.mcp_server", "--root", str(ctx["root"]), "--target", ctx["target"],
-                     "--view", ctx["view"], "--log", str(log)],
-            "env": env}
+    args = ["-m", "dolly_worker.mcp_server", "--root", str(ctx["root"]), "--target", ctx["target"],
+            "--view", ctx["view"], "--log", str(log)]
+    if ctx.get("computer_use"):
+        args.append("--computer-use")
+    return {"command": sys.executable, "args": args, "env": env}
 
 
 def _load_log(log: Path, ctx: dict):
@@ -61,10 +63,11 @@ class ClaudeCodeProvider:
     def __init__(self, model: str | None = None, cost_cap_usd: float = 3.0, binary: str = "claude"):
         self.model, self.cost_cap, self.binary = model, cost_cap_usd, binary
 
-    def command(self, system: str, task: str, mcp_config: str) -> list:
+    def command(self, system: str, task: str, mcp_config: str, computer_use: bool = False) -> list:
+        names = TOOL_NAMES + (COMPUTER_TOOL_NAMES if computer_use else ())
         cmd = [self.binary, "-p", task, "--output-format", "stream-json", "--verbose",
                "--mcp-config", mcp_config, "--strict-mcp-config", "--tools", "",
-               "--allowedTools", ",".join(f"mcp__dolly__{t}" for t in TOOL_NAMES),
+               "--allowedTools", ",".join(f"mcp__dolly__{t}" for t in names),
                "--append-system-prompt", system, "--max-budget-usd", f"{self.cost_cap:.2f}",
                "--no-session-persistence"]
         if self.model:
@@ -78,7 +81,8 @@ class ClaudeCodeProvider:
         with tempfile.TemporaryDirectory() as td:
             cfg, log = Path(td) / "mcp.json", Path(td) / "steps.json"
             cfg.write_text(json.dumps({"mcpServers": {"dolly": mcp_server_spec(ctx, log)}}))
-            proc = subprocess.Popen(self.command(system, task, str(cfg)), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            proc = subprocess.Popen(self.command(system, task, str(cfg), bool(ctx.get("computer_use"))),
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     text=True, env=dict(os.environ), cwd=td)
             final = None
             for line in proc.stdout:
@@ -131,7 +135,7 @@ class CodexProvider:
     def config_toml(self, server: dict) -> str:
         lines = ["[mcp_servers.dolly]", f"command = {_toml_str(server['command'])}",
                  "args = [" + ", ".join(_toml_str(a) for a in server["args"]) + "]",
-                 "startup_timeout_sec = 60", "tool_timeout_sec = 900", "", "[mcp_servers.dolly.env]"]
+                 "startup_timeout_sec = 240", "tool_timeout_sec = 900", "", "[mcp_servers.dolly.env]"]   # GUI Blender takes a while
         lines += [f"{k} = {_toml_str(v)}" if k.isidentifier() else f"{_toml_str(k)} = {_toml_str(v)}"
                   for k, v in server["env"].items()]
         return "\n".join(lines) + "\n"

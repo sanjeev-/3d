@@ -459,8 +459,22 @@ Mac: Dolly helper (localhost) ── Blender add-on, Scrivener import/save
     keys (tested).
 - **Cost.** Claude Code reports dollars; Codex reports tokens only, and the job shows those rather than an invented
   price.
-- **Computer use (planned, optional).** A GUI Blender on a virtual display, offered as extra MCP tools (screenshot,
-  click, type), so both harnesses can use it for GUI-only work. bpy tools stay the default.
+- **Computer use: optional, per job** (*Scripts + computer use*; built 2026-12-18).
+  - **The setup.** The Dolly MCP server (`--computer-use`) opens a **live GUI Blender** on a virtual X screen
+    (Xvfb, 1600×1000, software OpenGL), with a small add-on (`dolly_core/blender/live_session.py`) that runs scripts
+    inside that same session.
+  - **Scripts and on-screen actions act on one Blender.** Nothing is overwritten by a second process; the file is
+    saved after each change and when the harness exits.
+  - **Extra tools:** `screenshot`, `click`, `drag`, `scroll`, `type_text`, `key`, `save_file` (xdotool +
+    ImageMagick). Each action returns a fresh screenshot and records which datablocks it changed, so GUI edits show up
+    in the review like script edits.
+  - **Two quirks found on Modal:**
+    - Blender doesn't repaint by itself on a virtual screen, so every screenshot forces a redraw first.
+    - EEVEE Material Preview can't draw with software OpenGL, so the GUI viewport opens in Solid shading; look checks
+      still go through `render_preview` on the GPU.
+
+    The first-run splash is suppressed with a private, pre-saved preferences folder.
+  - **The default stays scripts only.** Computer use is slower and suits GUI-only work (node wiring, panels, popups).
 - **GPU only for rendering.**
   - Agent jobs run on a 2-CPU container.
   - Every EEVEE render goes to `render_png`, a GPU (L4) function kept warm for 10 minutes between calls.

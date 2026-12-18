@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -97,7 +98,99 @@ def make_tools(ws: Workspace, view: str) -> list[Tool]:
         return [{"type": "text", "text": "Preview of the current file:"},
                 {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}}]
 
-    return [Tool(f) for f in (inspect_file, set_material_input, run_bpy, render_preview)]
+    tools = [inspect_file, set_material_input, run_bpy, render_preview]
+    computer = getattr(ws, "computer", None)
+    if computer is not None:
+        tools += computer_tools(ws, computer)
+    return [Tool(f) for f in tools]
+
+
+COMPUTER_PROMPT = """
+You also have computer use: Blender's GUI is open on a {w}x{h} screen showing this same file, live. Scripts and
+on-screen actions act on the same session. Prefer scripts (run_bpy, set_material_input) for anything you can express
+in code; use the screen for visual, GUI-only work (node editor wiring, checking a panel, dealing with a popup). Every
+action returns a new screenshot; coordinates are pixels in that screenshot. Call save_file before you finish."""
+
+
+def computer_tools(ws, computer):
+    import time
+    from .live import SCREEN
+
+    def shot(note: str) -> list:
+        time.sleep(0.4)                                       # let Blender redraw
+        changed = ws.note_gui_change(note)
+        data = base64.standard_b64encode(ws.screenshot()).decode()
+        text = note + (f" Changed: {', '.join(changed[:12])}." if changed else "")
+        return [{"type": "text", "text": text},
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}}]
+
+    def screenshot() -> list:
+        """Take a screenshot of Blender's window (the whole virtual screen)."""
+        return shot(f"Screen is {SCREEN[0]}x{SCREEN[1]}.")
+
+    def click(x: int, y: int, button: str = "left", double: bool = False) -> list:
+        """Click at a point on the screen, then return a new screenshot.
+
+        Args:
+            x: Pixels from the left of the screenshot.
+            y: Pixels from the top of the screenshot.
+            button: "left", "middle" or "right".
+            double: Double-click instead of a single click.
+        """
+        computer.click(x, y, button, double)
+        return shot(f"GUI: {'double-' if double else ''}{button} click at ({x}, {y}).")
+
+    def drag(x1: int, y1: int, x2: int, y2: int, button: str = "left") -> list:
+        """Press at (x1, y1), move to (x2, y2) and release, then return a new screenshot. Use for sliders, node links
+        and moving panels.
+
+        Args:
+            x1: Start x in pixels.
+            y1: Start y in pixels.
+            x2: End x in pixels.
+            y2: End y in pixels.
+            button: "left", "middle" or "right".
+        """
+        computer.drag(x1, y1, x2, y2, button)
+        return shot(f"GUI: drag ({x1}, {y1}) -> ({x2}, {y2}).")
+
+    def scroll(x: int, y: int, direction: str = "down", amount: int = 3) -> list:
+        """Scroll the mouse wheel over a point, then return a new screenshot.
+
+        Args:
+            x: Pixels from the left.
+            y: Pixels from the top.
+            direction: "up" or "down".
+            amount: Number of wheel steps (1-20).
+        """
+        computer.scroll(x, y, direction, amount)
+        return shot(f"GUI: scroll {direction} x{amount} at ({x}, {y}).")
+
+    def type_text(text: str) -> list:
+        """Type text into whatever has focus (a field you clicked), then return a new screenshot.
+
+        Args:
+            text: The text to type.
+        """
+        computer.type_text(text)
+        return shot(f"GUI: typed {text[:40]!r}.")
+
+    def key(combo: str) -> list:
+        """Press a key or shortcut in xdotool syntax, e.g. "Return", "Escape", "ctrl+z", "shift+a", "Tab"; then
+        return a new screenshot.
+
+        Args:
+            combo: The key or key combination.
+        """
+        computer.key(combo)
+        return shot(f"GUI: key {combo}.")
+
+    def save_file() -> str:
+        """Save the file (keeps on-screen changes). Call this before you finish."""
+        ws.note_gui_change("GUI: save")
+        return ws.save()
+
+    return [screenshot, click, drag, scroll, type_text, key, save_file]
 
 
 def task_text(kind: str, target: str, spec: dict, instructions: str, style_guide: str) -> str:
@@ -114,7 +207,12 @@ def default_view(kind: str) -> str:
 
 
 def run_agent_job(*, reporter, store, kind: str, target: str, inputs: dict, spec: dict, instructions: str,
-                  style_guide: str = "", provider: dict | None = None) -> dict:
+                  style_guide: str = "", provider: dict | None = None, control: str = "scripts", gui: bool = True) -> dict:
+    """control: "scripts" (bpy tools, default) or "computer_use" (bpy tools + a live GUI Blender on a virtual screen).
+    ``gui=False`` runs the live session headless (tests on machines without a display)."""
+    if control not in ("scripts", "computer_use"):
+        raise ValueError(f"unknown control {control!r}")
+    computer_use = control == "computer_use"
     with tempfile.TemporaryDirectory() as td:
         root = Path(td) / "project"
         reporter.heartbeat("Downloading files", progress=0.02)
@@ -127,10 +225,17 @@ def run_agent_job(*, reporter, store, kind: str, target: str, inputs: dict, spec
         view = default_view(kind)
         inputs_file = Path(td) / "inputs.json"
         inputs_file.write_text(json.dumps(inputs))
+        live = None
         try:
             reporter.heartbeat("Rendering the before preview", progress=0.05)
             before = ws.preview("before", view=view)
             agent = provider_from(provider or {"kind": "claude_code"})
+            # the scripted provider calls tools in this process, so the live session lives here; harnesses get it from
+            # the Dolly MCP server they launch (mcp_server --computer-use)
+            if computer_use and getattr(agent, "name", "") == "scripted":
+                from .live import LiveWorkspace
+                reporter.heartbeat("Opening Blender on the virtual screen", progress=0.07)
+                live = LiveWorkspace(root, target, gui=gui, remote_render=remote)
 
             def on_turn(r: AgentResult):
                 reporter.inbox()                                  # raises Cancelled when asked to stop
@@ -139,9 +244,17 @@ def run_agent_job(*, reporter, store, kind: str, target: str, inputs: dict, spec
 
             ctx = {"root": root, "target": target, "view": view, "ws": ws, "inputs_file": inputs_file,
                    "remote_render": remote is not None}
-            result = agent.run(SYSTEM[kind].format(scope=SCOPE), task_text(kind, target, spec, instructions, style_guide),
-                               make_tools(ws, view), on_turn, ctx)
-            out = {"summary": result.summary, "turns": result.turns, "cost_usd": round(result.cost_usd, 4),
+            system = SYSTEM[kind].format(scope=SCOPE)
+            if computer_use:
+                from .live import SCREEN
+                system += COMPUTER_PROMPT.format(w=SCREEN[0], h=SCREEN[1])
+            result = agent.run(system, task_text(kind, target, spec, instructions, style_guide),
+                               make_tools(live or ws, view), on_turn, dict(ctx, computer_use=computer_use))
+            if live is not None:
+                ws.log = live.log
+                live.cleanup()                                     # saves and closes the session
+                live = None
+            out = {"summary": result.summary, "turns": result.turns, "cost_usd": round(result.cost_usd, 4), "control": control,
                    "stopped": result.stopped, "changed": ws.changed, "provider": getattr(agent, "name", ""),
                    "model": getattr(agent, "model", None), "input_tokens": result.input_tokens,
                    "output_tokens": result.output_tokens}
@@ -156,6 +269,9 @@ def run_agent_job(*, reporter, store, kind: str, target: str, inputs: dict, spec
                 reporter.emit("proposal", items=[item], summary=result.summary, message="Changes ready for review")
             return out
         finally:
+            if live is not None:                                   # failed or cancelled mid-run: close Blender + display
+                live.session.close()
+                shutil.rmtree(live.scratch, ignore_errors=True)
             ws.cleanup()
 
 

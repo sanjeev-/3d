@@ -122,6 +122,12 @@ def test_update_job_gets_its_inputs(setup, spawned):
                format="json")
     assert r.status_code == 201 and r.json()["provider"] == "codex"
     assert spawned[-1]["provider"] == {"kind": "codex", "model": "gpt-6.3-astra"}
+    assert spawned[-1]["control"] == "scripts"
+    r = c.post("/api/projects/poc/characters/viktor/update/", {"instructions": "x", "control": "computer_use",
+               "provider": {"kind": "claude_code"}}, format="json")
+    assert r.status_code == 201 and spawned[-1]["control"] == "computer_use"
+    assert c.post("/api/projects/poc/characters/viktor/update/", {"instructions": "x", "control": "telepathy"},
+                  format="json").status_code == 400
     for bad in ({"kind": "claude"}, {"kind": "openai"}, {"kind": "gemini"}):            # no raw-API agents for Blender work
         assert c.post("/api/projects/poc/characters/viktor/update/", {"instructions": "x", "provider": bad},
                       format="json").status_code == 400

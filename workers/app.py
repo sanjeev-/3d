@@ -34,6 +34,10 @@ blender = (
           "DOLLY_BLENDER": "/usr/local/bin/blender", "DOLLY_AWS_PROFILE": ""})
     .run_commands("mkdir -p /usr/share/glvnd/egl_vendor.d && echo '{\"file_format_version\":\"1.0.0\",\"ICD\":"
                   "{\"library_path\":\"libEGL_nvidia.so.0\"}}' > /usr/share/glvnd/egl_vendor.d/10_nvidia.json")
+    # computer use: GUI Blender on a virtual X screen with software OpenGL (Mesa llvmpipe), xdotool input, ImageMagick screenshots
+    .apt_install("xvfb", "xdotool", "imagemagick", "libgl1-mesa-dri", "mesa-utils", "libxkbcommon-x11-0", "libxrandr2",
+                 "libxinerama1", "libxcursor1", "libxext6", "libwayland-client0", "libdecor-0-0", "libdbus-1-3",
+                 "libfontconfig1", "libfreetype6")
     .apt_install("nodejs", "npm")                                        # agent harnesses (node >= 18; ubuntu 24.04 has 18)
     .run_commands("npm install -g @anthropic-ai/claude-code@2.1.352 @openai/codex@0.179.0")
     .pip_install("boto3==1.35.99", "click==8.1.8", "mcp==2.3.0")       # mcp: the Dolly MCP server both harnesses use
@@ -64,13 +68,14 @@ def demo_sleep(job_id: str, steps: int = 10, step_seconds: float = 3.0, fail_at:
 @app.function(image=blender, secrets=[AWS, ANTHROPIC, OPENAI], cpu=2.0, memory=4096, timeout=3600,
               env={"DOLLY_REMOTE_RENDER": "1"})
 def agent_job(job_id: str, kind: str, target: str, inputs: dict, spec: dict, instructions: str,
-              style_guide: str = "", provider: dict | None = None):
+              style_guide: str = "", provider: dict | None = None, control: str = "scripts"):
     from dolly_core.config import store_from_env
     from dolly_worker.agent import run_agent_job
     from dolly_worker.events import job
     with job(job_id, kind=kind, target=target) as r:
         r.result = run_agent_job(reporter=r, store=store_from_env(), kind=kind, target=target, inputs=inputs,
-                                 spec=spec, instructions=instructions, style_guide=style_guide, provider=provider)
+                                 spec=spec, instructions=instructions, style_guide=style_guide, provider=provider,
+                                 control=control)
 
 
 @app.function(image=blender, secrets=[AWS], gpu="L4", timeout=900, scaledown_window=600)

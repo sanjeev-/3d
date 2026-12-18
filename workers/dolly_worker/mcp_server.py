@@ -15,13 +15,18 @@ import os
 from pathlib import Path
 
 
-def build_server(root: str, target: str, view: str, log_path: str | None, remote_render=None):
+def build_server(root: str, target: str, view: str, log_path: str | None, remote_render=None,
+                 computer_use: bool = False, gui: bool = True):
     from mcp.server.mcpserver import Image, MCPServer
 
     from .agent import make_tools
     from .blender import Workspace
 
-    ws = Workspace(Path(root), target, remote_render=remote_render)
+    if computer_use:
+        from .live import LiveWorkspace
+        ws = LiveWorkspace(Path(root), target, gui=gui, remote_render=remote_render)
+    else:
+        ws = Workspace(Path(root), target, remote_render=remote_render)
     server = MCPServer("dolly", instructions="Blender tools for one Dolly character or set file.")
 
     def flush_log():
@@ -48,13 +53,31 @@ def main():
     ap.add_argument("--target", required=True)
     ap.add_argument("--view", default="three_quarter")
     ap.add_argument("--log", default=None)
+    ap.add_argument("--computer-use", action="store_true", help="live GUI Blender on a virtual screen + screen tools")
     a = ap.parse_args()
     remote = None
     if os.environ.get("DOLLY_REMOTE_RENDER") and os.environ.get("DOLLY_JOB_INPUTS"):
         from dolly_core.config import store_from_env
         from .remote_render import make_remote_renderer
         remote = make_remote_renderer(store_from_env(), json.loads(Path(os.environ["DOLLY_JOB_INPUTS"]).read_text()), a.target)
-    server, _ = build_server(a.root, a.target, a.view, a.log, remote)
+    server, ws = build_server(a.root, a.target, a.view, a.log, remote, computer_use=a.computer_use)
+    if a.computer_use:
+        # the harness may close or kill us at the end: keep on-screen changes either way
+        import atexit
+        import signal
+        done = []
+
+        def finish(*_):
+            if not done:
+                done.append(1)
+                try:
+                    ws.note_gui_change("GUI: final save")
+                    ws.cleanup()
+                finally:
+                    if a.log:
+                        Path(a.log).write_text(json.dumps(ws.log))
+        atexit.register(finish)
+        signal.signal(signal.SIGTERM, lambda *_: (finish(), os._exit(0)))
     server.run("stdio")
 
 

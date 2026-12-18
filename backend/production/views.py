@@ -19,6 +19,7 @@ from .services import AREAS, catalog, match_characters, match_settings, save_spe
 
 # Blender work runs only through agent harnesses (Claude Code or Codex); keep in step with workers/dolly_worker/providers.py
 AGENTS = ("claude_code", "codex", "scripted")
+CONTROLS = ("scripts", "computer_use")      # computer_use adds a live GUI Blender on a virtual screen + screen tools
 KINDS = {"characters": "character", "sets": "setting"}   # the UI says "Sets"; files live under settings/ (scene .blends link there by path)
 SPEC_FIELDS = {
     "character": ["name", "aliases", "summary", "age", "build", "skin", "hair", "face", "wardrobe", "palette", "notes"],
@@ -117,8 +118,11 @@ def run(request, slug, area, item, what):
             if not isinstance(provider, dict) or provider.get("kind") not in AGENTS:
                 return Response({"detail": f"agent must be one of {', '.join(AGENTS)}"}, status=status.HTTP_400_BAD_REQUEST)
             provider = {k: provider[k] for k in ("kind", "model", "cost_cap_usd", "steps", "summary") if k in provider}
+            control = request.data.get("control") or "scripts"
+            if control not in CONTROLS:
+                return Response({"detail": f"control must be one of {', '.join(CONTROLS)}"}, status=status.HTTP_400_BAD_REQUEST)
             job = start_job(p, f"agent.{kind}", user=request.user, target=target, provider=provider["kind"],
-                            params={"instructions": instructions, "provider": provider})
+                            params={"instructions": instructions, "provider": provider, "control": control})
         elif what == "preview":
             job = start_job(p, "derive.preview", user=request.user, target=target)
         else:

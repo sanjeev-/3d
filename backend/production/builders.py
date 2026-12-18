@@ -22,7 +22,7 @@ def agent(project, target, params):
     params["base_revision"] = project.head_revision
     return {"kind": kind, "target": entry["blend"], "inputs": inputs_for(files, kind, slug), "spec": entry["spec"],
             "instructions": params.get("instructions", ""), "style_guide": style_guide(files, store),
-            "provider": params.get("provider") or {"kind": "claude_code"}}
+            "provider": params.get("provider") or {"kind": "claude_code"}, "control": params.get("control") or "scripts"}
 
 
 def preview(project, target, params):
