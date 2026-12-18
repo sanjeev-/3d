@@ -30,8 +30,26 @@ services:
       DOLLY_AWS_PROFILE: dolly-dev
     volumes:
       - ~/.aws/credentials:/root/.aws/credentials:ro    # dev only; prod uses an IAM task role
+      - ~/.modal.toml:/root/.modal.toml:ro               # starting jobs; prod uses MODAL_TOKEN_ID/SECRET env vars
     ports:
       - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  consumer:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["python", "manage.py", "consume_events"]
+    env_file: backend/.env
+    environment:
+      DATABASE_URL: postgres://dolly:dolly@db:5432/dolly
+      DOLLY_AWS_PROFILE: dolly-dev
+    volumes:
+      - ~/.aws/credentials:/root/.aws/credentials:ro
+      - ~/.modal.toml:/root/.modal.toml:ro               # stuck checks ask Modal about a job's call
     depends_on:
       db:
         condition: service_healthy

@@ -1,0 +1,143 @@
+"""Starting jobs, applying worker events, and spotting stuck jobs."""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import logging
+import time
+from typing import Callable, Dict, Optional
+
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+
+from .models import Job, JobEvent
+
+log = logging.getLogger(__name__)
+
+# job type -> (Modal app, function). Real agent/Blender job types join this as they're built.
+JOB_TYPES: Dict[str, tuple[str, str]] = {
+    "demo.sleep": ("dolly-workers", "demo_sleep"),
+}
+STUCK_AFTER = dt.timedelta(minutes=3)        # running with no heartbeat this long -> stuck
+QUEUED_STUCK_AFTER = dt.timedelta(minutes=10)
+
+
+def record(job: Job, type_: str, **data) -> None:
+    """An event Django itself observed (seq 0), so the job's history is complete in one place."""
+    JobEvent.objects.create(job=job, seq=0, type=type_, ts=timezone.now(), data=data)
+
+
+def modal_spawn(app: str, fn: str, **kwargs) -> str:
+    import modal
+    return modal.Function.from_name(app, fn).spawn(**kwargs).object_id
+
+
+def start_job(project, type_: str, user=None, target: str = "", params: Optional[dict] = None,
+              retry_of: Optional[Job] = None, spawn: Optional[Callable[..., str]] = None) -> Job:
+    if type_ not in JOB_TYPES:
+        raise ValueError(f"unknown job type {type_!r}")
+    job = Job.objects.create(project=project, type=type_, target=target, params=params or {}, created_by=user,
+                             retry_of=retry_of)
+    record(job, "queued", by=getattr(user, "username", None))
+    app, fn = JOB_TYPES[type_]
+    spawn = spawn or modal_spawn                 # looked up at call time, so tests can patch modal_spawn
+    try:
+        job.modal_call_id = spawn(app, fn, job_id=job.id, **job.params)
+        job.save(update_fields=["modal_call_id", "updated"])
+    except Exception as e:                                   # Modal unreachable, app not deployed, ...
+        job.status, job.error, job.finished = Job.Status.FAILED, f"could not start: {e}", timezone.now()
+        job.save(update_fields=["status", "error", "finished", "updated"])
+        record(job, "failed", error=job.error)
+    return job
+
+
+def apply_event(ev: dict) -> bool:
+    """Apply one worker event (from SQS). Idempotent: a repeated (job, seq) is ignored. Returns True if new."""
+    try:
+        job = Job.objects.get(pk=ev["job_id"])
+    except Job.DoesNotExist:
+        log.warning("event for unknown job %s", ev.get("job_id"))
+        return False
+    ts = dt.datetime.fromtimestamp(ev["ts"], tz=dt.timezone.utc)
+    data = ev.get("data") or {}
+    try:
+        with transaction.atomic():
+            JobEvent.objects.create(job=job, seq=ev["seq"], type=ev["type"], ts=ts, data=data)
+    except IntegrityError:
+        return False
+    kind = ev["type"]
+    if job.status in Job.FINISHED and kind not in ("done", "failed", "cancelled"):
+        return True                                          # late heartbeat after the end: keep it, don't reopen
+    job.last_heartbeat = max(filter(None, [job.last_heartbeat, ts]))
+    if msg := data.get("message"):
+        job.last_message = msg[:300]
+    if (p := data.get("progress")) is not None:
+        job.progress = p
+    if kind == "started":
+        job.started = job.started or ts
+        job.status = Job.Status.RUNNING
+    elif kind in ("heartbeat", "message_received"):
+        if job.status in (Job.Status.QUEUED, Job.Status.STUCK):
+            job.status = Job.Status.RUNNING
+    elif kind == "done":
+        job.status, job.finished, job.progress = Job.Status.DONE, ts, 1.0
+        job.result = data
+        job.last_message = job.last_message or "done"
+    elif kind == "failed":
+        job.status, job.finished, job.error = Job.Status.FAILED, ts, data.get("error", "")
+    elif kind == "cancelled":
+        job.status, job.finished = Job.Status.CANCELLED, ts
+    job.save()
+    return True
+
+
+def modal_status(call_id: str) -> str:
+    """'running', 'success' or 'failed' for a Modal function call."""
+    import modal
+    try:
+        modal.FunctionCall.from_id(call_id).get(timeout=0)
+        return "success"
+    except TimeoutError:
+        return "running"
+    except Exception:
+        return "failed"
+
+
+def check_stuck(now=None, status_of: Callable[[str], str] = modal_status) -> list[str]:
+    """Mark silent jobs stuck, and close jobs Modal says have ended without telling us. Returns affected job ids."""
+    now = now or timezone.now()
+    changed = []
+    for job in Job.objects.filter(status__in=[Job.Status.RUNNING, Job.Status.QUEUED, Job.Status.STUCK]):
+        last = job.last_heartbeat or job.created
+        limit = STUCK_AFTER if job.status != Job.Status.QUEUED else QUEUED_STUCK_AFTER
+        if now - last < limit:
+            continue
+        state = status_of(job.modal_call_id) if job.modal_call_id else "failed"
+        if state == "failed":
+            job.status, job.finished = Job.Status.FAILED, now
+            job.error = job.error or "the worker stopped without reporting (Modal reports the call failed)"
+            record(job, "failed", error=job.error, detected_by="stuck check")
+        elif state == "success" and job.status != Job.Status.DONE:
+            # finished on Modal but its final event hasn't arrived (yet): keep it visible as stuck, not silently done
+            if job.status != Job.Status.STUCK:
+                job.status = Job.Status.STUCK
+                record(job, "stuck", reason="Modal finished but no final event arrived")
+        elif job.status != Job.Status.STUCK:
+            job.status = Job.Status.STUCK
+            record(job, "stuck", reason=f"no heartbeat for {int((now - last).total_seconds())} s")
+        else:
+            continue
+        job.save()
+        changed.append(job.id)
+    return changed
+
+
+def request_cancel(job: Job, store, user=None) -> None:
+    """Ask the worker to stop at its next check (S3 inbox). It confirms with a 'cancelled' event."""
+    if job.status in Job.FINISHED:
+        return
+    store.s3.put_object(Bucket=store.bucket, Key=f"{store.prefix}jobs/{job.id}/inbox/{time.time():.3f}.json",
+                        Body=json.dumps({"type": "cancel", "by": getattr(user, "username", None)}).encode())
+    job.cancel_requested = True
+    job.save(update_fields=["cancel_requested", "updated"])
+    record(job, "cancel_requested", by=getattr(user, "username", None))

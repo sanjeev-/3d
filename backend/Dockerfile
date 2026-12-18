@@ -10,4 +10,5 @@ COPY backend backend
 WORKDIR /app/backend
 RUN SECRET_KEY=build DATABASE_URL=sqlite:///tmp/x python manage.py collectstatic --noinput
 EXPOSE 8000
-CMD ["sh", "-c", "python manage.py migrate --noinput && gunicorn dolly_backend.wsgi -b 0.0.0.0:8000 -w 3"]
+# gthread workers: the /api/stream/ server-sent-events endpoint holds a thread per open browser tab
+CMD ["sh", "-c", "python manage.py migrate --noinput && gunicorn dolly_backend.wsgi -b 0.0.0.0:8000 -k gthread -w 2 --threads 16 --timeout 0"]
