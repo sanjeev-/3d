@@ -204,6 +204,16 @@ def stage(project_root: Path, common_root: Optional[Path], staging: Path, log=pr
     return rep
 
 
+def project_title(staging: Path, project: str) -> str:
+    """Title from the legacy project.yaml if present, else the folder name."""
+    y = staging / "project.yaml"
+    if y.exists():
+        for line in y.read_text().splitlines():
+            if line.startswith("title:"):
+                return line.split(":", 1)[1].strip().strip("'\"") or project
+    return project.replace("_", " ").title()
+
+
 def commit(store, project: str, staging: Path, rep: ImportReport, log=print):
     """Upload the staged tree and write revision 1."""
     if rep.problems:

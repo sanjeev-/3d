@@ -12,12 +12,8 @@ REPO = Path(__file__).resolve().parents[3]
 
 
 def make_store():
-    import boto3
-    from .storage import Store
-    # Never act with whatever keys happen to be in the environment (they may be account root): use the dolly profile.
-    session = boto3.Session(profile_name=os.environ.get("DOLLY_AWS_PROFILE", "dolly-dev"))
-    return Store(session.client("s3"), os.environ.get("DOLLY_BUCKET", "12thststudio-3d"),
-                 os.environ.get("DOLLY_PREFIX", "dolly-dev/"))
+    from .config import store_from_env
+    return store_from_env()
 
 
 @click.group()
@@ -30,7 +26,8 @@ def main():
 @click.option("--projects-dir", type=click.Path(path_type=Path), default=REPO / "projects")
 @click.option("--staging", type=click.Path(path_type=Path), default=None, help="default: scratch/dolly_import/<project>")
 @click.option("--commit/--dry-run", default=False, help="upload and write revision 1 (default: stage + verify only)")
-def import_(project, projects_dir, staging, commit):
+@click.option("--org", default="personal", show_default=True, help="org slug that owns the project")
+def import_(project, projects_dir, staging, commit, org):
     """Import projects/PROJECT into Dolly's layout; verify; optionally upload as revision 1."""
     src = projects_dir / project
     if not src.is_dir():
@@ -39,6 +36,21 @@ def import_(project, projects_dir, staging, commit):
     rep = importer.stage(src, projects_dir / "common", staging, log=click.echo)
     click.echo(rep.summary())
     if commit:
-        importer.commit(make_store(), project, staging, rep, log=click.echo)
+        store = make_store()
+        importer.commit(store, project, staging, rep, log=click.echo)
+        store.write_info(project, {"org": org, "title": importer.project_title(staging, project)})
     elif not rep.problems:
         click.echo(f"staged at {staging}; re-run with --commit to upload")
+
+
+@main.command("set-info")
+@click.argument("project")
+@click.option("--org", required=True)
+@click.option("--title", default=None)
+def set_info(project, org, title):
+    """Record a project's owning org (and title) in S3."""
+    store = make_store()
+    info = store.read_info(project)
+    info.update({"org": org, **({"title": title} if title else {})})
+    store.write_info(project, info)
+    click.echo(f"{project}: {info}")

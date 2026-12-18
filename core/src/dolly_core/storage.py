@@ -84,9 +84,30 @@ class Store:
         dest.parent.mkdir(parents=True, exist_ok=True)
         self.s3.download_file(self.bucket, self.blob_key(h), str(dest))
 
-    # ---------- revisions ----------
+    # ---------- projects ----------
     def _proj(self, project: str) -> str:
         return f"{self.prefix}projects/{project}/"
+
+    def list_projects(self) -> list[str]:
+        pages = self.s3.get_paginator("list_objects_v2").paginate(
+            Bucket=self.bucket, Prefix=f"{self.prefix}projects/", Delimiter="/")
+        return sorted(cp["Prefix"].rstrip("/").rsplit("/", 1)[-1] for page in pages for cp in page.get("CommonPrefixes", []))
+
+    def read_info(self, project: str) -> dict:
+        """Project-level facts that must survive a lost database: owning org, title. {} if never written."""
+        try:
+            r = self.s3.get_object(Bucket=self.bucket, Key=self._proj(project) + "info.json")
+        except botocore.exceptions.ClientError as e:
+            if e.response["Error"]["Code"] in ("NoSuchKey", "404"):
+                return {}
+            raise
+        return json.loads(r["Body"].read())
+
+    def write_info(self, project: str, info: dict) -> None:
+        self.s3.put_object(Bucket=self.bucket, Key=self._proj(project) + "info.json",
+                           Body=json.dumps(info, indent=1, sort_keys=True).encode())
+
+    # ---------- revisions ----------
 
     def read_head(self, project: str) -> tuple[Optional[int], Optional[str]]:
         """(revision, etag) of the project's head, or (None, None) for a new project."""

@@ -635,7 +635,7 @@ read-only until each project is verified.
 | # | Phase | Contents |
 |---|---|---|
 | 0 | Repo and migration | **Done 2026-12-17.** `core/` (`dolly_core`: storage + importer + `dolly` CLI). `dolly import` with dependency scan, `.blend` relinking and headless verification. `served`, `the_stranger` and `poc_mystery_remake` are imported to `dolly-dev/` as revision 1; a partial download of `sh010` opens with every link resolved. Real S3 enforces the conditional head and revision writes. |
-| 1 | Storage and backend | S3 blobs, manifests, conditional head pointer, changesets, event log; Django + Postgres index with `reindex`; login/logout; org scoping |
+| 1 | Storage and backend | **Done 2026-12-18.** `backend/` Django 5.2 + DRF, configured only by env vars. Postgres 16 (docker compose, port 5433) is a rebuildable index of S3 (`manage.py reindex`, idempotent; a rebuild from scratch matches). Per-project `info.json` in S3 records the owning org. Session login/logout with CSRF; `Org`/`Membership` scoping on every project query. Read API: projects, revisions, files, per-area summary. `manage.py adduser`. The prod image (`backend/Dockerfile`) builds and reindexes from inside compose. Changesets and the job event log move to phases 2 and 5, where they're first used. |
 | 2 | Shell and Jobs | Projects view, project shell (rail, top bar, Meta), Jobs view, SQS consumer, SSE, heartbeats and stuck detection |
 | 3 | Screenplay | `Screenplay` model, Scrivener and FDX import with per-scene diff, Script view (screenplay reader, beat sheet) |
 | 4 | Blender workers + Scene sheet | Materialise, cache volume, thumbnails; `scene.extract_sheet`, `derive.glb`, `derive.plan`, warm `render.look_frame`, `render.playblast`; Scenes list |

@@ -1,0 +1,8 @@
+**
+!core/pyproject.toml
+!core/README.md
+!core/src/**
+!backend/**
+backend/.env
+**/__pycache__
+**/*.egg-info

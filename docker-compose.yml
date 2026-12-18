@@ -1,0 +1,39 @@
+# Local development for Dolly.
+#   docker compose up -d db            # just Postgres (run Django natively from .venv-dolly)
+#   docker compose --profile app up    # Postgres + the backend container (same image as prod)
+services:
+  db:
+    image: postgres:16.6
+    environment:
+      POSTGRES_DB: dolly
+      POSTGRES_USER: dolly
+      POSTGRES_PASSWORD: dolly
+    ports:
+      - "5433:5432"          # 5433 so it never collides with a Homebrew Postgres on 5432
+    volumes:
+      - dolly-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dolly -d dolly"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  backend:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file: backend/.env
+    environment:
+      DATABASE_URL: postgres://dolly:dolly@db:5432/dolly
+      DOLLY_AWS_PROFILE: dolly-dev
+    volumes:
+      - ~/.aws/credentials:/root/.aws/credentials:ro    # dev only; prod uses an IAM task role
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  dolly-db:
