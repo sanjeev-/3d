@@ -455,15 +455,30 @@ Mac: Dolly helper (localhost) ── Blender add-on, Scrivener import/save
 - **The edit operations are a small, typed set**: `set_camera_key`, `delete_camera_key`, `set_focal_length`,
   `move_cut`, `reorder_shots`, `move_mark`, `move_clip`, `retime_clip`, `choose_take`, `set_dialogue_timing`.
   - Each one maps to a few `bpy` calls on camera objects, markers and NLA strips.
+  - **The pending list merges edits.** Consecutive edits with the same operation, target and frame merge field by
+    field into one; for example, a move followed by a re-aim becomes one camera key.
   - Each is validated against the sheet it was made on. If the scene changed underneath it, for example because you
     saved from Blender in the meantime, the edit is rejected with a clear message rather than misapplied.
 - **Apply** (`scene.apply_edits`): materialise the scene, apply the operations in order, save, re-extract the sheet,
   re-export the GLB and commit.
-- **Draft preview** (`derive.glb`):
-  - Exported with Blender's glTF exporter: baked skeletal animation and shape keys, decimated meshes, cameras
-    included.
-  - The browser has a simple toon shader and outline pass approximating the project's look. It doesn't need to be
-    exact, because Look exists.
+- **Draft preview** (`derive.glb`). A background job, never part of an edit: on `sh010` it took about 50 s and
+  produced 15.7 MB.
+  - Exported with Blender's glTF exporter, **with modifiers applied**. Without that, displaced or solidified set
+    pieces end up in the wrong place; on `sh010` the carpet came out at camera height. It also includes baked
+    skeletal animation and shape keys, sampled every second frame, and Draco compression.
+  - **Cameras come from the Scene sheet, not the GLB.** The browser builds the camera from the sheet's transform,
+    focal length and sensor, so camera edits show instantly with no re-export. The spike confirmed that framing then
+    matches EEVEE exactly.
+  - **Split per asset.** Each setting gets a static GLB, cached by its hash. Each scene gets its characters'
+    animation GLB. A scene change re-exports only its own part.
+  - **The exporter prepares the Draft look.** Cel shader node trees don't survive glTF; they arrive as white or black
+    surfaces. So the exporter:
+    - bakes a representative **draft colour** per material (from the marionette look parameters, or the shader's
+      base colour input) into the glTF base colour;
+    - tags **inverted-hull outline shells**, which the browser draws as black front faces;
+    - tags **particle emitters**, which are hidden.
+
+    The browser applies a simple toon shader on top. It doesn't need to be exact, because Look exists.
   - The GLB is re-exported when the scene or anything it links changes.
 - **Look frame** (`render.look_frame`): a Modal Blender worker kept warm while the workspace is open, with the scene
   and its links already loaded. It renders one EEVEE frame through the chosen camera at the playhead.
@@ -475,16 +490,40 @@ Mac: Dolly helper (localhost) ── Blender add-on, Scrivener import/save
 - **Internal `Screenplay` type.** Scenes made of elements (scene heading, action, character, dialogue,
   parenthetical, transition), each scene with a stable Dolly ID. Stored as JSON and convertible to and from Fountain.
   Characters and locations for the cross-references come from character cues and scene headings.
-- **Import from Scrivener** (read, on demand). The helper uploads the `.scriv`. A job parses the `.scrivx` binder and
-  the RTF per document, mapping Scrivener's screenplay paragraph styles to element types. FDX is the fallback.
-  - Scenes are matched by binder UUID, so Dolly IDs stay stable.
+- **Import from Scrivener** (read, on demand). The helper uploads the `.scriv`. A job parses the binder (the one
+  `*.scrivx` file; Scrivener renames it to match the package, so never look it up by name) and the `content.rtf` of
+  each script-mode document in the Draft folder.
+  - **Element types come from paragraph geometry, not named styles.** Scrivener's built-in Screenplay format uses no
+    styles; each element is identified by its indents, spacing before, and the `<$ScrKeepWithNext>` tag:
+
+    | Element | Left / right indent (twips) | Space before | Keep-with-next tag |
+    |---|---|---|---|
+    | Scene heading | 720 / −720 | 480 | yes |
+    | Shot | 720 / −720 | 480 | no |
+    | Action | 720 / −720 | 240 | no |
+    | Character | 3600 / −360 | 240 | yes |
+    | Parenthetical | 2880 / 2160 | — | yes |
+    | Dialogue | 2160 / 1440 | — | no |
+
+    The table is versioned per Scrivener script format, and an FDX export can serve as its answer key (section 13).
+  - **Scenes are found by scene headings inside a document.** A whole screenplay often lives in one binder document
+    (as in `POC_Mystery_Reshoot`), so binder UUIDs can't identify scenes. On each import, Dolly matches new scenes to
+    existing Dolly IDs by heading text, order and content similarity, and asks you only when a match is ambiguous.
   - Dolly shows what changed in each scene.
+  - **Script lint.** Formatting that looks unintended is listed for the script doctor. For example: a line that reads
+    like a scene heading but is formatted as a shot, or an all-caps camera direction formatted as action.
 - **Suggestions.** Script doctor edits are changeset items against the `Screenplay`, approved per scene. Approved
   edits are marked *approved, not yet in Scrivener*.
-- **Save to Scrivener** (write, on demand). Writes approved scenes into their binder documents, keeping paragraph
-  styles.
-  - **Safety net:** a Scrivener snapshot *"Before Dolly – <job>"* first.
-  - **Locking:** refuses while Scrivener has the project open (it checks the lock file).
+- **Save to Scrivener** (write, on demand). Writes approved scenes into the documents that contain them.
+  - **Splices instead of regenerating.** Each approved scene's paragraphs are replaced, from its heading's `\pard`
+    to the end of its last paragraph, with self-contained paragraphs in the Screenplay geometry. Every byte outside
+    those ranges stays identical.
+  - **Encoding.** Non-ASCII text (curly quotes, em dashes) is written as cp1252 escapes, or `\u` escapes when cp1252
+    can't represent it.
+  - **Checksums.** After writing, the document's SHA-1 entry in `Files/Data/docs.checksum` is updated.
+  - **Safety net:** the pre-save `.scriv` is always kept as a Dolly revision in S3. A Scrivener snapshot *"Before
+    Dolly – <job>"* is added once its on-disk format has been learned from a real snapshot.
+  - **Locking:** refuses while `Files/user.lock` exists, which means Scrivener has the project open.
   - **Conflicts:** a per-scene hash check stops it from overwriting anything you changed in Scrivener since; you get a
     merge view instead.
   - The helper then downloads the result into your local `.scriv`.
@@ -559,7 +598,19 @@ Project content never lives in the repo.
 | `common/` | a shared style plus the material library |
 
 The import pulls the DVC data first and **rewrites the relative library paths inside each `.blend`** to match the new
-layout. It verifies that every link resolves headlessly before committing the first revision. The old repo stays
+layout. It verifies that every link resolves headlessly before committing the first revision.
+
+The `sh010` spike showed what the import has to handle:
+- **All dependencies.** It follows every library, image and sound a `.blend` uses, including files in other projects;
+  the lounge uses a texture from `common/`. Each file is copied to its new place and the path rewritten relative to
+  the new `.blend`.
+- **Packed images count as present.** `sh010` has 14 images with dead Windows paths that are packed into the file and
+  render fine.
+- **Files that were already missing** (a smudge texture on the lounge's wine glass) go into an import report instead
+  of failing the import.
+- **Appended characters.** Characters are often appended into scenes with scene-local materials, not linked (Viktor
+  in `sh010`). The import keeps them as they are, records the source character file, and the Characters view marks
+  them *appended*. Converting them to linked collections is a separate, opt-in job. The old repo stays
 read-only until each project is verified.
 
 ## 12. Implementation phases
@@ -600,9 +651,9 @@ read-only until each project is verified.
 
 Throwaway work in `scratch/`, not Dolly code.
 
-1. **Scrivener round-trip.** Import a copy of `Served_Screenplay.scriv` and check every element type is recognised
-   from its paragraph style. Then replace one scene's text, add a snapshot, write it back, and confirm Scrivener opens
-   it cleanly.
+1. **Scrivener round-trip.** Import a copy of a `.scriv` and check every element type is recognised against the
+   project's FDX export. Then replace one scene's text, write it back, and confirm Scrivener opens it cleanly.
+   (`Served_Screenplay.scriv` has no screenplay text yet, so this ran on `POC_Mystery_Reshoot.scriv`.)
 2. **Async loop.** A Modal job writes to S3 and pushes events and heartbeats to SQS. A local consumer catches up after
    being offline, and a message sent through the command queue reaches the running job.
 3. **Relink and materialise.** Copy `poc_mystery_remake/sh010` and its linked set into the section 6.2 layout,
@@ -616,10 +667,59 @@ Throwaway work in `scratch/`, not Dolly code.
    This tests the whole Scene workspace loop, and shows how far the Draft view's approximation of the look falls
    short.
 
+### Results so far (2026-12-17)
+
+**Experiments 3 and 4 passed** on `poc_mystery_remake/sh010`. The code is in `scratch/dolly_spike/`.
+
+- **Relinking and copying into the new layout:**
+  - the scene and its lounge set copied over with every path rewritten;
+  - all 26 linked set objects resolve headlessly;
+  - the scene renders correctly.
+- **Scene sheet:** reads the real scene correctly, including:
+  - the camera with depth of field focused on a rig bone;
+  - an implicit single shot, since the scene has no markers;
+  - the appended character's action and facial shape-key animation;
+  - a sound strip starting before frame 1;
+  - the set footprints for the plan view.
+- **Draft:**
+  - loads in about 0.6 s;
+  - the browser camera built from the sheet frames the shot exactly like EEVEE, before and after edits;
+  - colours need the export-time preparation in section 7.5.
+- **Edits.** A move and re-aim on the plan plus a lens change applied headlessly:
+  - saving took 0.1 s;
+  - the re-extracted sheet matched the edits;
+  - the EEVEE Look frame matched Draft's framing (about 10 s locally at 25% resolution, cold start);
+  - re-applying the same edits to the changed scene was rejected, with nothing written.
+- **Dialogue.** The existing `dialogue_timing.json` doesn't line up with the take's voice strip. This confirms the
+  `scene.align_dialogue` job is needed rather than reusing old timing files.
+
+**Experiment 1 passed** on a copy of `POC_Mystery_Reshoot.scriv`. The code is in `scratch/scriv_spike/`.
+
+- **Import:** all 129 elements match the FDX export exactly (type and text), giving 5 scenes. Elements are typed by
+  paragraph geometry alone (table in section 7.6).
+- **Write-back.** One scene was replaced with an edited version that adds a character, parenthetical and dialogue,
+  and uses curly quotes and em dashes:
+  - only that scene's byte range changed;
+  - the other scenes re-parse identically;
+  - macOS's RTF reader accepts the file;
+  - the only files that changed are the document's `content.rtf` and `docs.checksum`.
+- **Scrivener** opened the edited copy without complaint, showed the right element types (including the
+  parenthetical), and left the content as written.
+- **Learned along the way:**
+  - the whole screenplay can be one binder document;
+  - Scrivener renames the `.scrivx` to match the package;
+  - `Files/user.lock` marks an open project;
+  - none of your projects has a snapshot yet, so the snapshot format is still unknown;
+  - `POC_Mystery_Reshoot.scriv` exists both in the repo and in `~/Documents` (identical today). Dolly needs one
+    registered location per project.
+
 ## 14. Risks and open questions
 
-- **Scrivener RTF fidelity.** Scrivener's RTF dialect, screenplay styles and the `.scrivx` structure aren't formally
-  documented. Experiment 1 tests this.
+- **Scrivener RTF fidelity.** Scrivener's RTF dialect and the `.scrivx` structure aren't formally documented.
+  Experiment 1 passed on one project. The remaining unknowns:
+  - other script formats, or custom element geometry, would need their own signature table;
+  - the snapshot format;
+  - scene matching when you heavily rewrite or reorder scenes in Scrivener.
 - **Sandboxed `bpy` quality.** Generated scripts can make unwanted changes. Mitigation: target-scoped
   materialisation, a check that lists the datablocks a script changed, and mandatory preview before proposing.
 - **Changes ripple through linked assets.** One character change touches many scenes. The affected-scene previews
