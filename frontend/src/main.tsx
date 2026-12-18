@@ -48,8 +48,8 @@ function App() {
         <Route path="script" element={<Script />} />
         <Route path="characters" element={<ProductionList area="characters" />} />
         <Route path="characters/:item" element={<ProductionDetail area="characters" />} />
-        <Route path="settings" element={<ProductionList area="settings" />} />
-        <Route path="settings/:item" element={<ProductionDetail area="settings" />} />
+        <Route path="sets" element={<ProductionList area="sets" />} />
+        <Route path="sets/:item" element={<ProductionDetail area="sets" />} />
         <Route path="style" element={<Area area="style" />} />
         <Route path="jobs" element={<Jobs />} />
       </Route>

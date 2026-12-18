@@ -5,10 +5,15 @@ import { api, blobUrl, type Job, type ProdItem, type ProdList } from "../api";
 import Review from "../Review";
 import { useJobStream } from "../useJobStream";
 
-type Area = "characters" | "settings";
+type Area = "characters" | "sets";
+// Blender work runs through agent harnesses only
+const AGENTS = {
+  claude_code: { label: "Claude Code", model: "" },
+  codex: { label: "Codex (OpenAI)", model: "gpt-6.3-astra" },
+};
 const WORDS = {
   characters: { title: "Characters", one: "character", cross: "character cues", missing: "In the script, no character yet", unused: "Not in the script", update: "Update character" },
-  settings: { title: "Settings", one: "setting", cross: "scene headings", missing: "In the script, no setting yet", unused: "Not in the script", update: "Update setting" },
+  sets: { title: "Sets", one: "set", cross: "scene headings", missing: "In the script, no set yet", unused: "Not in the script", update: "Update set" },
 };
 
 export function useProd(slug: string, area: Area) {
@@ -22,7 +27,7 @@ function Preview({ slug, item, area, large = false }: { slug: string; item: Prod
     onSuccess: () => qc.invalidateQueries({ queryKey: ["prod", slug, area] }),
   });
   const rendering = item.jobs.some((j) => j.type === "derive.preview") || render.isPending;
-  const ratio = area === "settings" ? "16 / 9" : "4 / 5";
+  const ratio = area === "sets" ? "16 / 9" : "4 / 5";
   if (item.preview) return <img src={blobUrl(slug, item.preview)} alt={`${item.name} preview`}
     style={{ width: "100%", aspectRatio: ratio, objectFit: "cover", borderRadius: "var(--radius-view)", border: "var(--hairline)", display: "block", background: "#3d3d3d" }} />;
   return (
@@ -59,7 +64,7 @@ export function ProductionList({ area }: { area: Area }) {
             <p className="muted" style={{ fontSize: 14, marginTop: 0 }}>None yet. Base models belong to the project's style (the Style view, phase 9); "Create from base" and "Rebase" arrive with them.</p>}
         </section>
       )}
-      <div className="grid-cards" style={{ gridTemplateColumns: area === "settings" ? "repeat(auto-fill, minmax(360px, 1fr))" : undefined }}>
+      <div className="grid-cards" style={{ gridTemplateColumns: area === "sets" ? "repeat(auto-fill, minmax(360px, 1fr))" : undefined }}>
         {d?.items.map((it) => (
           <Link key={it.slug} to={it.slug} className="panel card" style={{ padding: 16, gap: 12 }}>
             <Preview slug={slug} item={it} area={area} />
@@ -106,6 +111,8 @@ export function ProductionDetail({ area }: { area: Area }) {
   const fields = list.data?.spec_fields ?? [];
   const [spec, setSpec] = useState<Record<string, string>>({});
   const [instructions, setInstructions] = useState("");
+  const [agent, setAgent] = useState<keyof typeof AGENTS>("claude_code");
+  const [model, setModel] = useState(AGENTS.claude_code.model);
   useEffect(() => {
     if (!it) return;
     const s: Record<string, string> = {};
@@ -122,7 +129,7 @@ export function ProductionDetail({ area }: { area: Area }) {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["prod", slug, area] }); qc.invalidateQueries({ queryKey: ["project", slug] }); },
   });
   const update = useMutation({
-    mutationFn: () => api<Job>(`/projects/${slug}/${area}/${item}/update/`, { json: { instructions } }),
+    mutationFn: () => api<Job>(`/projects/${slug}/${area}/${item}/update/`, { json: { instructions, provider: { kind: agent, model: model.trim() || undefined } } }),
     onSuccess: () => { setInstructions(""); qc.invalidateQueries({ queryKey: ["prod", slug, area] }); qc.invalidateQueries({ queryKey: ["jobs", slug] }); },
   });
   const inspect = useQuery({ queryKey: ["inspect", slug, area, item, it?.blend_hash], enabled: !!it?.has_inspect,
@@ -140,7 +147,7 @@ export function ProductionDetail({ area }: { area: Area }) {
         <div><Link to=".." relative="path" className="mono">← {w.title}</Link><h2 style={{ marginTop: 6 }}>{it.name}</h2></div>
         <span className="mono">{it.blend ?? "spec only"}{it.in_script ? ` · scenes ${it.in_script.scenes.map((n) => n + 1).join(", ")}` : ""}</span>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: area === "settings" ? "minmax(0, 1.4fr) minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1.2fr)", gap: 40, alignItems: "start" }}>
+      <div style={{ display: "grid", gridTemplateColumns: area === "sets" ? "minmax(0, 1.4fr) minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1.2fr)", gap: 40, alignItems: "start" }}>
         <section>
           <Preview slug={slug} item={it} area={area} large />
           {inspect.data && (
@@ -158,6 +165,14 @@ export function ProductionDetail({ area }: { area: Area }) {
             <p className="muted" style={{ fontSize: 14, marginTop: 0 }}>Describe the change. An agent works on a copy of the Blender file on Modal and proposes it here for you to approve; your project isn't changed until you do.</p>
             <textarea className="notes" style={{ minHeight: 96 }} value={instructions} onChange={(e) => setInstructions(e.target.value)}
               placeholder={area === "characters" ? "e.g. Give him auburn brows and a charcoal three-piece suit." : "e.g. Late night after rain: cooler light, wet reflections on the floor."} />
+            <div style={{ display: "flex", gap: 12, alignItems: "center", marginTop: 12, flexWrap: "wrap" }}>
+              <span className="label" style={{ margin: 0 }}>AGENT</span>
+              <select className="select" value={agent} onChange={(e) => { const k = e.target.value as keyof typeof AGENTS; setAgent(k); setModel(AGENTS[k].model); }}>
+                {Object.entries(AGENTS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+              </select>
+              <input className="select" style={{ width: 200 }} value={model} onChange={(e) => setModel(e.target.value)}
+                placeholder={agent === "claude_code" ? "default model" : "model"} aria-label="Model" />
+            </div>
             {update.error && <p className="error">{(update.error as Error).message}</p>}
             <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
               <button className="btn btn-primary" disabled={!it.blend || !instructions.trim() || update.isPending} onClick={() => update.mutate()}>{w.update}</button>

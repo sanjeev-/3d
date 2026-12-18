@@ -6,7 +6,7 @@ import { LoopRow } from "../doodles";
 import { ago, clock, duration, stamp } from "../time";
 import Review from "../Review";
 
-const JOB_NAMES: Record<string, string> = { "agent.character": "Update character", "agent.setting": "Update setting", "derive.preview": "Preview", "demo.sleep": "Demo job" };
+const JOB_NAMES: Record<string, string> = { "agent.character": "Update character", "agent.setting": "Update set", "derive.preview": "Preview", "demo.sleep": "Demo job" };
 const jobName = (t: string) => JOB_NAMES[t] ?? t;
 import { useProjectJobs } from "./ProjectShell";
 
@@ -97,7 +97,11 @@ export default function Jobs() {
           {detail.data.error && <p className="error" style={{ marginTop: 16 }}>{detail.data.error}</p>}
           {typeof detail.data.result?.summary === "string" && detail.data.result.summary && (
             <p style={{ whiteSpace: "pre-wrap", fontSize: 14, marginTop: 16 }}>{detail.data.result.summary as string}</p>)}
+          {detail.data.provider && <p className="mono">agent: {detail.data.provider === "claude_code" ? "Claude Code" : detail.data.provider === "codex" ? "Codex" : detail.data.provider}
+            {typeof detail.data.result?.model === "string" ? ` · ${detail.data.result.model as string}` : ""}</p>}
           {Number(detail.data.cost_usd) > 0 && <p className="mono">model cost ${Number(detail.data.cost_usd).toFixed(2)}</p>}
+          {Number(detail.data.result?.input_tokens) > 0 && Number(detail.data.cost_usd) === 0 &&
+            <p className="mono">{Number(detail.data.result.input_tokens).toLocaleString()} input · {Number(detail.data.result.output_tokens).toLocaleString()} output tokens</p>}
           {detail.data.type.startsWith("agent.") && <div style={{ marginTop: 16 }}><Review slug={slug} job={detail.data.id} /></div>}
           <span className="label" style={{ marginTop: 24 }}>EVENTS</span>
           <ol style={{ listStyle: "none", padding: 0, margin: 0 }}>

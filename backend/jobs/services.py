@@ -40,14 +40,14 @@ def modal_spawn(app: str, fn: str, **kwargs) -> str:
 
 
 def start_job(project, type_: str, user=None, target: str = "", params: Optional[dict] = None,
-              retry_of: Optional[Job] = None, spawn: Optional[Callable[..., str]] = None) -> Job:
+              retry_of: Optional[Job] = None, spawn: Optional[Callable[..., str]] = None, provider: str = "") -> Job:
     """Resolve the job's inputs (a bad target raises ValueError before anything is recorded), record it, spawn it."""
     if type_ not in JOB_TYPES:
         raise ValueError(f"unknown job type {type_!r}")
     params = dict(params or {})
     kwargs = BUILDERS[type_](project, target, params) if type_ in BUILDERS else dict(params)
     job = Job.objects.create(project=project, type=type_, target=target, params=params, created_by=user,
-                             retry_of=retry_of)
+                             retry_of=retry_of, provider=provider or (params.get("provider") or {}).get("kind", ""))
     record(job, "queued", by=getattr(user, "username", None))
     app, fn = JOB_TYPES[type_]
     spawn = spawn or modal_spawn                 # looked up at call time, so tests can patch modal_spawn

@@ -8,7 +8,7 @@ import { UserMenu } from "./Projects";
 
 const RAIL: { to: string; label: string }[][] = [
   [{ to: "scenes", label: "Scenes" }, { to: "script", label: "Script" }],
-  [{ to: "characters", label: "Characters" }, { to: "settings", label: "Settings" }],
+  [{ to: "characters", label: "Characters" }, { to: "sets", label: "Sets" }],
   [{ to: "style", label: "Style" }],
   [{ to: "jobs", label: "Jobs" }],
 ];

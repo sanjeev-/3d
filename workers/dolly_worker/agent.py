@@ -8,10 +8,9 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import tempfile
 from pathlib import Path
-
-from anthropic import beta_tool
 
 from .blender import Workspace
 from .providers import AgentResult, provider_from
@@ -47,8 +46,19 @@ How to work:
 }
 
 
-def make_tools(ws: Workspace, view: str):
-    @beta_tool
+class Tool:
+    """A plain function exposed to agents. The Dolly MCP server builds each tool's schema from the signature and
+    docstring; the scripted provider calls it directly."""
+
+    def __init__(self, func):
+        self.func, self.name = func, func.__name__
+        self.description = (func.__doc__ or "").strip()
+
+    def call(self, args: dict):
+        return self.func(**(args or {}))
+
+
+def make_tools(ws: Workspace, view: str) -> list[Tool]:
     def inspect_file() -> str:
         """Describe the file: collections, objects (type, size, materials), materials with every editable colour input
         (node, input, hex), lights, cameras, world and render settings. Call this first."""
@@ -57,7 +67,6 @@ def make_tools(ws: Workspace, view: str):
                          if k in o} for o in d["objects"]][:120]
         return json.dumps(d)[:60000]
 
-    @beta_tool
     def set_material_input(material: str, node: str, input: str, value: str) -> str:
         """Set one unlinked input on a node in a material's node tree, then save.
 
@@ -71,7 +80,6 @@ def make_tools(ws: Workspace, view: str):
         parsed = v if v.startswith("#") else float(v)
         return ws.set_material_input(material, node, input, parsed)
 
-    @beta_tool
     def run_bpy(code: str, why: str) -> str:
         """Run a Python script with bpy on the working copy of the file, then save it. Returns which datablocks
         changed. The script runs in a fresh Blender process; anything it prints is returned.
@@ -82,7 +90,6 @@ def make_tools(ws: Workspace, view: str):
         """
         return ws.run_bpy(code, why)
 
-    @beta_tool
     def render_preview() -> list:
         """Render a quick EEVEE preview of the current file and return the image so you can check your work."""
         png = ws.preview("check", view=view, size=(512, 640) if view != "camera" else (768, 432))
@@ -90,7 +97,7 @@ def make_tools(ws: Workspace, view: str):
         return [{"type": "text", "text": "Preview of the current file:"},
                 {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}}]
 
-    return [inspect_file, set_material_input, run_bpy, render_preview]
+    return [Tool(f) for f in (inspect_file, set_material_input, run_bpy, render_preview)]
 
 
 def task_text(kind: str, target: str, spec: dict, instructions: str, style_guide: str) -> str:
@@ -109,25 +116,35 @@ def default_view(kind: str) -> str:
 def run_agent_job(*, reporter, store, kind: str, target: str, inputs: dict, spec: dict, instructions: str,
                   style_guide: str = "", provider: dict | None = None) -> dict:
     with tempfile.TemporaryDirectory() as td:
-        root = Path(td)
+        root = Path(td) / "project"
         reporter.heartbeat("Downloading files", progress=0.02)
         store.materialize(inputs, root)
-        ws = Workspace(root, target)
+        remote = None
+        if os.environ.get("DOLLY_REMOTE_RENDER"):            # agent jobs run on CPU; renders go to the GPU function
+            from .remote_render import make_remote_renderer
+            remote = make_remote_renderer(store, inputs, target)
+        ws = Workspace(root, target, remote_render=remote)
         view = default_view(kind)
+        inputs_file = Path(td) / "inputs.json"
+        inputs_file.write_text(json.dumps(inputs))
         try:
             reporter.heartbeat("Rendering the before preview", progress=0.05)
             before = ws.preview("before", view=view)
-            agent = provider_from(provider or {"kind": "claude"})
+            agent = provider_from(provider or {"kind": "claude_code"})
 
             def on_turn(r: AgentResult):
                 reporter.inbox()                                  # raises Cancelled when asked to stop
                 reporter.emit("heartbeat", message=f"Agent turn {r.turns}" + (f" · ${r.cost_usd:.2f}" if r.cost_usd else ""),
                               cost_usd=round(r.cost_usd, 4), turns=r.turns)
 
+            ctx = {"root": root, "target": target, "view": view, "ws": ws, "inputs_file": inputs_file,
+                   "remote_render": remote is not None}
             result = agent.run(SYSTEM[kind].format(scope=SCOPE), task_text(kind, target, spec, instructions, style_guide),
-                               make_tools(ws, view), on_turn)
+                               make_tools(ws, view), on_turn, ctx)
             out = {"summary": result.summary, "turns": result.turns, "cost_usd": round(result.cost_usd, 4),
-                   "stopped": result.stopped, "changed": ws.changed, "provider": getattr(agent, "name", "")}
+                   "stopped": result.stopped, "changed": ws.changed, "provider": getattr(agent, "name", ""),
+                   "model": getattr(agent, "model", None), "input_tokens": result.input_tokens,
+                   "output_tokens": result.output_tokens}
             if ws.changed:
                 reporter.heartbeat("Rendering the after preview", progress=0.9)
                 after = ws.preview("after", view=view)

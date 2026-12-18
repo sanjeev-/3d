@@ -88,7 +88,7 @@ def test_characters_view_cross_checks_script(setup):
     assert d["items"][0]["in_script"]["cues"] and d["items"][0]["blend"] == "characters/viktor/viktor.blend"
     missing = {m["name"] for m in d["script"]["missing"]}
     assert missing == {"MIRA", "FEMALE FIGURE"}                        # cues with no character yet
-    s = c.get("/api/projects/poc/settings/").json()
+    s = c.get("/api/projects/poc/sets/").json()
     assert [i["slug"] for i in s["items"]] == ["lounge"] and s["items"][0]["in_script"]["locations"] == ["PRIVATE CLUB - LOUNGE"]
 
 
@@ -115,9 +115,16 @@ def test_update_job_gets_its_inputs(setup, spawned):
     assert call["fn"] == "agent_job" and call["kind"] == "character" and call["target"] == "characters/viktor/viktor.blend"
     assert set(call["inputs"]) == {"characters/viktor/viktor.blend", "characters/viktor/support/tex.png",
                                    "characters/_library/shared.blend", "settings/_library/assets/glass.blend"}
-    assert call["instructions"] == "Auburn brows." and call["provider"] == {"kind": "claude"}
+    assert call["instructions"] == "Auburn brows." and call["provider"] == {"kind": "claude_code"}
     assert Job.objects.get(pk=r.json()["id"]).params["base_revision"] == 1
     assert c.post("/api/projects/poc/characters/nobody/update/", {"instructions": "x"}, format="json").status_code == 400
+    r = c.post("/api/projects/poc/characters/viktor/update/", {"instructions": "x", "provider": {"kind": "codex", "model": "gpt-6.3-astra"}},
+               format="json")
+    assert r.status_code == 201 and r.json()["provider"] == "codex"
+    assert spawned[-1]["provider"] == {"kind": "codex", "model": "gpt-6.3-astra"}
+    for bad in ({"kind": "claude"}, {"kind": "openai"}, {"kind": "gemini"}):            # no raw-API agents for Blender work
+        assert c.post("/api/projects/poc/characters/viktor/update/", {"instructions": "x", "provider": bad},
+                      format="json").status_code == 400
 
 
 def test_proposal_review_and_approve(setup, spawned, store, django_capture_on_commit_callbacks):
@@ -154,7 +161,7 @@ def test_proposal_review_and_approve(setup, spawned, store, django_capture_on_co
 def test_conflict_and_reject(setup, spawned, store):
     c, p, _ = setup
     def propose(seq_base):
-        j = Job.objects.get(pk=c.post("/api/projects/poc/settings/lounge/update/", {"instructions": "Rain."},
+        j = Job.objects.get(pk=c.post("/api/projects/poc/sets/lounge/update/", {"instructions": "Rain."},
                                       format="json").json()["id"])
         old = files_at(p)["settings/lounge/lounge.blend"]
         apply_event(ev(j, 1, "proposal", items=[{"path": "settings/lounge/lounge.blend", "old": old,

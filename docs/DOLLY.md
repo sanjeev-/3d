@@ -434,32 +434,39 @@ Mac: Dolly helper (localhost) ── Blender add-on, Scrivener import/save
 
 ### 7.3 Agents and providers
 
-*As built in phase 5 (2026-12-18).*
+*As built in phase 5, revised 2026-12-18: Blender agents run only through agent harnesses.*
 
-- **The common interface:** each job type has a system prompt, the scoped context (the target's spec, the style
-  guide), and a set of tools bound to a working copy of the target `.blend` (`workers/dolly_worker/agent.py`).
-- **Providers** (`workers/dolly_worker/providers.py`):
-  - **Claude** (default): the Anthropic Python SDK's **Tool Runner** (`client.beta.messages.tool_runner`) with
-    `@beta_tool` functions.
-    - Model `claude-opus-5-5`, adaptive thinking, effort `high`.
-    - Server-side refusal fallbacks (`fallbacks: "default"`), so a declined request is retried on a fallback model.
-    - A turn limit and a per-job cost cap.
+- **Harnesses only, chosen per job.** Anything that touches Blender files, scenes or characters runs through an
+  agent harness, so Dolly isn't tied to one vendor:
+  - **Claude Code** (`claude -p`, default)
+  - **Codex** (`codex exec`, OpenAI; model default `gpt-6.3-astra`)
 
-    This is the Claude API with Dolly's own tools, not the Claude Agent SDK: Dolly needs only its own Blender
-    tools, and already hosts the compute on Modal.
-  - **Scripted:** calls tools in a fixed order. It's used by tests and for exercising the pipeline without an API
-    key.
-  - **Later:** Claude Code headless and OpenAI models. The MCP tool server is deferred until there's a second
-    provider to share the tools with.
-- **The tools:**
+  The raw model APIs are used only for non-Blender features (for example the script doctor).
+- **One tool surface: the Dolly MCP server** (`workers/dolly_worker/mcp_server.py`). Both harnesses launch it over
+  stdio and get exactly four tools on the job's working copy:
   - `inspect_file`
   - `set_material_input` (any unlinked colour or number on a material node)
-  - `run_bpy` (a sandboxed Blender script that reports exactly which datablocks changed)
-  - `render_preview` (returns the image to the model so it can check its own work)
-- **The Blender sandbox.** Blender runs with a stripped environment, so agent-written scripts can't read the worker's
-  AWS or Anthropic keys (tested).
-- **Real character files need the escape hatch.** Viktor's colours mostly come from texture maps (Strive-style cel
-  shaders driven by ILM textures), so few changes are a plain colour value. `run_bpy` covers the rest.
+  - `run_bpy` (a Blender script; reports exactly which datablocks changed)
+  - `render_preview` (returns the image, so the agent checks its own work)
+
+  The tools are plain Python functions (`agent.make_tools`); the server builds their schemas from the signatures.
+- **No other tools, no secrets.**
+  - Claude Code runs with `--tools ""` (built-ins off), `--allowedTools mcp__dolly__*`, `--strict-mcp-config` and
+    `--max-budget-usd`.
+  - Codex runs with `--disable shell_tool --disable unified_exec`, `-s read-only`, `--ephemeral`, a private
+    `CODEX_HOME`, and its key passed on stdin via `codex login --with-api-key`.
+  - Blender itself runs with a stripped environment, so agent-written scripts can't read the worker's AWS or API
+    keys (tested).
+- **Cost.** Claude Code reports dollars; Codex reports tokens only, and the job shows those rather than an invented
+  price.
+- **Computer use (planned, optional).** A GUI Blender on a virtual display, offered as extra MCP tools (screenshot,
+  click, type), so both harnesses can use it for GUI-only work. bpy tools stay the default.
+- **GPU only for rendering.**
+  - Agent jobs run on a 2-CPU container.
+  - Every EEVEE render goes to `render_png`, a GPU (L4) function kept warm for 10 minutes between calls.
+  - Preview jobs are renders, so they run on the GPU directly.
+- **Real character files need scripts.** Viktor's colours mostly come from texture maps (Strive-style cel shaders
+  driven by ILM textures), so few changes are a plain colour value; `run_bpy` covers the rest.
 - **Older design notes**, kept for reference:
 - **Read tools:** screenplay and notes queries; list scenes, characters and settings; inspect a `.blend`; the
   story-structure library.
@@ -675,7 +682,7 @@ read-only until each project is verified.
 | 4 | Blender workers + Scene sheet | Materialise, cache volume, thumbnails; `scene.extract_sheet`, `derive.glb`, `derive.plan`, warm `render.look_frame`, `render.playblast`; Scenes list |
 | 4b | Scene workspace (read) | Script column, timeline, plan view, viewer with Draft / Look / Rendered, all tied to the playhead; dialogue alignment |
 | 4c | Scene workspace (edit) | Typed edit operations, pending list with undo/redo, Draft showing pending edits, `scene.apply_edits`, Look with pending edits |
-| 5 | Agent runtime | **Done 2026-12-18.** `workers/app.py` (Modal app `dolly-workers`, Blender 5.1.1 on L4): `agent_job`, `derive_preview`, `demo_sleep`. Claude provider via the Tool Runner, plus a scripted provider. Blender tools on a working copy; before/after previews; a `proposal` event becomes a `Changeset`. Per-item Approve commits a revision only if the file is unchanged since the job started (else *conflict*); Reject discards. Jobs wait for approval. Previews are served via short-lived S3 links, only for the project's own files. Crashed jobs are marked failed within about a minute, with Modal's error. The consumer reloads on code changes. |
+| 5 | Agent runtime | **Done 2026-12-18.** Agents run through harnesses only (Claude Code or Codex, chosen per job), using Dolly's Blender tools via the Dolly MCP server, with no shell and no secrets. Agent jobs run on CPU; renders go to the warm GPU function `render_png`. Proposals become changesets: per-item Approve commits only if the file is unchanged since the job started (else *conflict*); Reject discards; an approved file gets a fresh preview. Crashed jobs fail within about a minute with Modal's error; the consumer reloads on code changes. Computer use is next, as an option. |
 | 6 | Characters and Settings | **Done 2026-12-18** (minus base models). Views list `characters/<slug>` and `settings/<slug>` (folders starting with `_` are shared libraries), with cached previews: framed three-quarter for characters, the set's own camera for settings. Cross-checks: cues to characters (name/aliases), scene-heading locations to settings (word match/aliases), with 'in the script, no X yet' lists and Add. Detail: preview, file inspection, spec form (`character.json`/`setting.json`, a revision per save), **Update** (agent job), and the review panel. *Create from base* and *Rebase* wait for base models (Style, phase 9). |
 | 7 | Helper and add-on | Open in Blender, save → revision, Create scene from script |
 | 8 | Script doctor and Save to Scrivener | Notes, story-structure library, edit suggestions, Save to Scrivener with snapshots and conflicts |

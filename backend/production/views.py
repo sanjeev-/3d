@@ -17,7 +17,9 @@ from screenplay.views import project_for
 from .models import DerivedFile
 from .services import AREAS, catalog, match_characters, match_settings, save_spec, slugify
 
-KINDS = {"characters": "character", "settings": "setting"}
+# Blender work runs only through agent harnesses (Claude Code or Codex); keep in step with workers/dolly_worker/providers.py
+AGENTS = ("claude_code", "codex", "scripted")
+KINDS = {"characters": "character", "sets": "setting"}   # the UI says "Sets"; files live under settings/ (scene .blends link there by path)
 SPEC_FIELDS = {
     "character": ["name", "aliases", "summary", "age", "build", "skin", "hair", "face", "wardrobe", "palette", "notes"],
     "setting": ["name", "aliases", "summary", "era", "mood", "palette", "lighting", "dressing", "notes"],
@@ -111,8 +113,12 @@ def run(request, slug, area, item, what):
             instructions = (request.data.get("instructions") or "").strip()
             if not instructions:
                 return Response({"detail": "Say what should change."}, status=status.HTTP_400_BAD_REQUEST)
-            job = start_job(p, f"agent.{kind}", user=request.user, target=target,
-                            params={"instructions": instructions, "provider": request.data.get("provider")})
+            provider = request.data.get("provider") or {"kind": "claude_code"}
+            if not isinstance(provider, dict) or provider.get("kind") not in AGENTS:
+                return Response({"detail": f"agent must be one of {', '.join(AGENTS)}"}, status=status.HTTP_400_BAD_REQUEST)
+            provider = {k: provider[k] for k in ("kind", "model", "cost_cap_usd", "steps", "summary") if k in provider}
+            job = start_job(p, f"agent.{kind}", user=request.user, target=target, provider=provider["kind"],
+                            params={"instructions": instructions, "provider": provider})
         elif what == "preview":
             job = start_job(p, "derive.preview", user=request.user, target=target)
         else:

@@ -51,8 +51,11 @@ def run(blend: Path, script: Path, *args: str, timeout: int = 600) -> str:
 class Workspace:
     """``root`` holds the materialised project files; ``target`` is the .blend being worked on (relative path)."""
 
-    def __init__(self, root: Path, target: str):
+    def __init__(self, root: Path, target: str, remote_render=None):
+        """``remote_render(blend_path, view, engine, (w, h)) -> png bytes`` renders on another machine (a GPU) when
+        this process has none; otherwise previews render here."""
         self.root, self.target = Path(root), target
+        self.remote_render = remote_render
         self.blend = self.root / target
         if not self.blend.exists():
             raise FileNotFoundError(self.blend)
@@ -71,6 +74,9 @@ class Workspace:
 
     def preview(self, name: str, view: str = "three_quarter", engine: str = "EEVEE", size=(640, 800)) -> Path:
         out = self.scratch / f"{name}.png"
+        if self.remote_render is not None:
+            out.write_bytes(self.remote_render(self.blend, view, engine, size))
+            return out
         run(self.blend, SCRIPTS / "render_preview.py", str(out), view, engine, str(size[0]), str(size[1]))
         if not out.exists():
             raise BlenderError(f"preview {name} was not written")

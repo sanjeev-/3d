@@ -1,6 +1,11 @@
 """Dolly's Modal workers. Deploy from workers/:  ../.venv-dolly/bin/python -m modal deploy app.py
 
-Secrets: dolly-dev-aws (S3 + SQS, scoped IAM user) and dolly-anthropic (ANTHROPIC_API_KEY, for agent jobs).
+Secrets: dolly-dev-aws (S3 + SQS, scoped IAM user), dolly-anthropic (ANTHROPIC_API_KEY: Claude and Claude Code agents)
+and dolly-openai (OPENAI_API_KEY: Codex). Blender agents run only through harnesses (Claude Code or Codex) using
+Dolly's MCP tools; the raw model APIs aren't used here.
+
+GPU only where it's needed: agent jobs (thinking, inspecting, bpy edits) run on CPU and send each EEVEE render to
+render_png, a GPU function kept warm between calls. Preview jobs are renders, so they run on the GPU directly.
 """
 import time
 
@@ -29,12 +34,15 @@ blender = (
           "DOLLY_BLENDER": "/usr/local/bin/blender", "DOLLY_AWS_PROFILE": ""})
     .run_commands("mkdir -p /usr/share/glvnd/egl_vendor.d && echo '{\"file_format_version\":\"1.0.0\",\"ICD\":"
                   "{\"library_path\":\"libEGL_nvidia.so.0\"}}' > /usr/share/glvnd/egl_vendor.d/10_nvidia.json")
-    .pip_install("boto3==1.35.99", "click==8.1.8", "anthropic==2.22.0", "pydantic==2.10.4")   # @beta_tool needs pydantic v2
+    .apt_install("nodejs", "npm")                                        # agent harnesses (node >= 18; ubuntu 24.04 has 18)
+    .run_commands("npm install -g @anthropic-ai/claude-code@2.1.352 @openai/codex@0.179.0")
+    .pip_install("boto3==1.35.99", "click==8.1.8", "mcp==2.3.0")       # mcp: the Dolly MCP server both harnesses use
     .add_local_python_source("dolly_worker", "dolly_core")
 )
 
 AWS = modal.Secret.from_name("dolly-dev-aws")
 ANTHROPIC = modal.Secret.from_name("dolly-anthropic")
+OPENAI = modal.Secret.from_name("dolly-openai")
 
 
 @app.function(image=light, secrets=[AWS], timeout=1800)
@@ -53,7 +61,8 @@ def demo_sleep(job_id: str, steps: int = 10, step_seconds: float = 3.0, fail_at:
         r.result = {"steps": steps}
 
 
-@app.function(image=blender, secrets=[AWS, ANTHROPIC], gpu="L4", timeout=3600)
+@app.function(image=blender, secrets=[AWS, ANTHROPIC, OPENAI], cpu=2.0, memory=4096, timeout=3600,
+              env={"DOLLY_REMOTE_RENDER": "1"})
 def agent_job(job_id: str, kind: str, target: str, inputs: dict, spec: dict, instructions: str,
               style_guide: str = "", provider: dict | None = None):
     from dolly_core.config import store_from_env
@@ -62,6 +71,24 @@ def agent_job(job_id: str, kind: str, target: str, inputs: dict, spec: dict, ins
     with job(job_id, kind=kind, target=target) as r:
         r.result = run_agent_job(reporter=r, store=store_from_env(), kind=kind, target=target, inputs=inputs,
                                  spec=spec, instructions=instructions, style_guide=style_guide, provider=provider)
+
+
+@app.function(image=blender, secrets=[AWS], gpu="L4", timeout=900, scaledown_window=600)
+def render_png(target: str, inputs: dict, view: str = "three_quarter", engine: str = "EEVEE", width: int = 640,
+               height: int = 800) -> str:
+    """Render one preview of ``target`` (with its linked inputs) on the GPU; returns the PNG's blob hash."""
+    import tempfile
+    from pathlib import Path
+    from dolly_core.config import store_from_env
+    from dolly_worker.blender import Workspace
+    store = store_from_env()
+    with tempfile.TemporaryDirectory() as td:
+        store.materialize(inputs, Path(td))
+        ws = Workspace(Path(td), target)
+        try:
+            return store.put_file(ws.preview("render", view=view, engine=engine, size=(width, height)))[0]
+        finally:
+            ws.cleanup()
 
 
 @app.function(image=blender, secrets=[AWS], gpu="L4", timeout=1800)
