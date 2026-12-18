@@ -566,18 +566,23 @@ Mac: Dolly helper (localhost) ── Blender add-on, Scrivener import/save
 
 ## 9. Repository layout (code only)
 
+Dolly lives in this repository (restructured in place), alongside marionette:
+
 ```
-dolly/
-  backend/      Django project (apps: accounts, projects, storage, screenplay, production, style, jobs)
-  frontend/     React + TypeScript, Vite, TanStack Query, API types generated via drf-spectacular
-  marionette/   existing library, used by the workers
-  workers/      Modal apps: job_runner (agents + MCP tool server), blender_worker
-  helper/       Mac helper and the Blender add-on
-  infra/        Terraform for AWS
-  docker-compose.yml
+core/         dolly_core: S3 storage (blobs, revisions, head), project import, Blender helper scripts; `dolly` CLI
+backend/      Django project (apps: accounts, projects, storage, screenplay, production, style, jobs)
+frontend/     React + TypeScript, Vite, TanStack Query, API types generated via drf-spectacular
+marionette/   existing library, used by the workers
+workers/      Modal apps: job_runner (agents + MCP tool server), blender_worker
+helper/       Mac helper and the Blender add-on
+infra/        Terraform for AWS
+docker-compose.yml
 ```
 
-Project content never lives in the repo.
+- `core/` is shared by `backend/` and `workers/`, so storage and import logic exist once.
+- Dolly's Python runs in `.venv-dolly` (Python 3.13, git-ignored).
+- Project content never lives in the repo once it's imported. Until Dolly replaces it, the legacy `projects/` tree
+  (with `tools/studio` and DVC) stays as the read-only source for `dolly import`.
 
 ## 10. Environments and deployment
 
@@ -629,7 +634,7 @@ read-only until each project is verified.
 
 | # | Phase | Contents |
 |---|---|---|
-| 0 | Repo and migration | Dolly repo layout; `dolly import` with `.blend` relinking and link verification |
+| 0 | Repo and migration | **Done 2026-12-17.** `core/` (`dolly_core`: storage + importer + `dolly` CLI). `dolly import` with dependency scan, `.blend` relinking and headless verification. `served`, `the_stranger` and `poc_mystery_remake` are imported to `dolly-dev/` as revision 1; a partial download of `sh010` opens with every link resolved. Real S3 enforces the conditional head and revision writes. |
 | 1 | Storage and backend | S3 blobs, manifests, conditional head pointer, changesets, event log; Django + Postgres index with `reindex`; login/logout; org scoping |
 | 2 | Shell and Jobs | Projects view, project shell (rail, top bar, Meta), Jobs view, SQS consumer, SSE, heartbeats and stuck detection |
 | 3 | Screenplay | `Screenplay` model, Scrivener and FDX import with per-scene diff, Script view (screenplay reader, beat sheet) |

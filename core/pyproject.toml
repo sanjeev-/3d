@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dolly-core"
+version = "0.1.0"
+description = "Dolly's shared core: S3 storage (blobs, revisions, head) and project import"
+requires-python = ">=3.12"
+dependencies = ["boto3>=1.35.60", "click>=8.1"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "moto[s3]>=5.0"]
+
+[project.scripts]
+dolly = "dolly_core.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+dolly_core = ["blender/*.py"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
