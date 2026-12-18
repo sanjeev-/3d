@@ -13,8 +13,16 @@ class Command(BaseCommand):
         parser.add_argument("--superuser", action="store_true")
 
     def handle(self, username, org, superuser, **opts):
-        import getpass, os
-        pw = os.environ.get("DOLLY_PASSWORD") or getpass.getpass(f"password for {username}: ")
+        import getpass, os, sys
+        from django.core.management.base import CommandError
+        pw = os.environ.get("DOLLY_PASSWORD")
+        if not pw:
+            if not sys.stdin.isatty():
+                raise CommandError("No terminal to ask for a password in. Run this in a Terminal window "
+                                   "(not through Claude's ! prefix), or set DOLLY_PASSWORD.")
+            pw = getpass.getpass(f"password for {username}: ")
+            if pw != getpass.getpass("again: "):
+                raise CommandError("Passwords don't match.")
         U = get_user_model()
         u, created = U.objects.get_or_create(username=username)
         u.set_password(pw)
