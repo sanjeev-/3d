@@ -1,0 +1,21 @@
+#!/bin/zsh
+# Install (or update) the nightly Dolly Postgres backup as a launchd agent (03:30 daily; runs at next wake if asleep).
+# Remove: launchctl bootout gui/$(id -u)/com.dolly.backup-db; rm ~/Library/LaunchAgents/com.dolly.backup-db.plist
+set -euo pipefail
+src="$(cd "$(dirname "$0")" && pwd)/dolly-backup-db"
+dir="$HOME/.local/share/dolly"; plist="$HOME/Library/LaunchAgents/com.dolly.backup-db.plist"
+mkdir -p "$dir" && cp "$src" "$dir/dolly-backup-db" && chmod +x "$dir/dolly-backup-db"
+cat > "$plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.dolly.backup-db</string>
+  <key>ProgramArguments</key><array><string>$dir/dolly-backup-db</string></array>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>3</integer><key>Minute</key><integer>30</integer></dict>
+  <key>StandardOutPath</key><string>$HOME/Library/Logs/dolly-backup-db.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/dolly-backup-db.log</string>
+</dict></plist>
+PLIST
+launchctl bootout "gui/$(id -u)/com.dolly.backup-db" 2>/dev/null || true
+launchctl bootstrap "gui/$(id -u)" "$plist"
+echo "installed: $dir/dolly-backup-db, nightly at 03:30; log ~/Library/Logs/dolly-backup-db.log"

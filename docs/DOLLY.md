@@ -49,8 +49,8 @@ packages in git, and the work happens in Claude Code sessions in a terminal. Tha
 - **Internal screenplay:** a structured, queryable script with a beat sheet, imported from Scrivener on demand.
   Approved edits are saved back by button.
 - **Invisible versioning.** All project content is versioned inside Dolly; users never see git, GitHub or DVC.
-- **AWS is the source of truth.** S3 holds the files, the manifests and the change log. Postgres is a rebuildable
-  index. Local downloads are optional.
+- **Standard storage.** Postgres holds all metadata (projects, revisions, jobs, accounts) and is backed up. S3
+  holds file contents by hash. Local downloads are optional. See section 6.3.
 - **Pluggable agents.** Claude Agent SDK by default, with Claude Code (headless) and OpenAI models as alternatives,
   chosen per job.
 - **Local development that deploys to AWS ECS (or EKS) without rework.**
@@ -76,7 +76,7 @@ packages in git, and the work happens in Claude Code sessions in a terminal. Tha
 | **Setting** | A location or environment (the film sense of "setting"), such as the lounge. | `settings/<slug>/<slug>.blend` + `setting.json` |
 | **Style** | How characters and environments look: base models, materials, look parameters, lighting rules, palette, guide. | `style/style.json` + `style/base/*.blend` + `style/materials.blend` |
 | **Screenplay** | Dolly's structured script: scenes → elements, plus beat sheet and doctor notes. | `screenplay/screenplay.json` (+ `source.scriv/`) |
-| **Job** | Any async work: agent task, render, import, thumbnail, Scrivener save. | records in the event log |
+| **Job** | Any async work: agent task, render, import, thumbnail, Scrivener save. | Postgres (live); events archived to S3 |
 
 ## 5. UI
 
@@ -349,28 +349,40 @@ scenes/<scene>/<scene>.blend     scenes/<scene>/scene.json
 screenplay/screenplay.json   screenplay/beats.json   screenplay/notes/<rev>.json   screenplay/source.scriv/…
 ```
 
-### 6.3 Versioning, with S3 as the source of truth
+### 6.3 Versioning: Postgres for metadata, S3 for file contents
 
-- **Blobs.** Every file is stored in S3 under its SHA-256 hash, which makes it immutable and deduplicated.
-- **Manifests.** A project **revision** is a manifest JSON in S3 mapping each path to a blob hash. A `head` pointer
-  says which revision is current, and is updated with a conditional write so two writers can't clobber each other.
+A standard split:
+
+| Data | Lives in | Notes |
+|---|---|---|
+| **File contents** | **S3**, `blobs/sha256/<aa>/<hash>` | Immutable and deduplicated by content hash. Holds nothing else. |
+| **Everything else:** projects, orgs, revisions (which blob each path points to), changesets, approvals, pending edits, jobs and their events, accounts | **Postgres** | The source of truth. Backed up. |
+
+- **Revisions.** A revision is a row plus one `RevisionFile` row per path (path, hash). The project row holds the
+  head revision. A commit locks the project row (`select_for_update`), so concurrent commits serialize, and one
+  based on a stale head is rejected. Before recording, a commit checks that every new blob is already in S3.
+- **Workers are stateless.** A job is given its inputs as a `{path: hash}` list. It downloads only those blobs, uploads
+  any outputs as blobs, and reports `{path: hash}` results through the events queue (section 7.1). Django then
+  records the changeset or revision in Postgres. Workers never need database access.
 - **Changesets** are the unit you review. Each one targets **one thing**: a scene, character, setting, style or the
-  screenplay. It's stored as JSON in S3 against a base revision.
+  screenplay, against a base revision.
   - Approving items applies them onto the current head. If the paths it touches haven't changed since its base, it
     just applies. Otherwise it's a conflict and you choose.
   - Jobs on different scenes therefore never block each other.
 - **Your own edits.** Saving from desktop Blender (via the helper) commits directly as a revision attributed to you.
   You don't approve your own work.
-- **The event log.** An append-only log in S3 records every revision, changeset, job and status change.
-- **Postgres** is an index of all of the above, for fast queries and search. It is rebuilt from S3 at any time
-  (`dolly reindex`). If the laptop's database is lost, nothing is lost.
-- **Cost.** A lifecycle rule moves blobs no revision references to Infrequent Access after 30 days. Meta shows the
-  storage used.
+- **Backups:**
+  - **Locally:** `tools/dolly-backup-db` writes a `pg_dump` to `dolly-dev/backups/` in S3. A launchd agent runs it
+    nightly at 03:30, or at the next wake. `tools/install-dolly-backup` installs it; the script header shows how to
+    restore.
+  - **In production:** RDS automated backups with point-in-time recovery.
+- **Cost.** A lifecycle rule moves blobs that no revision references to Infrequent Access after 30 days. Meta shows
+  the storage used.
 
 ## 7. Architecture
 
 ```
-React + TS (Vite) ──HTTP / SSE── Django (DRF) ── Postgres (index)
+React + TS (Vite) ──HTTP / SSE── Django (DRF) ── Postgres (source of truth)
                                     │   ▲
                              spawn  │   │ events (SQS → Django consumer)
                                     ▼   │
@@ -379,23 +391,23 @@ React + TS (Vite) ──HTTP / SSE── Django (DRF) ── Postgres (index)
                                     ▼
              Modal: Blender workers (headless Blender 5.1.1, CPU/GPU)
                                     │
-                                   S3  (blobs, manifests, changesets, event log)
+                                   S3  (file contents only, by hash)
 
 Mac: Dolly helper (localhost) ── Blender add-on, Scrivener import/save
 ```
 
-### 7.1 Async that survives a closed laptop
+### 7.1 Jobs and status reporting
 
-- Django only **starts** jobs (Modal `spawn`) and reads results. Workers never call Django.
-- Workers read and write S3 directly (manifests, blobs, changesets) and push events (progress, heartbeats, results) to
-  **SQS**. If the laptop is closed, events wait in the queue and Django's consumer catches up when it comes back.
+- Django **starts** jobs (Modal `spawn`), passing their inputs. Workers don't call Django: in local development
+  Django runs on your Mac, where Modal can't reach it.
+- Workers read and write blobs in S3 and push events (progress, heartbeats, results) to **SQS**. Django's consumer
+  records them in Postgres. If the app isn't running, events wait in the queue and are picked up when it starts.
   Local and prod behave the same.
 - **The events queue is FIFO** (`dolly-<env>-events.fifo`):
   - `MessageGroupId` is the job ID, so each job's events arrive in order while different jobs interleave freely.
   - `MessageDeduplicationId` is `<job>-<seq>`, so a retried send is dropped.
   - The consumer writes events idempotently, keyed by job and sequence number, and only then deletes the message.
-  - Messages are retained for 14 days, so the laptop can stay closed that long. A dead-letter queue catches poison
-    messages after 5 receives.
+  - Messages are retained for 14 days. A dead-letter queue catches poison messages after 5 receives.
 - **Messages to a running agent** go into a per-job inbox in S3 (`<prefix>jobs/<id>/inbox/`), which the job checks
   between turns.
   - A shared commands queue can't target one job: whichever job polls first would receive the message.
@@ -552,7 +564,9 @@ Mac: Dolly helper (localhost) ── Blender add-on, Scrivener import/save
   The add-on warns if Dolly has a newer version than the one you opened, and tells you when to use File → Revert.
 - **Scrivener:** uploads for Import and downloads after Save, as in section 7.6.
 
-## 8. Data model (Postgres index)
+## 8. Data model (Postgres)
+
+Postgres is the source of truth for all of these. S3 holds only file contents, referenced by hash (section 6.3).
 
 | Area | Models |
 |---|---|
@@ -634,8 +648,8 @@ read-only until each project is verified.
 
 | # | Phase | Contents |
 |---|---|---|
-| 0 | Repo and migration | **Done 2026-12-17.** `core/` (`dolly_core`: storage + importer + `dolly` CLI). `dolly import` with dependency scan, `.blend` relinking and headless verification. `served`, `the_stranger` and `poc_mystery_remake` are imported to `dolly-dev/` as revision 1; a partial download of `sh010` opens with every link resolved. Real S3 enforces the conditional head and revision writes. |
-| 1 | Storage and backend | **Done 2026-12-18.** `backend/` Django 5.2 + DRF, configured only by env vars. Postgres 16 (docker compose, port 5433) is a rebuildable index of S3 (`manage.py reindex`, idempotent; a rebuild from scratch matches). Per-project `info.json` in S3 records the owning org. Session login/logout with CSRF; `Org`/`Membership` scoping on every project query. Read API: projects, revisions, files, per-area summary. `manage.py adduser`. The prod image (`backend/Dockerfile`) builds and reindexes from inside compose. Changesets and the job event log move to phases 2 and 5, where they're first used. |
+| 0 | Repo and migration | **Done 2026-12-17.** `core/` (`dolly_core`: storage + importer + `dolly` CLI). `dolly import` with dependency scan, `.blend` relinking and headless verification. `served`, `the_stranger` and `poc_mystery_remake` are imported (blobs in `dolly-dev/`, revision 1 in Postgres); a partial download of `sh010` opens with every link resolved. |
+| 1 | Storage and backend | **Done 2026-12-18.** `backend/` Django 5.2 + DRF, configured only by env vars, with Postgres 16 (docker compose, port 5433, container `dolly-db`). Postgres holds projects, orgs and revisions (path → hash per file). Commits lock the project row and reject stale heads and missing blobs; tested with two concurrent writers. `manage.py import_project` (stage, verify, upload blobs, record revision 1) and `adduser`. Session login/logout with CSRF, org scoping on every project query, and a read API for projects, revisions, files and a per-area summary. Nightly `pg_dump` backup to S3 via launchd; restore tested. The prod image (`backend/Dockerfile`) builds. |
 | 2 | Shell and Jobs | Projects view, project shell (rail, top bar, Meta), Jobs view, SQS consumer, SSE, heartbeats and stuck detection |
 | 3 | Screenplay | `Screenplay` model, Scrivener and FDX import with per-scene diff, Script view (screenplay reader, beat sheet) |
 | 4 | Blender workers + Scene sheet | Materialise, cache volume, thumbnails; `scene.extract_sheet`, `derive.glb`, `derive.plan`, warm `render.look_frame`, `render.playblast`; Scenes list |
@@ -780,11 +794,11 @@ Throwaway work in `scratch/`, not Dolly code.
 
 ## 15. Success criteria
 
-- Both milestones (section 12) work end to end, the second with the laptop closed in the middle.
+- Both milestones (section 12) work end to end.
 - Scrubbing Draft feels instant, and a Look frame arrives in under ~10 s with a warm worker.
 - An edit applied from the web UI and opened in desktop Blender matches exactly what Draft and Look showed.
 - Every change is reversible from the UI, per scene, character, setting or style.
-- Deleting the local Postgres and running `dolly reindex` restores everything.
+- The nightly Postgres backup restores cleanly. Restore was tested on 2026-12-18 and matched row for row.
 - Imported projects open headlessly with every library link resolved.
 - Approved scene edits reach Scrivener with a "Before Dolly" snapshot and no corruption, across repeated round-trips.
 - The same container images run locally and on ECS with only env-var changes.

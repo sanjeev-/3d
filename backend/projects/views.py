@@ -13,7 +13,7 @@ class ProjectSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Project
-        fields = ["slug", "title", "org", "head_revision", "indexed_at"]
+        fields = ["slug", "title", "org", "head_revision", "created", "updated"]
 
 
 class RevisionSerializer(serializers.ModelSerializer):

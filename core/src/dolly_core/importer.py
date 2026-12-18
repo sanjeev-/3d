@@ -1,4 +1,4 @@
-"""Import a legacy ``projects/<name>/`` folder into Dolly's layout, then (optionally) upload it as revision 1.
+"""Import a legacy ``projects/<name>/`` folder into Dolly's layout, then (optionally) upload its files.
 
 Steps:
 1. Plan: map every file to its Dolly path (``LAYOUT_RULES``); skip junk.
@@ -9,7 +9,7 @@ Steps:
    new location.
 5. Verify: open each staged .blend headlessly; every linked library must resolve and no dependency that existed
    before the import may be missing after it.
-6. Commit (optional): upload blobs and write revision 1 with the import report in its metadata.
+6. Upload (optional): put every staged file in S3 as a blob; the backend records revision 1 in Postgres.
 """
 from __future__ import annotations
 
@@ -214,19 +214,10 @@ def project_title(staging: Path, project: str) -> str:
     return project.replace("_", " ").title()
 
 
-def commit(store, project: str, staging: Path, rep: ImportReport, log=print):
-    """Upload the staged tree and write revision 1."""
+def upload(store, staging: Path, rep: ImportReport, log=print) -> dict:
+    """Upload the staged tree's files as blobs. Returns {path: hash}; the caller records the revision in Postgres."""
     if rep.problems:
-        raise RuntimeError("refusing to commit an import with problems:\n" + "\n".join(rep.problems))
-    files, uploaded = {}, 0
-    for p in sorted(staging.rglob("*")):
-        if not p.is_file() or p.name == ".dolly-import.json":
-            continue
-        h, up = store.put_file(p)
-        files[p.relative_to(staging).as_posix()] = h
-        uploaded += up
-    report_hash = store.put_bytes((staging / ".dolly-import.json").read_bytes())
-    rev = store.commit(project, files, f"Import from projects/{project}", author="dolly import",
-                       expected_parent=None, meta={"import_report": report_hash})
-    log(f"committed {project} revision {rev.revision}: {len(files)} files, {uploaded} new blobs uploaded")
-    return rev
+        raise RuntimeError("refusing to upload an import with problems:\n" + "\n".join(rep.problems))
+    files, uploaded = store.upload_tree(staging, skip={".dolly-import.json"})
+    log(f"uploaded {uploaded} new blobs ({len(files)} files)")
+    return files

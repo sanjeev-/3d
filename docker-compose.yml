@@ -4,6 +4,7 @@
 services:
   db:
     image: postgres:16.6
+    container_name: dolly-db     # fixed name: the nightly backup runs outside the repo (macOS blocks launchd from ~/Documents)
     environment:
       POSTGRES_DB: dolly
       POSTGRES_USER: dolly

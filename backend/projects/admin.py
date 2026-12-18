@@ -5,7 +5,7 @@ from .models import Project, Revision
 
 @admin.register(Project)
 class ProjectAdmin(admin.ModelAdmin):
-    list_display = ("slug", "title", "org", "head_revision", "indexed_at")
+    list_display = ("slug", "title", "org", "head_revision", "updated")
 
 
 @admin.register(Revision)

@@ -1,0 +1,19 @@
+#!/bin/zsh
+# Back up Dolly's local Postgres (docker compose service "db") to S3. Postgres is the source of truth for projects,
+# revisions, accounts and jobs, so this matters. Run nightly by a launchd agent. macOS won't let launchd read ~/Documents, so tools/install-dolly-backup copies
+# this script to ~/.local/share/dolly/ and installs the agent.
+#   tools/dolly-backup-db            # back up now
+#   tools/dolly-backup-db --list     # list backups
+# Restore:  aws s3 cp s3://12thststudio-3d/dolly-dev/backups/<file> - --profile dolly-dev | gunzip | \
+#           docker exec -i dolly-db psql -U dolly -d dolly
+set -euo pipefail
+export PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"
+dest="s3://12thststudio-3d/dolly-dev/backups"
+if [[ "${1:-}" == "--list" ]]; then exec aws s3 ls "$dest/" --profile dolly-dev; fi
+if [[ "$(docker inspect -f '{{.State.Running}}' dolly-db 2>/dev/null)" != "true" ]]; then
+  echo "$(date '+%F %T') skip: Dolly's Postgres isn't running" ; exit 0
+fi
+name="dolly-db-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+docker exec -i dolly-db pg_dump -U dolly -d dolly --clean --if-exists | gzip -9 | \
+  aws s3 cp - "$dest/$name" --profile dolly-dev --only-show-errors
+echo "$(date '+%F %T') backed up $dest/$name"

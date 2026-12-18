@@ -1,16 +1,16 @@
-"""Postgres index of what lives in S3. Every row here can be rebuilt with ``manage.py reindex``; never treat it as the
-source of truth."""
+"""Projects and their revisions. Postgres is the source of truth; S3 holds the file contents (blobs) by hash."""
 from django.db import models
 
 from accounts.models import Org
 
 
 class Project(models.Model):
-    slug = models.SlugField(primary_key=True, max_length=100)    # = the S3 project id
+    slug = models.SlugField(primary_key=True, max_length=100)
     org = models.ForeignKey(Org, on_delete=models.PROTECT, related_name="projects")
     title = models.CharField(max_length=200)
     head_revision = models.PositiveIntegerField(null=True)
-    indexed_at = models.DateTimeField(auto_now=True)
+    created = models.DateTimeField(auto_now_add=True)
+    updated = models.DateTimeField(auto_now=True)
 
     def __str__(self):
         return self.slug
@@ -22,7 +22,7 @@ class Revision(models.Model):
     parent = models.PositiveIntegerField(null=True)
     message = models.TextField()
     author = models.CharField(max_length=200)
-    created = models.DateTimeField()
+    created = models.DateTimeField(auto_now_add=True)
     file_count = models.PositiveIntegerField()
     meta = models.JSONField(default=dict)
 
