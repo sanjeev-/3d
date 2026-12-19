@@ -1,8 +1,10 @@
 # Overnight backlog
 
-The nightly cloud routine ("Dolly overnight", 1:00 AM New York) reads this file, picks the top three tasks it can
-finish and verify on its own, does them, and writes a morning report as a Claude Doc. Edit this list freely: reorder
-it, add tasks, or move something to **Not overnight** to keep the routine off it.
+The nightly cloud routine ("Dolly overnight", 1:00 AM New York) reads this file, starts with the top three tasks it
+can finish and verify on its own, then keeps working down the list all night: until the list runs out, it hits a
+usage limit, or 7:30 AM, when it writes the morning report as a Claude Doc. Edit this list freely: reorder it, add
+tasks, or move something to **Not overnight** to keep the routine off it. Keep the Ready list stocked: an empty list
+ends the night early.
 
 A task is eligible only if it can be done and tested in a cloud sandbox with just this repository: no Blender, no
 Modal, no AWS, no local Postgres data, no staged project files, and no creative decisions (see DOLLY.md section 3).
