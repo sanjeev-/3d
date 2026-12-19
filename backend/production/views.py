@@ -162,7 +162,8 @@ def blob(request, slug, h):
     owned = (RevisionFile.objects.filter(revision__project=p, sha256=h).exists()
              or DerivedFile.objects.filter(project=p, blob=h).exists()
              or ChangesetItem.objects.filter(Q(preview_before=h) | Q(preview_after=h) | Q(new_hash=h), changeset__project=p).exists()
-             or Render.objects.filter(Q(outputs__mp4=h) | Q(outputs__mov=h) | Q(outputs__poster=h) | Q(outputs__wav=h), project=p).exists())
+             or Render.objects.filter(Q(outputs__mp4=h) | Q(outputs__mov=h) | Q(outputs__poster=h) | Q(outputs__wav=h), project=p).exists()
+             or _in_review(p, h))
     if not owned:
         return Response(status=status.HTTP_404_NOT_FOUND)
     store = store_from_env()
@@ -178,6 +179,17 @@ def blob(request, slug, h):
     kinds = {"mp4": "video/mp4", "mov": "video/quicktime", "wav": "audio/wav", "mp3": "audio/mpeg", "m4a": "audio/mp4",
              "json": "application/json", "csv": "text/csv", "png": "image/png", "jpg": "image/jpeg"}
     return HttpResponseRedirect(store.presigned_url(h, content_type=kinds.get(request.query_params.get("as", ""))))
+
+
+def _in_review(p, h) -> bool:
+    """A review render (videos, stills, expressions) of this project."""
+    from .models import Review
+    for r in Review.objects.filter(project=p).only("renders"):
+        rd = r.renders or {}
+        if h in (rd.get("videos") or {}).values() or h in (rd.get("expressions") or {}).values() \
+                or any(h in v for v in (rd.get("stills") or {}).values()):
+            return True
+    return False
 
 
 # ---------- scenes (phase 4a) ----------
@@ -794,3 +806,73 @@ def scene_export(request, slug, scene_id):
     fps = shots[0]["fps"] if shots else 24
     return Response({"project": p.slug, "title": p.title, "scene": {"id": str(sc.dolly_id), "order": sc.order, "heading": sc.heading},
                      "fps": fps, "shots": shots, "missing": missing})
+
+
+# ---------- character review (base models first) ----------
+REVIEW_TARGET = re.compile(r"^(style/base|characters)/[-\w]+$")
+
+
+def review_dict(r):
+    rj, aj = r.render_job, r.ai_job
+    state = ("approved" if r.approved_at else "reviewed" if r.ai.get("verdict") else
+             "failed" if (rj and rj.status == "failed") or (aj and aj.status == "failed") else
+             "reviewing" if aj else "rendering")
+    return {"id": r.id, "target": r.target, "blend_hash": r.blend_hash, "notes": r.notes, "renders": r.renders, "ai": r.ai,
+            "state": state, "created": r.created, "approved_by": r.approved_by.username if r.approved_by else None,
+            "approved_at": r.approved_at, "error": (rj.error if rj and rj.status == "failed" else "") or (aj.error if aj and aj.status == "failed" else ""),
+            "message": (aj.last_message if aj else rj.last_message if rj else ""), "progress": (aj or rj).progress if (aj or rj) else None}
+
+
+@api_view(["GET", "POST"])
+def reviews(request, slug):
+    """GET ?target=style/base/adult: its reviews, newest first, and whether the current version is reviewed.
+    POST {"target", "notes"?}: review the current version (renders, then the AI review)."""
+    from .models import Review
+    from .review import blend_of
+    p = project_for(request, slug)
+    target = request.data.get("target") if request.method == "POST" else request.query_params.get("target", "")
+    if not REVIEW_TARGET.match(target or ""):
+        return Response({"detail": "target is style/base/<type> or characters/<slug>"}, status=status.HTTP_400_BAD_REQUEST)
+    if request.method == "POST":
+        try:
+            job = start_job(p, "review.render", user=request.user, target=target)
+        except ValueError as err:
+            return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+        Review.objects.create(project=p, target=target, blend_hash=job.params["blend_hash"], notes=str(request.data.get("notes", ""))[:2000],
+                              render_job=job)
+    files = files_at(p) if p.head_revision else {}
+    current = files.get(blend_of(target))
+    rows = [dict(review_dict(r), current=r.blend_hash == current)
+            for r in Review.objects.filter(project=p, target=target).select_related("render_job", "ai_job", "approved_by")[:20]]
+    return Response({"target": target, "current": current, "reviews": rows},
+                    status=status.HTTP_201_CREATED if request.method == "POST" else status.HTTP_200_OK)
+
+
+@api_view(["POST"])
+def review_approve(request, slug, review_id):
+    from .models import Review
+    from .review import approve
+    p = project_for(request, slug)
+    r = get_object_or_404(Review, project=p, pk=review_id)
+    try:
+        rev = approve(r, request.user)
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_409_CONFLICT)
+    return Response({"revision": rev, "review": review_dict(r)})
+
+
+@api_view(["POST"])
+def review_fix(request, slug, review_id):
+    """{"issues": [indexes], "extra"?, "provider"?}: an agent job that fixes the chosen issues (a change you review)."""
+    from .models import Review
+    from .review import fix_instructions
+    p = project_for(request, slug)
+    r = get_object_or_404(Review, project=p, pk=review_id)
+    try:
+        text = fix_instructions(r, [int(i) for i in request.data.get("issues", [])], str(request.data.get("extra", "")))
+        provider = request.data.get("provider") or {"kind": "claude_code"}
+        job = start_job(p, "agent.character", user=request.user, target=r.target, provider=provider.get("kind", ""),
+                        params={"instructions": text, "provider": provider, "review": r.id})
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)

@@ -28,7 +28,7 @@ def store(monkeypatch):
         s3 = boto3.client("s3", region_name="us-east-1")
         s3.create_bucket(Bucket="dolly-test-bucket")
         st = Store(s3, "dolly-test-bucket", "t/")
-        for mod in ("production.views", "production.builders", "production.shots", "production.style", "production.performance", "production.helper", "screenplay.views", "changes.views"):
+        for mod in ("production.views", "production.builders", "production.shots", "production.style", "production.performance", "production.helper", "production.review", "screenplay.views", "changes.views"):
             monkeypatch.setattr(f"{mod}.store_from_env", lambda: st)
         yield st
 

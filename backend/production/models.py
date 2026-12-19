@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 from jobs.models import Job
@@ -60,6 +61,25 @@ class Render(models.Model):
     fps = models.FloatField(default=24)
     job = models.ForeignKey(Job, null=True, on_delete=models.SET_NULL)
     outputs = models.JSONField(default=dict, blank=True)     # mp4, mov, wav, poster, gpus, mov_bytes
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created"]
+
+
+class Review(models.Model):
+    """A review of one version of a base model or character (VISION.md: the realism standard): review renders, the
+    AI reviewer's notes, and the filmmaker's approval of that version as the look."""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="reviews")
+    target = models.CharField(max_length=200, db_index=True)    # style/base/<type> | characters/<slug>
+    blend_hash = models.CharField(max_length=64)               # the version reviewed
+    notes = models.TextField(blank=True)                       # the filmmaker's notes for the reviewer
+    render_job = models.ForeignKey(Job, null=True, on_delete=models.SET_NULL, related_name="+")
+    ai_job = models.ForeignKey(Job, null=True, on_delete=models.SET_NULL, related_name="+")
+    renders = models.JSONField(default=dict, blank=True)       # videos, stills, expressions, report
+    ai = models.JSONField(default=dict, blank=True)            # verdict, summary, scores, issues, strengths, usage
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    approved_at = models.DateTimeField(null=True, blank=True)
     created = models.DateTimeField(auto_now_add=True)
 
     class Meta:

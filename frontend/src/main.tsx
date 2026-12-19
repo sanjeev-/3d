@@ -14,6 +14,7 @@ import { ProductionDetail, ProductionList } from "./pages/Production";
 import { SceneWorkspace, ScenesList } from "./pages/Scenes";
 import { ShotEditor } from "./pages/Shots";
 import Style from "./pages/Style";
+import CharacterReview from "./pages/CharacterReview";
 
 const qc = new QueryClient({
   defaultOptions: { queries: { retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2, staleTime: 10_000 } },
@@ -55,6 +56,8 @@ function App() {
         <Route path="sets" element={<ProductionList area="sets" />} />
         <Route path="sets/:item" element={<ProductionDetail area="sets" />} />
         <Route path="style" element={<Style />} />
+        <Route path="style/base/:type" element={<CharacterReview />} />
+        <Route path="characters/:item/review" element={<CharacterReview />} />
         <Route path="jobs" element={<Jobs />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

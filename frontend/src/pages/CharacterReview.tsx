@@ -1,0 +1,190 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useParams } from "react-router-dom";
+import { api, blobUrl } from "../api";
+import OpenInBlender from "../OpenInBlender";
+import Review from "../Review";
+import { useJobStream } from "../useJobStream";
+
+type Issue = { aspect: string; severity: "high" | "medium" | "low"; where: string; what: string; fix: string };
+type ReviewRow = {
+  id: number; target: string; blend_hash: string; notes: string; state: "rendering" | "reviewing" | "reviewed" | "approved" | "failed";
+  current: boolean; created: string; approved_by: string | null; error: string; message: string; progress: number | null;
+  renders: { videos?: Record<string, string>; stills?: Record<string, string[]>; expressions?: Record<string, string>; report?: { skipped?: Record<string, string>; height_m?: number }; talk_line?: string };
+  ai: { verdict?: "reads_as_human" | "close" | "not_yet"; summary?: string; scores?: Record<string, number>; issues?: Issue[]; strengths?: string[] };
+};
+type Data = { target: string; current: string | null; reviews: ReviewRow[] };
+const VERDICT = { reads_as_human: "Reads as human", close: "Close", not_yet: "Not yet" };
+const BUSY = ["rendering", "reviewing"];
+const EXPR_ORDER = ["neutral", "smile", "talk", "blink", "surprise", "frown"];
+
+/** Review a base model (or a character): renders, the AI reviewer's notes, fixes you choose, and approval. */
+export default function CharacterReview() {
+  const { slug = "", type, item } = useParams();
+  const target = type ? `style/base/${type}` : `characters/${item}`;
+  const name = (type ?? item ?? "").replace(/_/g, " ");
+  const qc = useQueryClient();
+  useJobStream(true);
+  const q = useQuery({ queryKey: ["reviews", slug, target], queryFn: () => api<Data>(`/projects/${slug}/reviews/?target=${encodeURIComponent(target)}`),
+    refetchInterval: (x) => (x.state.data?.reviews.some((r) => BUSY.includes(r.state)) ? 5000 : false) });
+  const [notes, setNotes] = useState("");
+  const start = useMutation({ mutationFn: () => api<Data>(`/projects/${slug}/reviews/`, { json: { target, notes } }),
+    onSuccess: (d) => { qc.setQueryData(["reviews", slug, target], d); setNotes(""); setSel(null); } });
+  const [sel, setSel] = useState<number | null>(null);
+  const [cmp, setCmp] = useState<number | null>(null);
+  const d = q.data;
+  if (!d) return null;
+  const r = d.reviews.find((x) => x.id === sel) ?? d.reviews[0];
+  const other = d.reviews.find((x) => x.id === cmp);
+  const back = type ? "../../.." : "..";
+  return (
+    <div style={{ maxWidth: 1320 }}>
+      <div className="section-head">
+        <div><Link to={back} relative="path" className="mono">← {type ? "Style" : "Character"}</Link>
+          <h2 style={{ marginTop: 6, textTransform: "capitalize" }}>{name}{type && <span className="muted" style={{ fontSize: 22 }}> · base model review</span>}</h2></div>
+        <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+          {d.current && <OpenInBlender slug={slug} path={type ? `${target}.blend` : `${target}/${item}.blend`} />}
+        </div>
+      </div>
+      <p className="muted" style={{ marginTop: 0 }}>Judged against the cel-shaded style, not photorealism: does it read as human, with studio polish?
+        Fixes only happen if you choose them, and arrive as changes you review.</p>
+
+      <section className="panel" style={{ padding: 16, marginBottom: 20, display: "grid", gridTemplateColumns: "1fr auto", gap: 12, alignItems: "center" }}>
+        <textarea className="notes" style={{ minHeight: 44, margin: 0 }} placeholder="Notes for the reviewer (optional), e.g. “check the hands and the walk's foot contact”"
+          value={notes} onChange={(e) => setNotes(e.target.value)} />
+        <button className="btn btn-primary" disabled={start.isPending || d.reviews.some((x) => x.current && BUSY.includes(x.state))} onClick={() => start.mutate()}>
+          Review this version</button>
+        {(start.error as Error | null) && <p className="error" style={{ gridColumn: "1 / 3", margin: 0 }}>{(start.error as Error).message}</p>}
+        <span className="muted" style={{ fontSize: 13, gridColumn: "1 / 3" }}>Turntable, expressions, a walk and a talking close-up are rendered in EEVEE (about 10 minutes,
+          roughly $0.15–0.25 on Modal), then Claude reviews them against your references.</span>
+      </section>
+
+      {!r ? <p className="muted">No reviews yet.</p> : <>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 14, flexWrap: "wrap" }}>
+          <select className="select" value={r.id} onChange={(e) => setSel(+e.target.value)} aria-label="Review">
+            {d.reviews.map((x) => <option key={x.id} value={x.id}>{new Date(x.created).toLocaleString()}{x.current ? " · current version" : ""}{x.approved_by ? " · approved" : ""}</option>)}
+          </select>
+          {d.reviews.length > 1 && <select className="select" value={cmp ?? ""} onChange={(e) => setCmp(e.target.value ? +e.target.value : null)} aria-label="Compare with">
+            <option value="">Compare with…</option>
+            {d.reviews.filter((x) => x.id !== r.id).map((x) => <option key={x.id} value={x.id}>{new Date(x.created).toLocaleString()}</option>)}
+          </select>}
+          <span className="chip">{BUSY.includes(r.state) ? <><span className="dot ink pulse" />{r.state === "rendering" ? "Rendering" : "Claude is reviewing"}{r.message ? ` · ${r.message}` : ""}</>
+            : r.state === "failed" ? <><span className="dot" />Failed</> : r.approved_by ? <><span className="dot ink" />Approved by {r.approved_by}</>
+            : <><span className="dot ink" />{VERDICT[r.ai.verdict ?? "not_yet"]}</>}</span>
+          {!r.current && <span className="muted" style={{ fontSize: 13 }}>This review is of an earlier version.</span>}
+        </div>
+        {r.error && <p className="error">{r.error}</p>}
+        {r.ai.summary && <Verdict r={r} />}
+        <Media slug={slug} r={r} other={other} />
+        {r.ai.issues && <Issues slug={slug} r={r} target={target} onDone={() => qc.invalidateQueries({ queryKey: ["changesets"] })} />}
+        {r.ai.verdict && r.current && !r.approved_by && <Approve slug={slug} r={r} target={target} />}
+      </>}
+      <div style={{ marginTop: 24 }}><Review slug={slug} target={target} /></div>
+    </div>
+  );
+}
+
+function Verdict({ r }: { r: ReviewRow }) {
+  return (
+    <section className="panel" style={{ padding: 16, marginBottom: 20, display: "grid", gridTemplateColumns: "minmax(0, 1.2fr) minmax(0, 1fr)", gap: 24 }}>
+      <div>
+        <span className="label">VERDICT</span>
+        <h3 style={{ margin: "2px 0 8px" }}>{VERDICT[r.ai.verdict ?? "not_yet"]}</h3>
+        <p style={{ margin: 0 }}>{r.ai.summary}</p>
+        {r.ai.strengths?.length ? <p className="muted" style={{ fontSize: 13 }}>Working: {r.ai.strengths.join("; ")}</p> : null}
+      </div>
+      <div style={{ display: "grid", gap: 6 }}>
+        {Object.entries(r.ai.scores ?? {}).map(([k, v]) => (
+          <div key={k} style={{ display: "grid", gridTemplateColumns: "150px 1fr 28px", gap: 8, alignItems: "center", fontSize: 13 }}>
+            <span style={{ textTransform: "capitalize" }}>{k.replace(/_/g, " ")}</span>
+            <span style={{ height: 6, borderRadius: 3, background: "var(--paper)", position: "relative" }}>
+              <span style={{ position: "absolute", inset: 0, width: `${v * 10}%`, borderRadius: 3, background: v >= 8 ? "var(--ink)" : v >= 6 ? "var(--lead)" : "var(--marigold)" }} /></span>
+            <span className="mono">{v}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Media({ slug, r, other }: { slug: string; r: ReviewRow; other?: ReviewRow }) {
+  const vid = (x: ReviewRow, k: string) => x.renders.videos?.[k]
+    ? <video key={x.id + k} controls loop muted autoPlay playsInline src={blobUrl(slug, x.renders.videos[k], "mp4")} style={{ width: "100%", borderRadius: "var(--radius-view)", background: "#1d1c1a" }} />
+    : <div className="muted" style={{ fontSize: 13, padding: 20, border: "1px dashed var(--chalk)", borderRadius: "var(--radius-view)" }}>{x.renders.report?.skipped?.[k] ?? (BUSY.includes(x.state) ? "Rendering…" : "—")}</div>;
+  const rows = other ? [r, other] : [r];
+  return (
+    <section style={{ marginBottom: 20 }}>
+      {rows.map((x, i) => (
+        <div key={x.id} style={{ marginBottom: 16 }}>
+          {other && <span className="label">{i === 0 ? "THIS REVIEW" : "COMPARED WITH"} · {new Date(x.created).toLocaleString()}</span>}
+          <div style={{ display: "grid", gridTemplateColumns: "0.75fr 1.35fr 1fr", gap: 12, alignItems: "start" }}>
+            <div><span className="label">TURNTABLE</span>{vid(x, "turntable")}</div>
+            <div><span className="label">WALK</span>{vid(x, "walk")}</div>
+            <div><span className="label">TALK</span>{vid(x, "talk")}{x.renders.talk_line && <p className="muted" style={{ fontSize: 12 }}>“{x.renders.talk_line}”</p>}</div>
+          </div>
+          <span className="label" style={{ marginTop: 12, display: "block" }}>EXPRESSIONS</span>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 8 }}>
+            {Object.entries(x.renders.expressions ?? {}).sort(([a], [b]) => EXPR_ORDER.indexOf(a) - EXPR_ORDER.indexOf(b)).map(([k, h]) => (
+              <figure key={k} style={{ margin: 0 }}><img src={blobUrl(slug, h, "png")} alt={`${k} expression`} style={{ width: "100%", borderRadius: 8, border: "var(--hairline)" }} />
+                <figcaption className="mono" style={{ fontSize: 11, textAlign: "center" }}>{k}</figcaption></figure>
+            ))}
+            {!Object.keys(x.renders.expressions ?? {}).length && <span className="muted" style={{ fontSize: 13 }}>{x.renders.report?.skipped?.expressions ?? (BUSY.includes(x.state) ? "Rendering…" : "—")}</span>}
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function Issues({ slug, r, target, onDone }: { slug: string; r: ReviewRow; target: string; onDone: () => void }) {
+  const [picked, setPicked] = useState<number[]>([]);
+  const [extra, setExtra] = useState("");
+  const fix = useMutation({ mutationFn: () => api(`/projects/${slug}/reviews/${r.id}/fix/`, { json: { issues: picked, extra } }),
+    onSuccess: () => { setPicked([]); onDone(); } });
+  const issues = r.ai.issues ?? [];
+  const order = { high: 0, medium: 1, low: 2 };
+  return (
+    <section className="panel" style={{ padding: 16, marginBottom: 20 }}>
+      <span className="label">ISSUES · {issues.length}</span>
+      {issues.length === 0 && <p className="muted">None found.</p>}
+      <table className="table"><tbody>
+        {issues.map((it, i) => ({ it, i })).sort((a, b) => order[a.it.severity] - order[b.it.severity]).map(({ it, i }) => (
+          <tr key={i}>
+            <td style={{ width: 28, verticalAlign: "top" }}><input type="checkbox" checked={picked.includes(i)} aria-label={`Fix: ${it.what}`}
+              onChange={(e) => setPicked(e.target.checked ? [...picked, i] : picked.filter((x) => x !== i))} /></td>
+            <td style={{ width: 90, verticalAlign: "top" }}><span className="chip"><span className={`dot ${it.severity === "high" ? "" : it.severity === "medium" ? "pencil" : "ink"}`} />{it.severity}</span></td>
+            <td style={{ whiteSpace: "normal" }}>
+              <div style={{ color: "var(--ink)" }}>{it.what}</div>
+              <div className="muted" style={{ fontSize: 13 }}>{it.aspect.replace(/_/g, " ")} · {it.where}</div>
+              <div style={{ fontSize: 13, marginTop: 4 }}>Fix: {it.fix}</div>
+            </td>
+          </tr>
+        ))}
+      </tbody></table>
+      {issues.length > 0 && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 10, marginTop: 10 }}>
+          <input className="input" value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="Anything to add for the agent (optional)" />
+          <button className="btn" disabled={!picked.length || fix.isPending || !r.current} onClick={() => fix.mutate()}
+            title={r.current ? "Claude Code makes the chosen fixes on this file; you review the result" : "This review is of an earlier version"}>
+            Fix {picked.length || ""} with agent</button>
+        </div>
+      )}
+      {(fix.error as Error | null) && <p className="error">{(fix.error as Error).message}</p>}
+      {fix.isSuccess && <p className="muted" style={{ fontSize: 13 }}>The agent is working; its change appears below for review. Then review the new version.</p>}
+      <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>Target: {target}</p>
+    </section>
+  );
+}
+
+function Approve({ slug, r, target }: { slug: string; r: ReviewRow; target: string }) {
+  const qc = useQueryClient();
+  const m = useMutation({ mutationFn: () => api(`/projects/${slug}/reviews/${r.id}/approve/`, { json: {} }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["reviews", slug, target] }) });
+  return (
+    <section className="panel" style={{ padding: 16, display: "flex", gap: 14, alignItems: "center" }}>
+      <span style={{ flex: 1 }}>Happy with this version? Approving records it as the approved look{target.startsWith("style/") ? " of this base model, the starting point for new characters" : ""}.</span>
+      <button className="btn btn-primary" disabled={m.isPending} onClick={() => m.mutate()}>Approve this version</button>
+      {(m.error as Error | null) && <span className="error">{(m.error as Error).message}</span>}
+    </section>
+  );
+}

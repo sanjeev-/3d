@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { api, blobUrl, upload } from "../api";
 import { useJobStream } from "../useJobStream";
 import OpenInBlender from "../OpenInBlender";
@@ -125,6 +125,7 @@ export default function Style() {
                     <span className="muted" style={{ fontSize: 14 }}>{b.previewing ? "Rendering a preview…" : "No preview"}</span></div>}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
                 <h3 style={{ fontSize: 20 }}>{b.type}</h3>
+                <Link className="btn btn-text" to={`base/${b.type}`}>Review</Link>
                 <OpenInBlender slug={slug} path={b.path} label="Open" />
                 <button className="btn btn-text" onClick={() => window.confirm(`Remove the ${b.type} base model? Characters made from it keep their copy.`) && remove.mutate(b.path)}>Remove</button>
               </div>

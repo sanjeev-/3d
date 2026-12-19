@@ -43,27 +43,30 @@ VISION.md: Dolly proposes, the filmmaker approves; nothing is created automatica
 8. **Continuity checks (data level).** From the shots' Scene sheets: a character's wardrobe (character file version)
    changing between consecutive shots of a scene, a character appearing or vanishing mid-scene against the script's
    shot list, time of day differing from the scene heading. Report only. Backend + tests.
-9. **Script doctor: "Approve all like this".** Script → Check lists the same fix many times (8 camera directions
+9. **Review history.** On a base model's or character's Review page, a small chart of the aspect scores across its
+   reviewed versions (oldest to newest), so iteration shows progress; and on Style, each base model's latest verdict
+   and whether its current version is approved. From existing Review rows. Backend + frontend + tests.
+10. **Script doctor: "Approve all like this".** Script → Check lists the same fix many times (8 camera directions
    formatted as action in scene 1). Add one button per group (same kind and same before → after type) that approves
    them all, with an undo. Backend endpoint + test, frontend button.
-10. **Face takes on the timeline.** Show each applied Live Link Face take as a clip on its character's lane (start
+11. **Face takes on the timeline.** Show each applied Live Link Face take as a clip on its character's lane (start
    frame and length from performance.json and the take's frame count), like the Dialogue track. Backend: store the
    applied range when a perf.apply job finishes; frontend: a track; tests.
-11. **Phase 10, part 1: production config.** A production Dockerfile for the backend (gunicorn, collectstatic), a
+12. **Phase 10, part 1: production config.** A production Dockerfile for the backend (gunicorn, collectstatic), a
    frontend build stage served as static files, `docker-compose.prod.yml`, and a production settings check
    (`manage.py check --deploy` clean with env vars documented in docs/DEPLOY.md). No cloud resources are created.
-12. **Phase 10, part 2: Terraform (written, not applied).** `infra/terraform/` for ECS Fargate (backend + consumer),
+13. **Phase 10, part 2: Terraform (written, not applied).** `infra/terraform/` for ECS Fargate (backend + consumer),
    RDS Postgres, an ALB, S3 bucket policy and the SQS queues, with variables and outputs. Must pass `terraform fmt
    -check` and `terraform validate` (install Terraform in the sandbox). Never run `apply` or `plan` against AWS.
-13. **Phase 10, part 3: GitHub Actions CI.** Run core, backend (Postgres service container) and frontend
+14. **Phase 10, part 3: GitHub Actions CI.** Run core, backend (Postgres service container) and frontend
    (tsc + vite build) on every push; build the backend image on main. No deploy step yet.
-14. **Scenes list: tidy the status column.** Long "what's missing" messages wrap into tall rows; show a short label
+15. **Scenes list: tidy the status column.** Long "what's missing" messages wrap into tall rows; show a short label
    ("needs Mira's .blend") with the full text in a tooltip. Frontend only.
-15. **Golden-image style check, part 1 (no rendering).** The comparison itself: given two PNGs, a perceptual
+16. **Golden-image style check, part 1 (no rendering).** The comparison itself: given two PNGs, a perceptual
    difference score and a heat-map PNG (numpy only), plus the data model and API for "approved reference stills"
    per character/set view. Rendering the comparisons is a later daytime task. Core + backend tests with synthetic
    images.
-16. **Test gaps.** Add tests where the suites are thin: the Mac helper's checkout/save rules against a fake API
+17. **Test gaps.** Add tests where the suites are thin: the Mac helper's checkout/save rules against a fake API
    (core), Timeline edit conversion (`toEdits`), and the Resolve FCPXML for 23.976 fps.
 
 ## Not overnight (needs the Mac, Modal, Blender or a decision)

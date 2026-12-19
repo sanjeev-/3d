@@ -36,7 +36,9 @@ def agent(project, target, params):
     params["base_revision"] = project.head_revision
     if params.get("rebase_to"):
         params["instructions"] = REBASE.format(base=entry["spec"]["base"]["path"])
-    return {"kind": kind, "target": entry["blend"], "inputs": inputs_for(files, kind, slug), "spec": entry["spec"],
+    inputs = ({p: h for p, h in files.items() if p.startswith("style/")} if target.startswith("style/base/")
+              else inputs_for(files, kind, slug))
+    return {"kind": kind, "target": entry["blend"], "inputs": inputs, "spec": entry["spec"],
             "instructions": params.get("instructions", ""), "style_guide": style_guide(files, store),
             "provider": params.get("provider") or {"kind": "claude_code"}, "control": params.get("control") or "scripts"}
 
@@ -251,3 +253,18 @@ def render_shot(project, target, params):
         raise ValueError("The shot's frame range is empty.")
     params.update(shot=shot, quality=quality, source=src, first=first, last=last, fps=sh.get("fps", 24))
     return {"target": entry["blend"], "inputs": inputs, "first": first, "last": last, "fps": sh.get("fps", 24), "quality": quality}
+
+
+def review_render(project, target, params):
+    from .review import blend_of, inputs_for_target
+    files = files_at(project)
+    path = blend_of(target)
+    if path not in files:
+        raise ValueError(f"{target} has no .blend file yet.")
+    params["blend_hash"] = files[path]
+    return {"target": path, "inputs": inputs_for_target(files, target), "turntable_frames": int(params.get("turntable_frames", 72)),
+            "walk_frames": int(params.get("walk_frames", 120))}
+
+
+def review_ai(project, target, params):
+    return {"images": params["images"], "refs": params.get("refs", []), "name": params["name"], "notes": params.get("notes", "")}

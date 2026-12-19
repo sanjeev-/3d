@@ -34,7 +34,7 @@ def _close_if_done(cs: Changeset):
 def _refresh_preview(project, target: str, path: str, user):
     """An approved character/set .blend gets a fresh preview, and a shot its sheet and Draft, so pages never show the
     old version."""
-    if not path.endswith(".blend") or not target.startswith(("characters/", "settings/", "scenes/")):
+    if not path.endswith(".blend") or not target.startswith(("characters/", "settings/", "scenes/", "style/base/")):
         return
     from jobs.services import start_job
     kind = "derive.scene" if target.startswith("scenes/") else "derive.preview"   # a shot gets its sheet and Draft again

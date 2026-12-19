@@ -155,6 +155,7 @@ export function ProductionDetail({ area }: { area: Area }) {
         <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
           <span className="mono">{it.blend ?? "spec only"}{it.in_script ? ` · scenes ${it.in_script.scenes.map((n) => n + 1).join(", ")}` : ""}</span>
           {it.blend && <OpenInBlender slug={slug} path={it.blend} />}
+          {it.blend && area === "characters" && <Link className="btn btn-text" to="review">Review realism</Link>}
         </div>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: area === "sets" ? "minmax(0, 1.4fr) minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1.2fr)", gap: 40, alignItems: "start" }}>

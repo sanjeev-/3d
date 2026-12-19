@@ -249,3 +249,26 @@ def render_shot(job_id: str, target: str, inputs: dict, first: int, last: int, f
             return render_frames.starmap([(target, inputs, a, b, quality) for a, b in spans], order_outputs=False)
         r.result = run_shot(reporter=r, store=store_from_env(), target=target, inputs=inputs, first=first, last=last,
                             fps=fps, quality=quality, render_chunks=chunks)
+
+
+# ---------- character review: renders (GPU) and the AI reviewer ----------
+@app.function(image=blender, secrets=[AWS], gpu=["L4", "A10G", "L40S"], timeout=7200)
+def review_render(job_id: str, target: str, inputs: dict, turntable_frames: int = 72, walk_frames: int = 120):
+    """Turntable, expressions, walk and talk renders of a base model or a character, in one container."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.events import job
+    from dolly_worker.review import run_review_renders
+    with job(job_id, target=target) as r:
+        r.result = run_review_renders(reporter=r, store=store_from_env(), target=target, inputs=inputs,
+                                      turntable_frames=turntable_frames, walk_frames=walk_frames)
+
+
+@app.function(image=text, secrets=[AWS, ANTHROPIC], timeout=900)
+def review_ai(job_id: str, images: dict, refs: list, name: str, notes: str = ""):
+    """Claude reviews the renders against the references and the vision's "reads as human" bar."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.events import job
+    from dolly_worker.review import run_ai_review
+    with job(job_id, target=name) as r:
+        r.heartbeat("Claude is reviewing the renders", progress=0.3)
+        r.result = run_ai_review(store=store_from_env(), images=images, refs=refs, name=name, notes=notes)

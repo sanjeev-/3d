@@ -1,0 +1,127 @@
+"""Character review (VISION.md: the realism standard): renders of a base model or a character, and an AI review of
+them against the filmmaker's references and the "reads as human" bar.
+
+Renders (one GPU container, so EEVEE compiles its shaders once): a turntable (video + 8 angle stills), an expression
+sheet from the ARKit face keys, a walk from the file's own walk cycle, and a talking close-up with lip sync and a
+blink. The reviewer names what's off and where, and proposes fixes; the filmmaker approves any fix like any change.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import tempfile
+from pathlib import Path
+
+from dolly_core.performance import lipsync_channels
+
+from .blender import SCRIPTS, BlenderError, run
+from .performance import _ffmpeg
+
+TALK_LINE = "Every step of him, almost every minute. Photos, some video. A complete report."
+
+
+def talk_plan(fps: int = 24) -> dict:
+    words, t = [], 0.3
+    for w in TALK_LINE.split():
+        d = 0.12 + 0.055 * len(w.strip(".,"))
+        words.append({"text": w, "start": round(t, 3), "end": round(t + d, 3)})
+        t += d + (0.28 if w.endswith((",", ".")) else 0.06)
+    frames, ch = lipsync_channels(words, fps)
+    return {"channels": ch, "frames": frames, "line": TALK_LINE}
+
+
+def run_review_renders(*, reporter, store, target: str, inputs: dict, turntable_frames: int = 72, walk_frames: int = 120) -> dict:
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        root = td / "project"
+        store.materialize(inputs, root)
+        out = td / "out"
+        talk = talk_plan()
+        plan = td / "plan.json"
+        plan.write_text(json.dumps({"turntable_frames": turntable_frames, "walk_frames": walk_frames, "talk": talk}))
+        reporter.heartbeat("Rendering the turntable, expressions, walk and talk tests", progress=0.1)
+        log = run(root / target, SCRIPTS / "review_renders.py", str(plan), str(out), timeout=5400)
+        line = next((l for l in log.splitlines() if l.startswith("DOLLY_REVIEW ")), None)
+        if not line:
+            raise BlenderError(log[-3000:])
+        rep = json.loads(line.split(" ", 1)[1])
+        reporter.heartbeat("Encoding the videos", progress=0.85)
+        res = {"report": rep, "videos": {}, "stills": {}, "expressions": {}, "talk_line": talk["line"]}
+        for name in ("turntable", "walk", "talk"):
+            frames = sorted((out / name).glob("*.png")) if (out / name).exists() else []
+            if not frames:
+                continue
+            mp4 = td / f"{name}.mp4"
+            _ffmpeg("-framerate", "24", "-start_number", frames[0].stem, "-i", str(out / name / "%04d.png"), "-c:v", "libx264",
+                    "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", str(mp4))
+            res["videos"][name] = store.put_file(mp4)[0]
+            # stills for the reviewer: 8 turntable angles; 6 evenly spaced frames of the walk and of the talk
+            want = 8 if name == "turntable" else 6
+            picks = [frames[round(i * (len(frames) - 1) / max(1, want - 1))] for i in range(want)] if len(frames) > want else frames
+            res["stills"][name] = [store.put_file(f)[0] for f in picks]
+        for f in sorted((out / "expressions").glob("*.png")) if (out / "expressions").exists() else []:
+            res["expressions"][f.stem] = store.put_file(f)[0]
+        return res
+
+
+# ---------- the AI reviewer (the Anthropic API: reviewing images, not touching Blender) ----------
+ASPECTS = ("proportions", "silhouette", "face", "expressions", "hands", "motion", "feet_contact", "eyes", "materials_and_line")
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "verdict": {"type": "string", "enum": ["reads_as_human", "close", "not_yet"]},
+        "summary": {"type": "string"},
+        "scores": {"type": "object", "properties": {a: {"type": "integer"} for a in ASPECTS}, "required": list(ASPECTS),
+                   "additionalProperties": False},
+        "issues": {"type": "array", "items": {"type": "object", "properties": {
+            "aspect": {"type": "string", "enum": list(ASPECTS)},
+            "severity": {"type": "string", "enum": ["high", "medium", "low"]},
+            "where": {"type": "string"}, "what": {"type": "string"}, "fix": {"type": "string"}},
+            "required": ["aspect", "severity", "where", "what", "fix"], "additionalProperties": False}},
+        "strengths": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["verdict", "summary", "scores", "issues", "strengths"], "additionalProperties": False,
+}
+
+PROMPT = """You are reviewing review renders of a 3D character for an animated feature aimed at the top festivals.
+The style is cel / toon shading in the spirit of Satoshi Kon (Perfect Blue): judge against that style, not photorealism.
+The bar: the character must READ AS HUMAN, with the polish of the best studio animation (think Studio Ghibli):
+believable, aesthetically pleasing proportions, silhouette and face; expressions that read clearly; smooth, weighted
+motion with planted feet, no stiff joints, no popping, eyes that feel alive. If reference images are included, the
+character should look like them.
+
+You review craft only. Never comment on story, personality, costume choices or what the character "should" be:
+those are the filmmaker's. Be specific and honest: name what's off, where (which view, which expression, which
+part of the walk or talk), and a concrete technical fix an artist or a Blender agent could make (e.g. "shorten the
+upper arm by about 5%", "the smile shape key pulls the lower lip down; raise mouthSmile's lower-lip weight").
+Score each aspect 1-10 (10 = studio-feature quality). Keep the summary to 2-3 sentences."""
+
+
+def run_ai_review(*, store, images: dict, refs: list, name: str, notes: str = "", model: str = "claude-opus-5-5") -> dict:
+    """images: {"turntable": [hashes], "expressions": {name: hash}, "walk": [hashes], "talk": [hashes]}."""
+    import anthropic
+    content = [{"type": "text", "text": f"{PROMPT}\n\nCharacter: {name}." + (f" Notes from the filmmaker: {notes}" if notes else "")}]
+
+    def add(label, h):
+        content.append({"type": "text", "text": label})
+        content.append({"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                     "data": base64.b64encode(store.get_bytes(h)).decode()}})
+    for i, h in enumerate(refs[:6]):
+        add(f"Reference image {i + 1} (from the filmmaker):", h)
+    for i, h in enumerate(images.get("turntable", [])):
+        add(f"Turntable in the rig's rest pose (a T-pose, for judging proportions and topology, not posture), "
+            f"{round(i * 360 / max(1, len(images['turntable'])))}° from the front:", h)
+    for k, h in images.get("expressions", {}).items():
+        add(f"Expression: {k}:", h)
+    for i, h in enumerate(images.get("walk", [])):
+        add(f"Walk, frame {i + 1} of {len(images['walk'])} (evenly spaced through the cycle):", h)
+    for i, h in enumerate(images.get("talk", [])):
+        add(f"Talking close-up, frame {i + 1} of {len(images['talk'])}:", h)
+    client = anthropic.Anthropic()
+    msg = client.messages.create(model=model, max_tokens=8000,
+                                 output_config={"effort": "high", "format": {"type": "json_schema", "schema": SCHEMA}},
+                                 messages=[{"role": "user", "content": content}])
+    review = json.loads(next(b.text for b in msg.content if b.type == "text"))
+    review["model"] = model
+    review["usage"] = {"input_tokens": msg.usage.input_tokens, "output_tokens": msg.usage.output_tokens}
+    return review
