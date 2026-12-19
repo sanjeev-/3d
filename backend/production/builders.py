@@ -38,6 +38,8 @@ def agent(project, target, params):
         params["instructions"] = REBASE.format(base=entry["spec"]["base"]["path"])
     inputs = ({p: h for p, h in files.items() if p.startswith("style/")} if target.startswith("style/base/")
               else inputs_for(files, kind, slug))
+    if params.get("review"):                                    # fixes the filmmaker chose from a realism review
+        kind = "character_fix"
     return {"kind": kind, "target": entry["blend"], "inputs": inputs, "spec": entry["spec"],
             "instructions": params.get("instructions", ""), "style_guide": style_guide(files, store),
             "provider": params.get("provider") or {"kind": "claude_code"}, "control": params.get("control") or "scripts"}
