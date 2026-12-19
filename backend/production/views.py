@@ -17,7 +17,7 @@ from projects.models import RevisionFile
 from projects.revisions import files_at
 from screenplay.services import current_import
 from screenplay.views import project_for
-from .models import DerivedFile, Shot
+from .models import DerivedFile, Render, Shot
 from .services import AREAS, catalog, match_characters, match_settings, save_spec, slugify
 
 # Blender work runs only through agent harnesses (Claude Code or Codex); keep in step with workers/dolly_worker/providers.py
@@ -161,7 +161,8 @@ def blob(request, slug, h):
     p = project_for(request, slug)
     owned = (RevisionFile.objects.filter(revision__project=p, sha256=h).exists()
              or DerivedFile.objects.filter(project=p, blob=h).exists()
-             or ChangesetItem.objects.filter(Q(preview_before=h) | Q(preview_after=h) | Q(new_hash=h), changeset__project=p).exists())
+             or ChangesetItem.objects.filter(Q(preview_before=h) | Q(preview_after=h) | Q(new_hash=h), changeset__project=p).exists()
+             or Render.objects.filter(Q(outputs__mp4=h) | Q(outputs__mov=h) | Q(outputs__poster=h) | Q(outputs__wav=h), project=p).exists())
     if not owned:
         return Response(status=status.HTTP_404_NOT_FOUND)
     store = store_from_env()
@@ -238,6 +239,10 @@ def scenes(request, slug):
         pending = {}
         for it in ChangesetItem.objects.filter(changeset__project=p, state="pending", changeset__target__startswith="scenes/").select_related("changeset"):
             pending[it.changeset.target] = pending.get(it.changeset.target, 0) + 1
+        from .models import Render
+        latest_render = {}
+        for r in Render.objects.filter(project=p).select_related("job").order_by("created"):
+            latest_render[r.shot] = r
         jobs_by_target = {}
         for j in Job.objects.filter(project=p, type="agent.shot").order_by("created"):
             jobs_by_target[j.target] = {"id": j.id, "status": j.status, "message": j.last_message, "error": j.error}
@@ -250,7 +255,9 @@ def scenes(request, slug):
                            "time_of_day": sc.time_of_day, "characters": sc.characters,
                            "scene_files": [f for f in files_for.get(sid, []) if f not in in_shots],
                            "shots": [dict(shot_dict(p, sc, x, els, files, by_slug), pending_changes=pending.get(f"scenes/{x.slug}", 0),
-                                          job=jobs_by_target.get(f"scenes/{x.slug}")) for x in mine],
+                                          job=jobs_by_target.get(f"scenes/{x.slug}"),
+                                          render=latest_render.get(x.slug) and render_dict(latest_render[x.slug], by_slug.get(x.slug, {}).get("source")))
+                                     for x in mine],
                            "breaking_down": sid in breakdown, "lines": len(els)})
     in_any_shot = set(Shot.objects.filter(project=p).values_list("slug", flat=True))
     unlinked = [e["slug"] for e in entries if not e["script_scenes"] and e["slug"] not in in_any_shot]
@@ -681,3 +688,109 @@ def performance_remove(request, slug, shot, item):
     write(p, shot, d, request.user, f"Remove {it['name']} from {shot}", remove=tuple(x for x in files_at(p) if x.startswith(prefix)))
     p.refresh_from_db()
     return Response(_perf_payload(p, shot))
+
+
+# ---------- rendering and export to DaVinci Resolve ----------
+def render_dict(r, current_source=None):
+    from .models import Render  # noqa: F401
+    j = r.job
+    st = j.status if j else "failed"
+    return {"id": r.id, "shot": r.shot, "quality": r.quality, "first": r.first, "last": r.last, "fps": r.fps,
+            "status": "done" if r.outputs.get("mov") else st, "progress": j.progress if j else None,
+            "message": j.last_message if j else "", "error": j.error if j else "", "job": j.id if j else None,
+            "outputs": r.outputs, "created": r.created, "stale": current_source is not None and r.source != current_source}
+
+
+def _start_render(p, user, shot, quality):
+    from .models import Render
+    job = start_job(p, "render.shot", user=user, target=f"scenes/{shot}", params={"quality": quality})
+    pr = job.params
+    return Render.objects.create(project=p, shot=shot, quality=quality, source=pr["source"], first=pr["first"], last=pr["last"],
+                                 fps=pr["fps"], job=job)
+
+
+def _current_source(p, shot):
+    from .services import scene_inputs, scene_source
+    return scene_source(scene_inputs(files_at(p) if p.head_revision else {}, shot))
+
+
+@api_view(["GET", "POST"])
+def shot_renders(request, slug, shot):
+    """GET: this shot's renders, newest first. POST {"quality": "preview" | "final"}: render it."""
+    from .models import Render
+    p = project_for(request, slug)
+    if request.method == "POST":
+        try:
+            _start_render(p, request.user, shot, request.data.get("quality", "preview"))
+        except ValueError as err:
+            return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    src = _current_source(p, shot)
+    return Response([render_dict(r, src) for r in Render.objects.filter(project=p, shot=shot).select_related("job")[:20]],
+                    status=status.HTTP_201_CREATED if request.method == "POST" else status.HTTP_200_OK)
+
+
+def _scene_shots_with_files(p, scene_id):
+    files = files_at(p) if p.head_revision else {}
+    return [sh for sh in Shot.objects.filter(project=p, scene_id=scene_id).order_by("order")
+            if f"scenes/{sh.slug}/{sh.slug}.blend" in files]
+
+
+@api_view(["POST"])
+def scene_render(request, slug, scene_id):
+    """Render every shot of a script scene that has a file: {"quality", "only_missing": true} (skip shots whose
+    current version already has a render of that quality)."""
+    from .models import Render
+    p = project_for(request, slug)
+    quality = request.data.get("quality", "preview")
+    started, skipped = [], []
+    for sh in _scene_shots_with_files(p, scene_id):
+        src = _current_source(p, sh.slug)
+        have = Render.objects.filter(project=p, shot=sh.slug, quality=quality, source=src).exclude(job__status="failed").exists()
+        if request.data.get("only_missing", True) and have:
+            skipped.append(sh.slug)
+            continue
+        try:
+            _start_render(p, request.user, sh.slug, quality)
+            started.append(sh.slug)
+        except ValueError as err:
+            skipped.append(f"{sh.slug} ({err})")
+    return Response({"started": started, "skipped": skipped}, status=status.HTTP_201_CREATED)
+
+
+def best_render(p, shot):
+    """For an edit: the newest Final render of the shot's current version, else its newest Final, else its newest
+    Preview (renders that finished)."""
+    from .models import Render
+    src = _current_source(p, shot)
+    done = [r for r in Render.objects.filter(project=p, shot=shot).select_related("job") if r.outputs.get("mov")]
+    for test in (lambda r: r.quality == "final" and r.source == src, lambda r: r.quality == "final",
+                 lambda r: r.source == src, lambda r: True):
+        r = next((x for x in done if test(x)), None)
+        if r:
+            return r, src
+    return None, src
+
+
+@api_view(["GET"])
+def scene_export(request, slug, scene_id):
+    """What an export to DaVinci Resolve contains: the scene's shots in order, each with its best render (a signed
+    download URL for its ProRes .mov). The Mac helper downloads them and writes the timeline files."""
+    from .shots import script_scene
+    p = project_for(request, slug)
+    sc = script_scene(p, scene_id)
+    if sc is None:
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    store = store_from_env()
+    shots, missing = [], []
+    for sh in Shot.objects.filter(project=p, scene_id=scene_id).order_by("order"):
+        r, src = best_render(p, sh.slug)
+        if r is None:
+            missing.append(sh.slug)
+            continue
+        shots.append({"slug": sh.slug, "title": sh.title, "order": sh.order, "quality": r.quality, "stale": r.source != src,
+                      "first": r.first, "last": r.last, "frames": r.last - r.first + 1, "fps": r.fps,
+                      "mov": r.outputs["mov"], "url": store.presigned_url(r.outputs["mov"], seconds=7200, content_type="video/quicktime"),
+                      "has_audio": bool(r.outputs.get("wav")), "width": r.outputs.get("width"), "height": r.outputs.get("height")})
+    fps = shots[0]["fps"] if shots else 24
+    return Response({"project": p.slug, "title": p.title, "scene": {"id": str(sc.dolly_id), "order": sc.order, "heading": sc.heading},
+                     "fps": fps, "shots": shots, "missing": missing})

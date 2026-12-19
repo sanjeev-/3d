@@ -131,8 +131,17 @@ for o in meshes:
     footprints.append({"name": o.name, "min": [round(min(xs), 2), round(min(ys), 2)], "max": [round(max(xs), 2), round(max(ys), 2)],
                        "z": [round(min(zs), 2), round(max(zs), 2)], "floor": flat, "linked": bool(o.library)})
 
+# animation clips in this file a character could use: actions that move bones (body clips, mocap takes, walks)
+actions = []
+for a in bpy.data.actions:
+    fcs = fcurves(a)
+    if not any(fc.data_path.startswith("pose.bones") for fc in fcs):
+        continue
+    frames = sorted({round(k.co[0]) for fc in fcs for k in fc.keyframe_points})
+    actions.append({"name": a.name, "range": [frames[0], frames[-1]] if frames else None, "users": a.users})
+
 sheet = {
-    "scene": s.name, "fps": fps, "frame_range": [s.frame_start, s.frame_end],
+    "scene": s.name, "actions": actions, "fps": fps, "frame_range": [s.frame_start, s.frame_end],
     "resolution": [s.render.resolution_x, s.render.resolution_y], "engine": s.render.engine,
     "libraries": [l.filepath for l in bpy.data.libraries],
     "cameras": cameras, "shots": shots, "characters": characters, "sound": sound,

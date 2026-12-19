@@ -32,6 +32,10 @@ class LocalStore:
     def get_bytes(self, h):
         return (self.root / h).read_bytes()
 
+    def get_file(self, h, dest):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes((self.root / h).read_bytes())
+
     def materialize(self, files, dest, paths=None):
         for p in (paths if paths is not None else files):
             (dest / p).parent.mkdir(parents=True, exist_ok=True)

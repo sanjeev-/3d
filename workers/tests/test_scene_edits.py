@@ -77,3 +77,25 @@ def test_turning_a_character(scene, tmp_path):
     run(root / TARGET, SCRIPTS / "scene_sheet.py", str(tmp_path / "after.json"))
     after = json.loads((tmp_path / "after.json").read_text())["characters"][0]
     assert after["mark"] == ch["mark"]                       # turned in place
+
+
+def test_timeline_range_shift_and_add_clip(scene, tmp_path):
+    store, inputs, root, sheet = scene
+    ch = sheet["characters"][0]
+    clip = ch["clips"][0]
+    assert sheet["actions"], "the sheet lists clips in the file"
+    act = next(a for a in sheet["actions"] if a["name"] == clip["name"]) if clip["kind"] == "action" else sheet["actions"][0]
+    edits = [{"op": "set_range", "start": 10, "end": 200},
+             {"op": "shift_clip", "character": ch["collection"], "clip": {k: clip[k] for k in ("kind", "name", "track") if k in clip}, "offset": 12},
+             {"op": "add_clip", "character": ch["collection"], "action": act["name"], "frame": 150}]
+    r = apply_edits(root / TARGET, edits, sheet, tmp_path)
+    assert r["ok"], r
+    from dolly_worker.blender import SCRIPTS, run
+    run(root / TARGET, SCRIPTS / "scene_sheet.py", str(tmp_path / "after.json"))
+    after = json.loads((tmp_path / "after.json").read_text())
+    assert after["frame_range"] == [10, 200]
+    moved = next(c for c in after["characters"][0]["clips"] if c["name"] == clip["name"] and c["kind"] == clip["kind"])
+    assert moved["range"][0] == clip["range"][0] + 12
+    assert any(c["kind"] == "nla" and c["range"][0] == 150 and c.get("track", "").startswith("Dolly") for c in after["characters"][0]["clips"])
+    bad = apply_edits(root / TARGET, [{"op": "set_range", "start": 50, "end": 20}], after, tmp_path)
+    assert not bad["ok"] and "after the in frame" in bad["error"]

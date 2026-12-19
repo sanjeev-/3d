@@ -28,8 +28,16 @@ class Command(BaseCommand):
         sqs, url = events_queue_from_env()
         self.stdout.write(f"consuming {url.rsplit('/', 1)[-1]}")
         next_check = 0.0
+        backoff = 1
         while True:
-            r = sqs.receive_message(QueueUrl=url, MaxNumberOfMessages=10, WaitTimeSeconds=1 if once else 20)
+            try:
+                r = sqs.receive_message(QueueUrl=url, MaxNumberOfMessages=10, WaitTimeSeconds=1 if once else 20)
+                backoff = 1
+            except Exception as e:                        # network blip, expired credentials: wait and retry, don't die
+                self.stderr.write(f"receive failed ({e}); retrying in {backoff}s")
+                time.sleep(backoff)
+                backoff = min(backoff * 2, 60)
+                continue
             msgs = r.get("Messages", [])
             for m in msgs:
                 try:
@@ -39,10 +47,16 @@ class Command(BaseCommand):
                 except Exception as e:                    # leave it on the queue; after 5 receives it goes to the DLQ
                     self.stderr.write(f"failed to apply event: {e}")
                     continue
-                sqs.delete_message(QueueUrl=url, ReceiptHandle=m["ReceiptHandle"])
-            if time.time() >= next_check:
-                for jid in check_stuck():
-                    self.stdout.write(f"{jid} marked by stuck check")
-                next_check = time.time() + stuck_every
+                try:
+                    sqs.delete_message(QueueUrl=url, ReceiptHandle=m["ReceiptHandle"])
+                except Exception as e:                    # e.g. the receipt expired during a slow batch: it comes back,
+                    self.stderr.write(f"couldn't delete a message ({e}); it will be skipped as a duplicate")
+            try:
+                if time.time() >= next_check:
+                    for jid in check_stuck():
+                        self.stdout.write(f"{jid} marked by stuck check")
+                    next_check = time.time() + stuck_every
+            except Exception as e:                        # noqa: BLE001
+                self.stderr.write(f"stuck check failed: {e}")
             if once and not msgs:
                 return

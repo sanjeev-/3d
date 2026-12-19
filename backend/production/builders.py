@@ -225,3 +225,29 @@ def perf_apply(project, target, params):
         raise ValueError("Only dialogue audio and face takes can be applied to a shot.")
     kw["inputs"] = dict(inputs, **{p: files[p] for p in need})
     return kw
+
+
+def render_shot(project, target, params):
+    """render.shot on scenes/<shot>: the whole frame range of the shot file (or params first/last)."""
+    import json as _json
+    from .models import DerivedFile, Render
+    from .services import catalog, scene_inputs, scene_source
+    shot = target.split("/", 1)[1]
+    files = files_at(project)
+    entry = next((e for e in catalog(project, "scene", None, files) if e["slug"] == shot), None)
+    if not entry or not entry["blend"]:
+        raise ValueError(f"{shot} has no shot file yet.")
+    quality = params.get("quality", "preview")
+    if quality not in ("preview", "final"):
+        raise ValueError("quality is preview or final")
+    inputs = scene_inputs(files, shot)
+    src = scene_source(inputs)
+    sheet = DerivedFile.objects.filter(project=project, source_hash=src, kind="sheet").first()
+    if sheet is None:
+        raise ValueError(f"{shot} isn't prepared yet; open it and try again in a couple of minutes.")
+    sh = _json.loads(store_from_env().get_bytes(sheet.blob))
+    first, last = int(params.get("first") or sh["frame_range"][0]), int(params.get("last") or sh["frame_range"][1])
+    if last < first:
+        raise ValueError("The shot's frame range is empty.")
+    params.update(shot=shot, quality=quality, source=src, first=first, last=last, fps=sh.get("fps", 24))
+    return {"target": entry["blend"], "inputs": inputs, "first": first, "last": last, "fps": sh.get("fps", 24), "quality": quality}

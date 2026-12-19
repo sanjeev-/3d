@@ -14,6 +14,7 @@ export type Footprint = { name: string; min: [number, number]; max: [number, num
 export type SceneSheet = {
   scene: string; fps: number; frame_range: [number, number]; resolution: [number, number]; engine: string; libraries: string[];
   cameras: SheetCamera[]; shots: Shot[]; characters: SheetCharacter[];
+  actions?: { name: string; range: [number, number] | null; users: number }[];
   sound: { name: string; file: string | null; channel: number; start: number; end: number; muted: boolean }[];
   plan: { objects: Footprint[] };
 };
@@ -36,6 +37,7 @@ export type ShotRow = {
   description: string; frames: number; status: "proposed" | "approved"; script_changed: boolean; has_file: boolean;
   file: SceneItem | null; needs: ShotNeeds | null;
   pending_changes?: number; job?: { id: string; status: string; message: string; error: string } | null;
+  render?: import("./Renders").RenderRow | null;
 };
 export type ScriptRow = { id: string; order: number; heading: string; location: string; time_of_day: string; characters: string[];
   scene_files: string[]; shots: ShotRow[]; breaking_down: boolean; lines: number };

@@ -1,0 +1,75 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, blobUrl } from "../api";
+import { ensurePaired, helper } from "../helperClient";
+
+export type RenderRow = { id: number; shot: string; quality: "preview" | "final"; first: number; last: number; fps: number;
+  status: string; progress: number | null; message: string; error: string; stale: boolean; created: string;
+  outputs: { mp4?: string; mov?: string; wav?: string | null; poster?: string; mov_bytes?: number; width?: number; height?: number } };
+const RUN = ["queued", "running", "stuck"];
+
+/** The shot's renders: Preview (half size, fast) or Final, an MP4 to watch here, a ProRes .mov for Resolve. */
+export default function Renders({ slug, shot }: { slug: string; shot: string }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["renders", slug, shot], queryFn: () => api<RenderRow[]>(`/projects/${slug}/shots/${shot}/renders/`),
+    refetchInterval: (x) => (x.state.data?.some((r) => RUN.includes(r.status)) ? 4000 : false) });
+  const go = useMutation({ mutationFn: (quality: string) => api<RenderRow[]>(`/projects/${slug}/shots/${shot}/renders/`, { json: { quality } }),
+    onSuccess: (d) => { qc.setQueryData(["renders", slug, shot], d); qc.invalidateQueries({ queryKey: ["scenes", slug] }); } });
+  const rows = q.data ?? [];
+  const latest = rows.find((r) => r.outputs.mp4);
+  const running = rows.filter((r) => RUN.includes(r.status));
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.3fr) minmax(0, 1fr)", gap: 20 }}>
+      <div>
+        {latest ? <video key={latest.id} controls preload="metadata" poster={latest.outputs.poster ? blobUrl(slug, latest.outputs.poster, "png") : undefined}
+          src={blobUrl(slug, latest.outputs.mp4!, "mp4")} style={{ width: "100%", borderRadius: "var(--radius-view)", background: "#000" }} />
+          : <div style={{ aspectRatio: "16 / 9", borderRadius: "var(--radius-view)", border: "1px dashed var(--chalk)", display: "grid", placeItems: "center" }}>
+              <span className="muted" style={{ fontSize: 14 }}>No render yet</span></div>}
+      </div>
+      <div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button className="btn" disabled={go.isPending} onClick={() => go.mutate("preview")} title="Half size, 16 samples: for checking motion and timing">Render preview</button>
+          <button className="btn btn-primary" disabled={go.isPending} onClick={() => go.mutate("final")} title="The shot's full resolution and samples">Render final</button>
+        </div>
+        {(go.error as Error | null) && <p className="error" style={{ fontSize: 13 }}>{(go.error as Error).message}</p>}
+        <p className="muted" style={{ fontSize: 13 }}>EEVEE on Modal GPUs, in chunks: about 2 minutes to start, then a few seconds a frame.
+          Each render gives an MP4 to watch here and a ProRes .mov with the audio for DaVinci Resolve.</p>
+        <table className="table"><tbody>
+          {rows.slice(0, 6).map((r) => (
+            <tr key={r.id}>
+              <td style={{ textTransform: "capitalize" }}>{r.quality}</td>
+              <td className="mono">{r.first}–{r.last}</td>
+              <td>{RUN.includes(r.status) ? <span className="chip"><span className="dot ink pulse" />{r.message || "Queued"}</span>
+                : r.outputs.mov ? <span className="chip"><span className={`dot ${r.stale ? "" : "ink"}`} />{r.stale ? "Out of date" : "Done"}</span>
+                : <span className="error" style={{ fontSize: 13 }}>{r.error || r.status}</span>}</td>
+              <td style={{ textAlign: "right" }}>{r.outputs.mov && <a className="btn btn-text" href={blobUrl(slug, r.outputs.mov, "mov")} download={`${shot}_${r.quality}.mov`}>.mov</a>}</td>
+            </tr>
+          ))}
+        </tbody></table>
+        {running.length > 0 && <p className="muted" style={{ fontSize: 12 }}>You can leave this page; renders keep going.</p>}
+      </div>
+    </div>
+  );
+}
+
+/** Download a scene's renders and write a timeline for DaVinci Resolve (FCPXML + EDL) on this Mac. */
+export function ExportToResolve({ slug, sceneId }: { slug: string; sceneId: string }) {
+  const [s, setS] = useState<{ busy?: boolean; msg?: string; err?: string }>({});
+  const run = async () => {
+    setS({ busy: true, msg: "Downloading the renders…" });
+    try {
+      await ensurePaired();
+      const r = await helper<{ folder: string; shots: number; missing: string[]; stale: string[]; previews: string[] }>("/export", { project: slug, scene_id: sceneId });
+      const notes = [r.missing.length && `${r.missing.length} shot(s) have no render yet`, r.previews.length && `${r.previews.length} are previews`,
+        r.stale.length && `${r.stale.length} are out of date`].filter(Boolean).join(", ");
+      setS({ msg: `${r.shots} shot(s) in ${r.folder.replace(/^.*\/Dolly\//, "~/Dolly/")}. In Resolve: File → Import → Timeline, and pick the .fcpxml.${notes ? ` (${notes}.)` : ""}` });
+    } catch (e) { setS({ err: (e as Error).message }); }
+  };
+  return (
+    <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }}>
+      <button className="btn btn-text" onClick={run} disabled={s.busy}>{s.busy ? "Exporting…" : "Export to Resolve"}</button>
+      {s.msg && <span className="muted" style={{ fontSize: 12, maxWidth: 420, textAlign: "right" }}>{s.msg}</span>}
+      {s.err && <span className="error" style={{ fontSize: 12, maxWidth: 420, textAlign: "right" }}>{s.err}</span>}
+    </span>
+  );
+}

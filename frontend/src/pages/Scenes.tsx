@@ -4,8 +4,9 @@ import { Link, useParams } from "react-router-dom";
 import { api, blobStreamUrl, blobUrl, type Job } from "../api";
 import DraftViewer, { cameraState, type CameraState, type CharOffset } from "../scene/DraftViewer";
 import Plan from "../scene/Plan";
-import Timeline from "../scene/Timeline";
+import Timeline, { clipKey, NO_TIMELINE_EDITS, type TimelineEdits } from "../scene/Timeline";
 import OpenInBlender from "../OpenInBlender";
+import Renders from "../scene/Renders";
 import Performance, { dialogueTracks, usePerformance } from "../scene/Performance";
 import type { SceneDetail, SceneItem, SceneSheet, ScriptRow } from "../scene/types";
 import { SceneShots, useOpenScenes } from "./Shots";
@@ -71,8 +72,9 @@ export function ScenesList() {
   );
 }
 
-type Pending = { cams: Record<string, { state: CameraState; frame: number | null }>; marks: Record<string, number[]>; turns: Record<string, number> };
-const EMPTY: Pending = { cams: {}, marks: {}, turns: {} };
+type Pending = { cams: Record<string, { state: CameraState; frame: number | null }>; marks: Record<string, number[]>; turns: Record<string, number>;
+  timeline: TimelineEdits };
+const EMPTY: Pending = { cams: {}, marks: {}, turns: {}, timeline: NO_TIMELINE_EDITS };
 const r3 = (v: number[]) => v.map((x) => Math.round(x * 1000) / 1000);
 const same = (a: number[], b: number[]) => r3(a).every((x, i) => x === r3(b)[i]);
 
@@ -97,10 +99,24 @@ function toEdits(sheet: SceneSheet, p: Pending) {
     if (turn) e.turn = turn;
     if (Object.keys(e).length > 2) out.push(e);
   }
+  const t = p.timeline;
+  if (t.range && (t.range[0] !== sheet.frame_range[0] || t.range[1] !== sheet.frame_range[1]))
+    out.push({ op: "set_range", start: t.range[0], end: t.range[1] });
+  for (const ch of sheet.characters) {
+    for (const c of ch.clips) {
+      const off = t.shifts[clipKey(ch.collection, c)];
+      if (off) out.push({ op: "shift_clip", character: ch.collection, clip: { kind: c.kind, name: c.name, ...(c.track ? { track: c.track } : {}) }, offset: off });
+    }
+  }
+  for (const a of t.adds) out.push({ op: "add_clip", character: a.character, action: a.action, frame: a.frame });
   return out;
 }
 
 function describe(e: Record<string, unknown>, sheet: SceneSheet) {
+  const who = (c: unknown) => sheet.characters.find((x) => x.collection === c)?.name ?? String(c);
+  if (e.op === "set_range") return `In/out ${e.start}–${e.end}`;
+  if (e.op === "shift_clip") return `${who(e.character)}: ${(e.clip as { name: string }).name} ${(e.offset as number) > 0 ? "+" : ""}${e.offset} f`;
+  if (e.op === "add_clip") return `${who(e.character)}: add ${e.action} at ${e.frame}`;
   if (e.op === "move_mark") {
     const who = sheet.characters.find((c) => c.collection === e.character)?.name ?? e.character;
     return [e.location && `Move ${who}`, e.turn !== undefined && `turn ${who} ${Math.round((e.turn as number) * 180 / Math.PI)}°`].filter(Boolean).join(", ");
@@ -297,9 +313,16 @@ export function SceneWorkspace() {
           </div>
           <section className="panel" style={{ padding: 16, marginTop: 24 }}>
             <span className="label">TIMELINE</span>
-            <Timeline sheet={sheet} frame={frame} setFrame={setFrame} extra={dialogueTracks(perf.data)} />
+            <Timeline sheet={sheet} frame={frame} setFrame={setFrame} extra={dialogueTracks(perf.data)} editable={!applying}
+              edits={pending.timeline} onEdit={(key, t) => change(key, (p) => ({ ...p, timeline: t }))} />
           </section>
         </>
+      )}
+      {d.blend && sheet && (
+        <section className="panel" style={{ padding: 16, marginTop: 24 }}>
+          <span className="label">RENDER</span>
+          <Renders slug={slug} shot={item} />
+        </section>
       )}
       {d.blend && (
         <section className="panel" style={{ padding: 16, marginTop: 24 }}>

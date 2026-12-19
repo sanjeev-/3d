@@ -227,3 +227,25 @@ def perf_capture(job_id: str, video: str, inputs: dict):
     from dolly_worker.performance import run_capture
     with job(job_id, target=video) as r:
         r.result = run_capture(reporter=r, store=store_from_env(), video=video, inputs=inputs, models="/opt/models")
+
+
+# ---------- rendering (EEVEE on GPUs, in chunks) ----------
+@app.function(image=blender, secrets=[AWS], gpu=["L4", "A10G", "L40S"], timeout=3600, max_containers=8)
+def render_frames(target: str, inputs: dict, first: int, last: int, quality: str) -> dict:
+    """One contiguous chunk of a shot's frames (one shader compile per container)."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.render import run_chunk
+    return run_chunk(store=store_from_env(), target=target, inputs=inputs, first=first, last=last, quality=quality)
+
+
+@app.function(image=blender, secrets=[AWS], cpu=4.0, memory=8192, timeout=7200)
+def render_shot(job_id: str, target: str, inputs: dict, first: int, last: int, fps: float, quality: str):
+    """Render a shot: chunks in parallel on GPUs, then the audio mixdown, an MP4 for Dolly and a ProRes .mov for Resolve."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.events import job
+    from dolly_worker.render import run_shot
+    with job(job_id, target=target) as r:
+        def chunks(spans):
+            return render_frames.starmap([(target, inputs, a, b, quality) for a, b in spans], order_outputs=False)
+        r.result = run_shot(reporter=r, store=store_from_env(), target=target, inputs=inputs, first=first, last=last,
+                            fps=fps, quality=quality, render_chunks=chunks)

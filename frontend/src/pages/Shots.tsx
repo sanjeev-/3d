@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, blobUrl, type Job } from "../api";
 import Review from "../Review";
+import { ExportToResolve } from "../scene/Renders";
 import type { Breakdown, ScriptRow, ShotRow } from "../scene/types";
 import { useJobStream } from "../useJobStream";
 
@@ -37,7 +38,11 @@ export function SceneShots({ slug, row, open, onToggle }: { slug: string; row: S
     mutationFn: (via: "claude" | "rules") => api(`/projects/${slug}/script-scenes/${row.id}/shots/propose/`, { json: { via } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["scenes", slug] }),
   });
-  const err = (propose.error as Error | null)?.message;
+  const renderScene = useMutation({
+    mutationFn: (quality: string) => api<{ started: string[]; skipped: string[] }>(`/projects/${slug}/script-scenes/${row.id}/render/`, { json: { quality } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["scenes", slug] }),
+  });
+  const err = (propose.error as Error | null)?.message || (renderScene.error as Error | null)?.message;
   const filed = row.shots.filter((s) => s.has_file).length;
   const reviews = row.shots.reduce((n, s) => n + (s.pending_changes ?? 0), 0);
   const changed = row.shots.filter((s) => s.script_changed).length;
@@ -60,6 +65,13 @@ export function SceneShots({ slug, row, open, onToggle }: { slug: string; row: S
               title="Instant: cut where the script marks a cut (shot lines and camera directions); nothing is invented">{row.shots.length ? "Re-split" : "Split by script"}</button>
             <button className="btn btn-text" onClick={() => propose.mutate("claude")} disabled={propose.isPending}
               title="Claude reads the cuts the script marks, including camera directions written into action lines. It adds none of its own.">{row.shots.length ? "Re-read with Claude" : "Read with Claude"}</button>
+            {filed > 0 && <select className="select" value="" onChange={(e) => e.target.value && renderScene.mutate(e.target.value)} aria-label={`Render scene ${row.order + 1}`}
+              style={{ height: 36 }} disabled={renderScene.isPending}>
+              <option value="">{renderScene.isPending ? "Starting…" : "Render scene…"}</option>
+              <option value="preview">Preview (shots without one)</option>
+              <option value="final">Final (shots without one)</option>
+            </select>}
+            {filed > 0 && <ExportToResolve slug={slug} sceneId={row.id} />}
           </>}
         </span>
       </div>
@@ -69,7 +81,7 @@ export function SceneShots({ slug, row, open, onToggle }: { slug: string; row: S
           {row.scene_files.length > 0 && <> Linked files ({row.scene_files.join(", ")}) become its first shots.</>}</p>
       ) : (
         <table className="table shot-table">
-          <thead><tr><th style={{ width: 36 }}>#</th><th style={{ width: 108 }} /><th>Shot</th><th>Size</th><th>In shot</th><th>Lines</th><th>Length</th><th>Status</th><th /></tr></thead>
+          <thead><tr><th style={{ width: 36 }}>#</th><th style={{ width: 108 }} /><th>Shot</th><th>Size</th><th>In shot</th><th>Lines</th><th>Length</th><th>Status</th><th>Render</th><th /></tr></thead>
           <tbody>{row.shots.map((s) => <ShotRowView key={s.slug} slug={slug} s={s} />)}</tbody>
         </table>
       ))}
@@ -108,6 +120,11 @@ function ShotRowView({ slug, s }: { slug: string; s: ShotRow }) {
         <td className="mono">{s.start + 1}–{s.end + 1}</td>
         <td className="mono">{Math.round(s.frames / 24)} s</td>
         <td style={{ whiteSpace: "normal", maxWidth: 320 }}>{status}</td>
+        <td onClick={(e) => e.stopPropagation()}>{s.render ? (["queued", "running", "stuck"].includes(s.render.status)
+          ? <span className="chip"><span className="dot ink pulse" />{s.render.quality} · {Math.round((s.render.progress ?? 0) * 100)}%</span>
+          : s.render.outputs.mp4 ? <a href={blobUrl(slug, s.render.outputs.mp4, "mp4")} target="_blank" rel="noreferrer" className="mono" style={{ fontSize: 12 }}>
+              {s.render.quality}{s.render.stale ? " · out of date" : ""} ▶</a>
+          : <span className="error" style={{ fontSize: 12 }}>failed</span>) : <span className="muted">—</span>}</td>
         <td style={{ textAlign: "right", whiteSpace: "nowrap" }} onClick={(e) => e.stopPropagation()}>
           {f ? <Link className="btn btn-text" to={f.slug}>Open</Link>
             : (s.pending_changes ?? 0) > 0 ? <button className="btn btn-text" onClick={() => setReview(!review)}>{review ? "Hide" : "Review"}</button>
@@ -117,7 +134,7 @@ function ShotRowView({ slug, s }: { slug: string; s: ShotRow }) {
           {(create.error as Error | null) && <div className="error" style={{ fontSize: 12 }}>{(create.error as Error).message}</div>}
         </td>
       </tr>
-      {review && <tr><td colSpan={9} style={{ background: "var(--paper)" }}><Review slug={slug} target={`scenes/${s.slug}`} /></td></tr>}
+      {review && <tr><td colSpan={10} style={{ background: "var(--paper)" }}><Review slug={slug} target={`scenes/${s.slug}`} /></td></tr>}
     </>
   );
 }

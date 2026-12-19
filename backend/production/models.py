@@ -42,3 +42,25 @@ class Shot(models.Model):
     class Meta:
         ordering = ["scene_id", "order"]
         constraints = [models.UniqueConstraint(fields=["project", "slug"], name="one_shot_per_slug")]
+
+
+class Render(models.Model):
+    """An EEVEE render of a shot: an MP4 for watching in Dolly and a ProRes .mov (with audio) for DaVinci Resolve.
+    Renders are outputs, not project files: they're blobs referenced here, tied to the shot version they show."""
+    class Quality(models.TextChoices):
+        PREVIEW = "preview"
+        FINAL = "final"
+
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="renders")
+    shot = models.SlugField(max_length=80, db_index=True)
+    quality = models.CharField(max_length=10, choices=Quality.choices)
+    source = models.CharField(max_length=64)                  # the shot's cache key when rendered (stale if it changes)
+    first = models.IntegerField()
+    last = models.IntegerField()
+    fps = models.FloatField(default=24)
+    job = models.ForeignKey(Job, null=True, on_delete=models.SET_NULL)
+    outputs = models.JSONField(default=dict, blank=True)     # mp4, mov, wav, poster, gpus, mov_bytes
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created"]

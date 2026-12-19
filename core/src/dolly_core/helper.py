@@ -174,6 +174,43 @@ def save_back(api: DollyAPI, file: str, message: str = "") -> dict:
     return {"revision": r.get("revision"), "unchanged": r.get("unchanged", False), "project": project, "path": path}
 
 
+def export_scene(api: DollyAPI, project: str, scene_id: str, reveal: bool = True) -> dict:
+    """Download a scene's shot renders (ProRes .mov) and write timeline files for DaVinci Resolve next to them:
+    ~/Dolly/<project>/exports/scene_NN/{<shot>.mov, Scene NN.fcpxml, Scene NN.edl}."""
+    from . import resolve
+    code, m = api.call("GET", f"projects/{project}/script-scenes/{scene_id}/export/")
+    if code != 200:
+        raise RuntimeError(m.get("detail", f"export failed ({code})"))
+    if not m["shots"]:
+        raise RuntimeError("None of this scene's shots has a render yet. Render the scene first.")
+    n = m["scene"]["order"] + 1
+    folder = project_dir(project) / "exports" / f"scene_{n:02d}"
+    folder.mkdir(parents=True, exist_ok=True)
+    st = state_of(project)
+    have = st.setdefault("exports", {})
+    clips, fetched = [], 0
+    for sh in m["shots"]:
+        dest = folder / f"{sh['slug']}.mov"
+        if not (dest.exists() and have.get(str(dest)) == sh["mov"]):
+            download(sh["url"], dest)
+            have[str(dest)] = sh["mov"]
+            fetched += 1
+        clips.append({"name": f"{sh['order'] + 1}. {sh['title'] or sh['slug']}", "path": str(dest), "frames": sh["frames"],
+                      "has_audio": sh["has_audio"]})
+    save_state(project, st)
+    first = m["shots"][0]
+    name = f"Scene {n:02d} - {m['scene']['heading']}"
+    safe = "".join(ch if ch.isalnum() or ch in " -_." else "_" for ch in name)[:120]
+    fx, ed = folder / f"{safe}.fcpxml", folder / f"{safe}.edl"
+    fx.write_text(resolve.fcpxml(name, m["fps"], first.get("width") or 1920, first.get("height") or 1080, clips))
+    ed.write_text(resolve.edl(name, m["fps"], clips))
+    if reveal and sys.platform == "darwin":
+        subprocess.Popen(["open", str(folder)])
+    return {"folder": str(folder), "fcpxml": str(fx), "edl": str(ed), "shots": len(clips), "downloaded": fetched,
+            "missing": m["missing"], "stale": [s["slug"] for s in m["shots"] if s["stale"]],
+            "previews": [s["slug"] for s in m["shots"] if s["quality"] != "final"]}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "DollyHelper/" + VERSION
 
@@ -254,6 +291,15 @@ class Handler(BaseHTTPRequestHandler):
                 if not b.get("no_launch"):
                     open_in_blender(out["file"])
                 return self._send(200, out)
+            if self.path == "/export":                      # a scene to DaVinci Resolve
+                if not self._origin_ok():
+                    return self._send(403, {"detail": "export from Dolly's page"})
+                api = self._api()
+                if api is None:
+                    return self._send(409, {"detail": "not paired"})
+                b = self._body()
+                with _lock:
+                    return self._send(200, export_scene(api, b["project"], b["scene_id"], reveal=not b.get("no_reveal")))
             if self.path == "/save":                        # from the Blender add-on
                 if self.headers.get("X-Dolly-Key") != load_config()["local_key"]:
                     return self._send(403, {"detail": "bad key"})

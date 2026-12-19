@@ -245,3 +245,10 @@ input[type=range] { accent-color: var(--ink); }
 .perf-section h4 { margin: 4px 0 4px; font-size: 16px; }
 .perf-row { border: var(--hairline); border-radius: var(--radius-view); padding: 10px 12px; margin-bottom: 10px; background: var(--sheet); }
 .perf-upload { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+
+.lane .out { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, transparent 0 4px, rgba(18,18,17,.06) 4px 8px); }
+.clip.range { background: var(--sheet); border: 1px solid var(--ink); color: var(--ink); text-align: center; }
+.clip.draggable { cursor: ew-resize; } .clip.pending { outline: 2px dashed var(--marigold); outline-offset: -2px; }
+.clip .handle { position: absolute; top: 0; bottom: 0; width: 8px; cursor: col-resize; background: var(--ink); }
+.clip .handle.l { left: 0; border-radius: 6px 0 0 6px; } .clip .handle.r { right: 0; border-radius: 0 6px 6px 0; }
+.track .name .add-clip { height: 24px; font-size: 11px; margin-left: 6px; padding: 0 4px; max-width: 72px; }
