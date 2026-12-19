@@ -876,3 +876,78 @@ def review_fix(request, slug, review_id):
     except ValueError as err:
         return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
     return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
+# ---------- version history (characters, sets, base models, shots) ----------
+VERSIONED = re.compile(r"^(scenes|characters|settings)/([-\w]+)/\2\.blend$|^style/base/[-\w]+\.blend$")
+
+
+def _refresh_after_restore(p, user, path):
+    area, slug = path.split("/")[0], path.split("/")[1]
+    try:
+        if area == "scenes":
+            start_job(p, "derive.scene", user=user, target=f"scenes/{slug}")
+        elif area in ("characters", "settings"):
+            start_job(p, "derive.preview", user=user, target=f"{area}/{slug}")
+        else:
+            start_job(p, "derive.preview", user=user, target=path[:-len(".blend")])
+    except ValueError:
+        pass
+
+
+@api_view(["GET"])
+def file_versions(request, slug):
+    """?path=characters/viktor/viktor.blend: its last 10 versions, newest first, each with its preview (if rendered),
+    its latest review verdict and whether that version was approved."""
+    from .models import Review
+    from .versions import versions
+    p = project_for(request, slug)
+    path = request.query_params.get("path", "")
+    if not VERSIONED.match(path):
+        return Response({"detail": "Versions are kept for shot, character, set and base-model .blend files."}, status=status.HTTP_400_BAD_REQUEST)
+    vs = versions(p, path)
+    hashes = [v["hash"] for v in vs]
+    previews = {d.source_hash: d.blob for d in DerivedFile.objects.filter(project=p, source_hash__in=hashes, kind="preview")}
+    target = path[:-len(".blend")] if path.startswith("style/") else "/".join(path.split("/")[:2])
+    reviews = {}
+    for r in Review.objects.filter(project=p, target=target, blend_hash__in=hashes).order_by("created"):
+        cur = reviews.setdefault(r.blend_hash, {"verdict": None, "approved": False, "review": None})
+        cur["verdict"] = r.ai.get("verdict") or cur["verdict"]
+        cur["approved"] = cur["approved"] or bool(r.approved_at)
+        cur["review"] = r.id
+    for v in vs:
+        v["preview"] = previews.get(v["hash"])
+        v.update(reviews.get(v["hash"], {"verdict": None, "approved": False, "review": None}))
+    return Response({"path": path, "versions": vs})
+
+
+@api_view(["POST"])
+def file_restore(request, slug):
+    """{"path", "hash"}: make that earlier version current again (a new revision; restoring is reversible)."""
+    from .versions import restore
+    p = project_for(request, slug)
+    path, h = str(request.data.get("path", "")), str(request.data.get("hash", ""))
+    if not VERSIONED.match(path):
+        return Response({"detail": "Bad path."}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        rev = restore(p, path, h, request.user)
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    p.refresh_from_db()
+    _refresh_after_restore(p, request.user, path)
+    return Response({"revision": rev})
+
+
+@api_view(["POST"])
+def version_preview(request, slug):
+    """{"path", "hash"}: render a preview of an earlier version of a character, set or base model (cached by hash)."""
+    p = project_for(request, slug)
+    path, h = str(request.data.get("path", "")), str(request.data.get("hash", ""))
+    if not VERSIONED.match(path) or path.startswith("scenes/"):
+        return Response({"detail": "Previews of old versions are for characters, sets and base models."}, status=status.HTTP_400_BAD_REQUEST)
+    target = path[:-len(".blend")] if path.startswith("style/") else "/".join(path.split("/")[:2])
+    try:
+        job = start_job(p, "derive.preview", user=request.user, target=target, params={"version": h})
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)

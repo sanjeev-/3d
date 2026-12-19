@@ -6,6 +6,7 @@ import DraftViewer, { cameraState, type CameraState, type CharOffset } from "../
 import Plan from "../scene/Plan";
 import Timeline, { clipKey, NO_TIMELINE_EDITS, type TimelineEdits } from "../scene/Timeline";
 import OpenInBlender from "../OpenInBlender";
+import Versions from "../Versions";
 import Renders from "../scene/Renders";
 import Performance, { dialogueTracks, usePerformance } from "../scene/Performance";
 import type { SceneDetail, SceneItem, SceneSheet, ScriptRow } from "../scene/types";
@@ -318,6 +319,7 @@ export function SceneWorkspace() {
           </section>
         </>
       )}
+      {d.blend && <Versions slug={slug} path={d.blend} previews={false} />}
       {d.blend && sheet && (
         <section className="panel" style={{ padding: 16, marginTop: 24 }}>
           <span className="label">RENDER</span>

@@ -44,10 +44,17 @@ def agent(project, target, params):
 
 
 def preview(project, target, params):
+    """A preview of the current version, or of an earlier one (params["version"]: a hash this file once had)."""
+    from projects.models import RevisionFile
     kind, slug, store, files, entry = _resolve(project, target)
-    params["source"] = entry["blend_hash"]
     inputs = ({p: h for p, h in files.items() if p.startswith("style/")} if target.startswith("style/base/")
               else inputs_for(files, kind, slug))
+    version = params.get("version")
+    if version:
+        if not RevisionFile.objects.filter(revision__project=project, path=entry["blend"], sha256=version).exists():
+            raise ValueError("That isn't a version of this file.")
+        inputs = dict(inputs, **{entry["blend"]: version})
+    params["source"] = version or entry["blend_hash"]
     return {"target": entry["blend"], "inputs": inputs, "kind": kind}
 
 

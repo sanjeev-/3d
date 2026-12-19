@@ -252,3 +252,5 @@ input[type=range] { accent-color: var(--ink); }
 .clip .handle { position: absolute; top: 0; bottom: 0; width: 8px; cursor: col-resize; background: var(--ink); }
 .clip .handle.l { left: 0; border-radius: 6px 0 0 6px; } .clip .handle.r { right: 0; border-radius: 0 6px 6px 0; }
 .track .name .add-clip { height: 24px; font-size: 11px; margin-left: 6px; padding: 0 4px; max-width: 72px; }
+.version-card { border: var(--hairline); border-radius: var(--radius-view); padding: 8px; background: var(--sheet); }
+.version-card img, .version-empty { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 6px; display: grid; place-items: center; background: var(--paper); }

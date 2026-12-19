@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, blobUrl } from "../api";
 import OpenInBlender from "../OpenInBlender";
 import Review from "../Review";
+import Versions from "../Versions";
 import { useJobStream } from "../useJobStream";
 
 type Issue = { aspect: string; severity: "high" | "medium" | "low"; where: string; what: string; fix: string };
@@ -80,6 +81,7 @@ export default function CharacterReview() {
         {r.ai.verdict && r.current && !r.approved_by && <Approve slug={slug} r={r} target={target} />}
       </>}
       <div style={{ marginTop: 24 }}><Review slug={slug} target={target} /></div>
+      <Versions slug={slug} path={type ? `${target}.blend` : `${target}/${item}.blend`} />
     </div>
   );
 }

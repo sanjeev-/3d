@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, blobUrl, type Job, type ProdItem, type ProdList } from "../api";
 import Review from "../Review";
 import OpenInBlender from "../OpenInBlender";
+import Versions from "../Versions";
 import { useJobStream } from "../useJobStream";
 
 type Area = "characters" | "sets";
@@ -212,6 +213,7 @@ export function ProductionDetail({ area }: { area: Area }) {
           </div>
         </section>
       </div>
+      {it.blend && <Versions slug={slug} path={it.blend} />}
     </div>
   );
 }
