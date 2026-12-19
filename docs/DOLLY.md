@@ -1,5 +1,7 @@
 # Dolly — design document
 
+> Where Dolly is going, and what to build next, is in [VISION.md](VISION.md). This document is how it's built.
+
 *Status: draft, agreed in planning 2026-12-17. No code written yet.*
 *Visual design: see [DOLLY_DESIGN_SYSTEM.md](DOLLY_DESIGN_SYSTEM.md). Mascot: a pixel-art sheep in sunglasses; hovering the logo rolls a horizontal dolly shot.*
 
