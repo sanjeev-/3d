@@ -4,7 +4,8 @@ import { Link, useParams } from "react-router-dom";
 import { api, aspectLabel, blobStreamUrl, blobUrl, type Job, type ProjectSettings } from "../api";
 import DraftViewer, { cameraState, type CameraState, type CharOffset } from "../scene/DraftViewer";
 import Plan from "../scene/Plan";
-import Timeline, { clipKey, NO_TIMELINE_EDITS, type TimelineEdits } from "../scene/Timeline";
+import Timeline from "../scene/Timeline";
+import { EMPTY_PENDING, toEdits, type Pending } from "../scene/edits";
 import OpenInBlender from "../OpenInBlender";
 import Versions from "../Versions";
 import Renders from "../scene/Renders";
@@ -73,46 +74,6 @@ export function ScenesList() {
   );
 }
 
-type Pending = { cams: Record<string, { state: CameraState; frame: number | null }>; marks: Record<string, number[]>; turns: Record<string, number>;
-  timeline: TimelineEdits };
-const EMPTY: Pending = { cams: {}, marks: {}, turns: {}, timeline: NO_TIMELINE_EDITS };
-const r3 = (v: number[]) => v.map((x) => Math.round(x * 1000) / 1000);
-const same = (a: number[], b: number[]) => r3(a).every((x, i) => x === r3(b)[i]);
-
-/** Pending edits -> the ops apply_scene_edits.py understands (only what actually differs from the saved scene). */
-function toEdits(sheet: SceneSheet, p: Pending) {
-  const out: Record<string, unknown>[] = [];
-  for (const [name, { state, frame }] of Object.entries(p.cams)) {
-    const c = sheet.cameras.find((x) => x.name === name);
-    if (!c) continue;
-    const e: Record<string, unknown> = { op: "set_camera", camera: name, frame: c.move === "animated" ? frame : null };
-    if (!same(state.location, c.location)) e.location = r3(state.location);
-    if (!same(state.rotation_euler, c.rotation_euler)) e.rotation_euler = state.rotation_euler.map((x) => Math.round(x * 1e5) / 1e5);
-    if (Math.round(state.lens * 100) !== Math.round(c.lens * 100)) e.lens = Math.round(state.lens * 100) / 100;
-    if (Object.keys(e).length > 3) out.push(e);
-  }
-  for (const coll of new Set([...Object.keys(p.marks), ...Object.keys(p.turns)])) {
-    const ch = sheet.characters.find((x) => x.collection === coll);
-    if (!ch?.mark) continue;
-    const e: Record<string, unknown> = { op: "move_mark", character: coll };
-    if (p.marks[coll] && !same(p.marks[coll], ch.mark)) e.location = r3(p.marks[coll]);
-    const turn = Math.round((p.turns[coll] ?? 0) * 1e4) / 1e4;
-    if (turn) e.turn = turn;
-    if (Object.keys(e).length > 2) out.push(e);
-  }
-  const t = p.timeline;
-  if (t.range && (t.range[0] !== sheet.frame_range[0] || t.range[1] !== sheet.frame_range[1]))
-    out.push({ op: "set_range", start: t.range[0], end: t.range[1] });
-  for (const ch of sheet.characters) {
-    for (const c of ch.clips) {
-      const off = t.shifts[clipKey(ch.collection, c)];
-      if (off) out.push({ op: "shift_clip", character: ch.collection, clip: { kind: c.kind, name: c.name, ...(c.track ? { track: c.track } : {}) }, offset: off });
-    }
-  }
-  for (const a of t.adds) out.push({ op: "add_clip", character: a.character, action: a.action, frame: a.frame });
-  return out;
-}
-
 function describe(e: Record<string, unknown>, sheet: SceneSheet) {
   const who = (c: unknown) => sheet.characters.find((x) => x.collection === c)?.name ?? String(c);
   if (e.op === "set_range") return `In/out ${e.start}–${e.end}`;
@@ -151,7 +112,7 @@ export function SceneWorkspace() {
   const [camName, setCamName] = useState<string | null>(null);
   // pending edits with undo/redo; a drag (or a burst of lens changes) is one undo step
   const [hist, setHist] = useState<{ past: Pending[]; now: Pending; future: Pending[]; key: string; at: number }>(
-    { past: [], now: EMPTY, future: [], key: "", at: 0 });
+    { past: [], now: EMPTY_PENDING, future: [], key: "", at: 0 });
   const pending = hist.now;
   const change = (key: string, fn: (p: Pending) => Pending) => setHist((h) => {
     const t = Date.now(), coalesce = key === h.key && t - h.at < 1500;
@@ -159,7 +120,7 @@ export function SceneWorkspace() {
   });
   const undo = () => setHist((h) => h.past.length ? { past: h.past.slice(0, -1), now: h.past[h.past.length - 1], future: [h.now, ...h.future], key: "", at: 0 } : h);
   const redo = () => setHist((h) => h.future.length ? { past: [...h.past, h.now], now: h.future[0], future: h.future.slice(1), key: "", at: 0 } : h);
-  const discard = () => setHist({ past: [], now: EMPTY, future: [], key: "", at: 0 });
+  const discard = () => setHist({ past: [], now: EMPTY_PENDING, future: [], key: "", at: 0 });
   useEffect(() => { if (sheet) { setFrame(Math.round((sheet.frame_range[0] + sheet.frame_range[1]) / 4)); } }, [sheet?.scene]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const k = (e: KeyboardEvent) => {

@@ -1,16 +1,10 @@
 import { useRef } from "react";
 import type { SceneSheet } from "./types";
+import { clipKey, NO_TIMELINE_EDITS, type TimelineEdits } from "./edits";
+export { clipKey, NO_TIMELINE_EDITS, type TimelineEdits };
 
 // Tracks tied to one playhead (DOLLY.md section 5.3). Only what shapes a shot is edited here: its in/out frames,
 // character clip timing, and adding a clip from the file. The cut, colour and mix happen in DaVinci Resolve.
-export type TimelineEdits = {
-  range: [number, number] | null;                         // pending in/out
-  shifts: Record<string, number>;                         // clip key -> frames
-  adds: { character: string; action: string; frame: number }[];
-};
-export const NO_TIMELINE_EDITS: TimelineEdits = { range: null, shifts: {}, adds: [] };
-export const clipKey = (character: string, c: { kind: string; name: string; track?: string }) =>
-  `${character}|${c.kind}|${c.track ?? ""}|${c.name}`;
 
 type Props = {
   sheet: SceneSheet; frame: number; setFrame: (f: number) => void;
