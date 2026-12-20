@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, blobUrl } from "../api";
 import { ensurePaired, helper } from "../helperClient";
 
 export type RenderRow = { id: number; shot: string; quality: "preview" | "final"; first: number; last: number; fps: number;
-  status: string; progress: number | null; message: string; error: string; stale: boolean; created: string;
+  status: string; progress: number | null; message: string; error: string; stale: boolean; created: string; on_twos: boolean;
   outputs: { mp4?: string; mov?: string; wav?: string | null; poster?: string; mov_bytes?: number; width?: number; height?: number } };
 const RUN = ["queued", "running", "stuck"];
 
@@ -13,7 +13,11 @@ export default function Renders({ slug, shot }: { slug: string; shot: string }) 
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["renders", slug, shot], queryFn: () => api<RenderRow[]>(`/projects/${slug}/shots/${shot}/renders/`),
     refetchInterval: (x) => (x.state.data?.some((r) => RUN.includes(r.status)) ? 4000 : false) });
-  const go = useMutation({ mutationFn: (quality: string) => api<RenderRow[]>(`/projects/${slug}/shots/${shot}/renders/`, { json: { quality } }),
+  const style = useQuery({ queryKey: ["style", slug], queryFn: () => api<{ style: { settings: { animate_on_twos: boolean } } }>(`/projects/${slug}/style/`), staleTime: 60_000 });
+  const [onTwos, setOnTwos] = useState(false);
+  const styleTwos = style.data?.style.settings.animate_on_twos ?? false;
+  useEffect(() => setOnTwos(styleTwos), [styleTwos]);
+  const go = useMutation({ mutationFn: (quality: string) => api<RenderRow[]>(`/projects/${slug}/shots/${shot}/renders/`, { json: { quality, on_twos: onTwos } }),
     onSuccess: (d) => { qc.setQueryData(["renders", slug, shot], d); qc.invalidateQueries({ queryKey: ["scenes", slug] }); } });
   const rows = q.data ?? [];
   const latest = rows.find((r) => r.outputs.mp4);
@@ -31,13 +35,17 @@ export default function Renders({ slug, shot }: { slug: string; shot: string }) 
           <button className="btn" disabled={go.isPending} onClick={() => go.mutate("preview")} title="Half size, 16 samples: for checking motion and timing">Render preview</button>
           <button className="btn btn-primary" disabled={go.isPending} onClick={() => go.mutate("final")} title="The shot's full resolution and samples">Render final</button>
         </div>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14, marginTop: 10 }}>
+          <input type="checkbox" checked={onTwos} onChange={(e) => setOnTwos(e.target.checked)} />
+          <span>Animate on twos <span className="muted">({styleTwos ? "on" : "off"} in Style · not applied in renders yet)</span></span>
+        </label>
         {(go.error as Error | null) && <p className="error" style={{ fontSize: 13 }}>{(go.error as Error).message}</p>}
         <p className="muted" style={{ fontSize: 13 }}>EEVEE on Modal GPUs, in chunks: about 2 minutes to start, then a few seconds a frame.
           Each render gives an MP4 to watch here and a ProRes .mov with the audio for DaVinci Resolve.</p>
         <table className="table"><tbody>
           {rows.slice(0, 6).map((r) => (
             <tr key={r.id}>
-              <td style={{ textTransform: "capitalize" }}>{r.quality}</td>
+              <td style={{ textTransform: "capitalize" }}>{r.quality}{r.on_twos ? <span className="mono" style={{ textTransform: "none" }}> · on twos</span> : null}</td>
               <td className="mono">{r.first}–{r.last}</td>
               <td>{RUN.includes(r.status) ? <span className="chip"><span className="dot ink pulse" />{r.message || "Queued"}</span>
                 : r.outputs.mov ? <span className="chip"><span className={`dot ${r.stale ? "" : "ink"}`} />{r.stale ? "Out of date" : "Done"}</span>

@@ -61,6 +61,7 @@ class Render(models.Model):
     fps = models.FloatField(default=24)
     job = models.ForeignKey(Job, null=True, on_delete=models.SET_NULL)
     outputs = models.JSONField(default=dict, blank=True)     # mp4, mov, wav, poster, gpus, mov_bytes
+    on_twos = models.BooleanField(default=False)             # asked to animate on twos (Style's default, or the Render checkbox)
     created = models.DateTimeField(auto_now_add=True)
 
     class Meta:

@@ -250,8 +250,9 @@ def render_frames(target: str, inputs: dict, first: int, last: int, quality: str
 
 
 @app.function(image=blender, secrets=[AWS], cpu=4.0, memory=8192, timeout=7200)
-def render_shot(job_id: str, target: str, inputs: dict, first: int, last: int, fps: float, quality: str):
-    """Render a shot: chunks in parallel on GPUs, then the audio mixdown, an MP4 for Dolly and a ProRes .mov for Resolve."""
+def render_shot(job_id: str, target: str, inputs: dict, first: int, last: int, fps: float, quality: str, on_twos: bool = False):
+    """Render a shot: chunks in parallel on GPUs, then the audio mixdown, an MP4 for Dolly and a ProRes .mov for Resolve.
+    on_twos (Style / the Render checkbox) is accepted but not applied yet: see run_shot."""
     from dolly_core.config import store_from_env
     from dolly_worker.events import job
     from dolly_worker.render import run_shot
@@ -259,7 +260,7 @@ def render_shot(job_id: str, target: str, inputs: dict, first: int, last: int, f
         def chunks(spans):
             return render_frames.starmap([(target, inputs, a, b, quality) for a, b in spans], order_outputs=False)
         r.result = run_shot(reporter=r, store=store_from_env(), target=target, inputs=inputs, first=first, last=last,
-                            fps=fps, quality=quality, render_chunks=chunks)
+                            fps=fps, quality=quality, render_chunks=chunks, on_twos=on_twos)
 
 
 # ---------- character review: renders (GPU) and the AI reviewer ----------

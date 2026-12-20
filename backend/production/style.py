@@ -3,7 +3,8 @@ and the written guide every agent job reads. All of it is project files under st
 everything else:
 
     style/style.json        {"name", "cloned_from": {"project", "revision"}?, "palette": [{"name", "hex"}],
-                             "rules": {"look", "lighting", "materials", "clutter"}}   (your words, never Dolly's)
+                             "rules": {"look", "lighting", "materials", "clutter"},   (your words, never Dolly's)
+                             "settings": {"animate_on_twos", "variable_line_thickness"}}   (switches, default off)
     style/guide.md          the written style guide
     style/base/<type>.blend base models (e.g. adult, child); characters copy one, never link it
     style/refs/<name>       reference images
@@ -22,6 +23,15 @@ STYLE_JSON, GUIDE = "style/style.json", "style/guide.md"
 RULES = ("look", "lighting", "materials", "clutter")
 RULE_LABELS = {"look": "Look", "lighting": "Lighting", "materials": "Materials", "clutter": "Level of detail and clutter"}
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+# VISION.md "The look": style switches, all off by default. animate_on_twos is also the Render checkbox's default.
+SETTINGS = {"animate_on_twos": False, "variable_line_thickness": False}
+SETTING_LABELS = {"animate_on_twos": "Animate on twos (hold every drawing for two frames)",
+                  "variable_line_thickness": "Variable line thickness (outlines thicken and thin like an inked line)"}
+
+
+def settings_of(style: dict) -> dict:
+    got = style.get("settings") if isinstance(style.get("settings"), dict) else {}
+    return {k: bool(got.get(k, v)) for k, v in SETTINGS.items()}
 
 
 def _files(project):
@@ -36,7 +46,8 @@ def read(project, store, files=None) -> dict:
              for p, h in sorted(files.items()) if p.startswith("style/base/") and p.endswith(".blend") and p.count("/") == 2]
     refs = [{"name": p[len("style/refs/"):], "path": p, "hash": h} for p, h in sorted(files.items()) if p.startswith("style/refs/")]
     return {"style": {"name": style.get("name", ""), "cloned_from": style.get("cloned_from"),
-                      "palette": style.get("palette", []), "rules": {k: style.get("rules", {}).get(k, "") for k in RULES}},
+                      "palette": style.get("palette", []), "rules": {k: style.get("rules", {}).get(k, "") for k in RULES},
+                      "settings": settings_of(style)},
             "guide": guide, "base_models": bases, "refs": refs}
 
 
@@ -53,6 +64,11 @@ def clean_style(data: dict, old: dict) -> dict:
         out["palette"] = pal
     if "rules" in data:
         out["rules"] = {k: str(data["rules"].get(k, ""))[:4000] for k in RULES}
+    if "settings" in data:
+        new = data["settings"]
+        if not isinstance(new, dict) or any(k not in SETTINGS or not isinstance(v, bool) for k, v in new.items()):
+            raise ValueError("Style settings are animate_on_twos and variable_line_thickness, each true or false.")
+        out["settings"] = {**settings_of(old), **new}
     return out
 
 
@@ -112,6 +128,9 @@ def agent_guide(files: dict, store) -> str:
         parts.append("Rules:\n" + "\n".join(rules))
     if d["style"]["palette"]:
         parts.append("Palette: " + ", ".join(f"{s['name'] or 'colour'} {s['hex']}" for s in d["style"]["palette"]))
+    on = [SETTING_LABELS[k] for k, v in d["style"].get("settings", {}).items() if v]
+    if on:
+        parts.append("Style settings that are on: " + "; ".join(on))
     return "\n\n".join(parts)
 
 

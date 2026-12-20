@@ -36,3 +36,34 @@ def test_render_a_shot_and_the_scene_export_manifest(setup, spawned, store):
     assert r["started"] == [] and r["skipped"] == ["sh010"]
     r = c.post(f"/api/projects/poc/script-scenes/{sid}/render/", {"quality": "final"}, format="json").json()
     assert r["started"] == ["sh010"] and Render.objects.filter(quality="final").count() == 1
+
+
+def test_animate_on_twos_defaults_from_style_and_reaches_the_worker(setup, spawned, store):
+    c, p, _ = setup
+    prepared(c, store)
+    st = c.get("/api/projects/poc/style/").json()["style"]["settings"]
+    assert st == {"animate_on_twos": False, "variable_line_thickness": False}            # both off by default
+    c.post("/api/projects/poc/shots/sh010/renders/", {"quality": "preview"}, format="json")
+    assert "on_twos" not in spawned[-1]                                                  # off: not sent at all
+    assert c.put("/api/projects/poc/style/", {"style": {"settings": {"animate_on_twos": "yes"}}}, format="json").status_code == 400
+    assert c.put("/api/projects/poc/style/", {"style": {"settings": {"bogus": True}}}, format="json").status_code == 400
+    d = c.put("/api/projects/poc/style/", {"style": {"settings": {"animate_on_twos": True}}}, format="json").json()
+    assert d["style"]["settings"] == {"animate_on_twos": True, "variable_line_thickness": False}
+    d = c.put("/api/projects/poc/style/", {"style": {"settings": {"variable_line_thickness": True}}}, format="json").json()
+    assert d["style"]["settings"] == {"animate_on_twos": True, "variable_line_thickness": True}    # partial updates merge
+    from production.services import style_guide
+    from projects.revisions import files_at
+    p.refresh_from_db()
+    assert "Animate on twos" in style_guide(files_at(p), store)                          # agents read it
+    c.get("/api/projects/poc/scenes/")                    # the style is a shot input: prepare the shot again
+    job = Job.objects.filter(type="derive.scene").latest("created")
+    apply_event(ev(job, 1, "done", source=job.params["source"], glb=store.put_bytes(b"g"), thumb=None,
+                   sheet=store.put_bytes(json.dumps({"fps": 24, "frame_range": [1, 100], "cameras": [], "shots": [], "characters": []}).encode())))
+    rows = c.post("/api/projects/poc/shots/sh010/renders/", {"quality": "preview"}, format="json").json()
+    assert spawned[-1]["on_twos"] is True and rows[0]["on_twos"] is True                 # Style's default
+    rows = c.post("/api/projects/poc/shots/sh010/renders/", {"quality": "final", "on_twos": False}, format="json").json()
+    assert "on_twos" not in spawned[-1] and rows[0]["on_twos"] is False                  # the Render checkbox wins
+    assert c.post("/api/projects/poc/shots/sh010/renders/", {"on_twos": "1"}, format="json").status_code == 400
+    job = Job.objects.filter(type="render.shot").latest("created")
+    apply_event(ev(job, 1, "done", mp4="m", mov="v", on_twos_applied=False))
+    assert Render.objects.get(job=job).outputs["on_twos_applied"] is False

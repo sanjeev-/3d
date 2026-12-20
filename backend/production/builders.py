@@ -261,8 +261,17 @@ def render_shot(project, target, params):
     first, last = int(params.get("first") or sh["frame_range"][0]), int(params.get("last") or sh["frame_range"][1])
     if last < first:
         raise ValueError("The shot's frame range is empty.")
-    params.update(shot=shot, quality=quality, source=src, first=first, last=last, fps=sh.get("fps", 24))
-    return {"target": entry["blend"], "inputs": inputs, "first": first, "last": last, "fps": sh.get("fps", 24), "quality": quality}
+    on_twos = params.get("on_twos")
+    if on_twos is None:                           # not chosen on Render: Style's setting decides
+        from .style import read
+        on_twos = read(project, store_from_env(), files)["style"]["settings"]["animate_on_twos"]
+    if not isinstance(on_twos, bool):
+        raise ValueError("on_twos is true or false")
+    params.update(shot=shot, quality=quality, source=src, first=first, last=last, fps=sh.get("fps", 24), on_twos=on_twos)
+    out = {"target": entry["blend"], "inputs": inputs, "first": first, "last": last, "fps": sh.get("fps", 24), "quality": quality}
+    if on_twos:          # only sent when on, so a worker deployed before the flag existed still renders everything else
+        out["on_twos"] = True
+    return out
 
 
 def review_render(project, target, params):

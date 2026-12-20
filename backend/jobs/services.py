@@ -129,7 +129,7 @@ def apply_event(ev: dict) -> bool:
             on_motion_done(job, data)
         if job.type == "render.shot":
             from production.models import Render
-            Render.objects.filter(job=job).update(outputs={k: data.get(k) for k in ("mp4", "mov", "wav", "poster", "gpus", "mov_bytes", "frames", "width", "height")})
+            Render.objects.filter(job=job).update(outputs={k: data.get(k) for k in ("mp4", "mov", "wav", "poster", "gpus", "mov_bytes", "frames", "width", "height", "on_twos_applied")})
         if job.type in ("perf.transcribe", "perf.prepare", "perf.capture"):
             from production.performance import on_done
             on_done(job, data)

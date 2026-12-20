@@ -6,9 +6,11 @@ import { useJobStream } from "../useJobStream";
 import OpenInBlender from "../OpenInBlender";
 
 type Swatch = { name: string; hex: string };
+export type StyleSettings = { animate_on_twos: boolean; variable_line_thickness: boolean };
 type Rules = { look: string; lighting: string; materials: string; clutter: string };
 type StyleData = {
-  style: { name: string; cloned_from: { project: string; title: string; revision: number } | null; palette: Swatch[]; rules: Rules };
+  style: { name: string; cloned_from: { project: string; title: string; revision: number } | null; palette: Swatch[]; rules: Rules;
+    settings: StyleSettings };
   guide: string;
   base_models: { type: string; path: string; hash: string; preview: string | null; previewing: boolean; characters: string[];
     review: { latest_verdict: Verdict | null; latest_review: number | null; current_verdict: Verdict | null; reviewed_current: boolean; approved_current: boolean; reviews: number } }[];
@@ -116,6 +118,8 @@ export default function Style() {
         </section>
       </div>
 
+      <LookSettings slug={slug} settings={d.style.settings} onSaved={set} />
+
       <section style={{ marginTop: 48 }}>
         <div className="section-head"><h3>Base models</h3><span className="mono">characters are created from these, and copy them</span></div>
         <div className="grid-cards">
@@ -157,5 +161,31 @@ function BaseStatus({ r }: { r: StyleData["base_models"][number]["review"] }) {
         : <span className="chip mist">{r.reviewed_current ? "Not approved" : "This version not reviewed"}</span>}
       <span className="muted">{r.reviewed_current ? `Verdict: ${VERDICT[r.current_verdict!]}` : `Last review: ${VERDICT[r.latest_verdict!]}`}</span>
     </span>
+  );
+}
+
+const SWITCHES: [keyof StyleSettings, string, string][] = [
+  ["animate_on_twos", "Animate on twos", "Hold each pose for two frames, like hand-drawn animation. The default for Render's checkbox; agents read it."],
+  ["variable_line_thickness", "Variable line thickness", "Outlines thicken and thin like an inked line. Agents read it."],
+];
+
+/** The look's switches (VISION.md: animate on twos, variable line thickness), both off by default. Each saves as a revision. */
+function LookSettings({ slug, settings, onSaved }: { slug: string; settings: StyleSettings; onSaved: (d: StyleData) => void }) {
+  const m = useMutation({ mutationFn: (patch: Partial<StyleSettings>) => api<StyleData>(`/projects/${slug}/style/`, { method: "PUT", json: { style: { settings: patch } } }),
+    onSuccess: onSaved });
+  return (
+    <section style={{ marginTop: 48 }}>
+      <div className="section-head"><h3>Look settings</h3><span className="mono">saved as you change them</span></div>
+      <div style={{ display: "grid", gap: 14, maxWidth: 760 }}>
+        {SWITCHES.map(([k, label, help]) => (
+          <label key={k} style={{ display: "flex", gap: 12, alignItems: "flex-start", fontSize: 15 }}>
+            <input type="checkbox" style={{ marginTop: 4 }} checked={settings[k]} disabled={m.isPending} onChange={(e) => m.mutate({ [k]: e.target.checked })} />
+            <span><span style={{ color: "var(--ink)", fontWeight: 500 }}>{label}</span><br /><span className="muted" style={{ fontSize: 14 }}>{help}</span></span>
+          </label>
+        ))}
+      </div>
+      <p className="muted" style={{ fontSize: 13, marginBottom: 0 }}>Not yet applied in renders or the cel shader: both are recorded now and take effect when the Blender side lands.</p>
+      {(m.error as Error | null) && <p className="error">{(m.error as Error).message}</p>}
+    </section>
   );
 }

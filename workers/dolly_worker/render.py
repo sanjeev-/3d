@@ -45,9 +45,15 @@ def run_chunk(*, store, target: str, inputs: dict, first: int, last: int, qualit
 
 
 def run_shot(*, reporter, store, target: str, inputs: dict, first: int, last: int, fps: float, quality: str,
-             render_chunks) -> dict:
+             render_chunks, on_twos: bool = False) -> dict:
     """``render_chunks(list of (first, last)) -> iterator of chunk results`` (in any order): on Modal, the GPU
-    function's starmap; in tests, local calls."""
+    function's starmap; in tests, local calls.
+
+    TODO(daytime, needs Blender): ``on_twos`` should hold every other frame (render the odd frames, reuse each for
+    the frame after it, keeping the audio untouched), verified on sh010. Until then it is ignored and the result
+    says so (``on_twos_applied: False``), so nothing renders differently by accident."""
+    if on_twos:
+        reporter.heartbeat("Animate on twos isn't applied in renders yet; rendering every frame", progress=0.01)
     spans = chunks(first, last)
     reporter.heartbeat(f"Rendering {last - first + 1} frames in {len(spans)} chunk(s)", progress=0.03)
     frames, gpus = {}, set()
@@ -81,6 +87,7 @@ def run_shot(*, reporter, store, target: str, inputs: dict, first: int, last: in
         width, height = int.from_bytes(head[:4], "big"), int.from_bytes(head[4:], "big")
         out = {"mp4": store.put_file(mp4)[0], "mov": store.put_file(mov)[0], "wav": store.put_file(wav)[0] if has_audio else None,
                "poster": store.put_file(poster)[0], "frames": last - first + 1, "first": first, "last": last, "fps": fps,
-               "quality": quality, "gpus": sorted(gpus), "mov_bytes": mov.stat().st_size, "width": width, "height": height}
+               "quality": quality, "gpus": sorted(gpus), "mov_bytes": mov.stat().st_size, "width": width, "height": height,
+               "on_twos_applied": False}
         shutil.rmtree(seq, ignore_errors=True)
         return out

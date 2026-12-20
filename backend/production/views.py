@@ -766,15 +766,18 @@ def render_dict(r, current_source=None):
     return {"id": r.id, "shot": r.shot, "quality": r.quality, "first": r.first, "last": r.last, "fps": r.fps,
             "status": "done" if r.outputs.get("mov") else st, "progress": j.progress if j else None,
             "message": j.last_message if j else "", "error": j.error if j else "", "job": j.id if j else None,
-            "outputs": r.outputs, "created": r.created, "stale": current_source is not None and r.source != current_source}
+            "outputs": r.outputs, "created": r.created, "stale": current_source is not None and r.source != current_source,
+            "on_twos": r.on_twos}
 
 
-def _start_render(p, user, shot, quality):
+def _start_render(p, user, shot, quality, on_twos=None):
+    """on_twos: True/False from the Render checkbox, or None for Style's setting."""
     from .models import Render
-    job = start_job(p, "render.shot", user=user, target=f"scenes/{shot}", params={"quality": quality})
+    params = {"quality": quality} if on_twos is None else {"quality": quality, "on_twos": on_twos}
+    job = start_job(p, "render.shot", user=user, target=f"scenes/{shot}", params=params)
     pr = job.params
     return Render.objects.create(project=p, shot=shot, quality=quality, source=pr["source"], first=pr["first"], last=pr["last"],
-                                 fps=pr["fps"], job=job)
+                                 fps=pr["fps"], job=job, on_twos=pr["on_twos"])
 
 
 def _current_source(p, shot):
@@ -789,7 +792,7 @@ def shot_renders(request, slug, shot):
     p = project_for(request, slug)
     if request.method == "POST":
         try:
-            _start_render(p, request.user, shot, request.data.get("quality", "preview"))
+            _start_render(p, request.user, shot, request.data.get("quality", "preview"), request.data.get("on_twos"))
         except ValueError as err:
             return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
     src = _current_source(p, shot)
@@ -818,7 +821,7 @@ def scene_render(request, slug, scene_id):
             skipped.append(sh.slug)
             continue
         try:
-            _start_render(p, request.user, sh.slug, quality)
+            _start_render(p, request.user, sh.slug, quality, request.data.get("on_twos"))
             started.append(sh.slug)
         except ValueError as err:
             skipped.append(f"{sh.slug} ({err})")
