@@ -64,5 +64,6 @@ warnings for function views, which nothing depends on, and `security.W021`, HSTS
 
 ## Not yet
 
-- CI that runs the tests and builds the images (Phase 10, part 3).
+- CI pushing the images to ECR and deploying them: `.github/workflows/ci.yml` runs the checks and builds the images
+  on main, but pushes nothing until AWS credentials are added to the repository (the owner's call).
 - Who may log in stays `manage.py adduser`; there is no sign-up (DOLLY.md section 3).
