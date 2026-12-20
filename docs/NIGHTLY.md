@@ -15,21 +15,18 @@ VISION.md: Dolly proposes, the filmmaker approves; nothing is created automatica
 
 ## Ready (top first)
 
-1. **Phase 10, part 1: production config.** A production Dockerfile for the backend (gunicorn, collectstatic), a
-   frontend build stage served as static files, `docker-compose.prod.yml`, and a production settings check
-   (`manage.py check --deploy` clean with env vars documented in docs/DEPLOY.md). No cloud resources are created.
-2. **Phase 10, part 2: Terraform (written, not applied).** `infra/terraform/` for ECS Fargate (backend + consumer),
+1. **Phase 10, part 2: Terraform (written, not applied).** `infra/terraform/` for ECS Fargate (backend + consumer),
    RDS Postgres, an ALB, S3 bucket policy and the SQS queues, with variables and outputs. Must pass `terraform fmt
    -check` and `terraform validate` (install Terraform in the sandbox). Never run `apply` or `plan` against AWS.
-3. **Phase 10, part 3: GitHub Actions CI.** Run core, backend (Postgres service container) and frontend
+2. **Phase 10, part 3: GitHub Actions CI.** Run core, backend (Postgres service container) and frontend
    (tsc + vite build) on every push; build the backend image on main. No deploy step yet.
-4. **Scenes list: tidy the status column.** Long "what's missing" messages wrap into tall rows; show a short label
+3. **Scenes list: tidy the status column.** Long "what's missing" messages wrap into tall rows; show a short label
    ("needs Mira's .blend") with the full text in a tooltip. Frontend only.
-5. **Golden-image style check, part 1 (no rendering).** The comparison itself: given two PNGs, a perceptual
+4. **Golden-image style check, part 1 (no rendering).** The comparison itself: given two PNGs, a perceptual
    difference score and a heat-map PNG (numpy only), plus the data model and API for "approved reference stills"
    per character/set view. Rendering the comparisons is a later daytime task. Core + backend tests with synthetic
    images.
-6. **Test gaps.** Add tests where the suites are thin: the Mac helper's checkout/save rules against a fake API
+5. **Test gaps.** Add tests where the suites are thin: the Mac helper's checkout/save rules against a fake API
    (core), Timeline edit conversion (`toEdits`), and the Resolve FCPXML for 23.976 fps.
 
 ## Not overnight (needs the Mac, Modal, Blender or a decision)
@@ -55,3 +52,4 @@ VISION.md: Dolly proposes, the filmmaker approves; nothing is created automatica
 - 2026-12-20 · `0e841f9` · **Continuity checks (data level).** Wardrobe, presence and time-of-day checks across a scene's shots; report only, shown on the Board.
 - 2026-12-20 · `3e25849` · **Script doctor: "Approve all like this".** One button per group of the same fix, approved as a batch with Undo all.
 - 2026-12-20 · `9e116ef` · **Face takes on the timeline.** Applied ranges recorded when perf.apply finishes; a face lane under each character, marked until approved.
+- 2026-12-20 · `e5476bc` · **Phase 10, part 1: production config.** Frontend (nginx) and backend images, docker-compose.prod.yml, deploy settings, docs/DEPLOY.md; check --deploy clean; stack built and run locally.
