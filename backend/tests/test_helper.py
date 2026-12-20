@@ -1,4 +1,5 @@
 import hashlib
+from pathlib import Path
 
 from rest_framework.test import APIClient
 
@@ -48,3 +49,80 @@ def test_save_checks_the_bytes_match_the_hash(setup, store):
     base = files_at(p)["scenes/sh010/sh010.blend"]
     r = tc.post("/api/projects/poc/save/", {"path": "scenes/sh010/sh010.blend", "sha256": fake, "base": base}, format="json")
     assert r.status_code == 400 and "match" in r.json()["detail"]
+
+
+PKG = "screenplay/source/POC_Mystery_Reshoot.scriv"
+
+
+class TestClientAPI:
+    """The helper's DollyAPI, pointed at Django's test client."""
+    def __init__(self, tc):
+        self.tc = tc
+
+    def call(self, method, path, body=None):
+        r = self.tc.get("/api/" + path) if method == "GET" else self.tc.post("/api/" + path, body or {}, format="json")
+        return r.status_code, r.json()
+
+
+def test_scrivener_round_trip(setup, spawned, store, tmp_path, monkeypatch):
+    """Open the .scriv on the Mac, edit it in Scrivener, see the change, sync it back, and the script re-imports."""
+    import re
+    import pytest
+    from dolly_core import helper
+    from screenplay.services import current_import, import_from_project
+    c, p, _ = setup
+    if not any(k.startswith(PKG + "/") for k in files_at(p)):
+        pytest.skip("needs the sample .scriv")
+    import_from_project(p, store)
+    tc, _ = token_client(c)
+    api = TestClientAPI(tc)
+    monkeypatch.setattr(helper, "WORKDIR", tmp_path / "Dolly")
+    blob = lambda url: re.search(r"[0-9a-f]{64}", url).group(0)
+    monkeypatch.setattr(helper, "download", lambda url, dest: (dest.parent.mkdir(parents=True, exist_ok=True),
+                                                               dest.write_bytes(store.get_bytes(blob(url)))))
+
+    class Put:                                                   # the signed S3 PUT
+        def __init__(self, req, timeout=None):
+            store.put_bytes(req.data.read())
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    monkeypatch.setattr(helper.urllib.request, "urlopen", Put)
+
+    out = helper.checkout_scriv(api, "poc", PKG)
+    folder = tmp_path / "Dolly/poc" / PKG
+    assert out["folder"] == str(folder) and out["downloaded"] > 5 and (folder / "Files").is_dir()
+    st = helper.scriv_status(api, "poc", PKG)
+    assert st["opened"] and not st["edited"] and not st["dolly_newer"]
+
+    # edit a scene in Scrivener: rename a character in one document's RTF
+    doc = next(f for f in folder.glob("Files/Data/*/content.rtf") if b"VIKTOR" in f.read_bytes().upper())
+    raw = doc.read_bytes()
+    word = re.search(rb"(?i)viktor", raw).group(0)
+    doc.write_bytes(raw.replace(word, b"VIKTORIA", 1))
+    (folder / "user.lock").write_text("open")                    # Scrivener's lock never syncs
+    st = helper.scriv_status(api, "poc", PKG)
+    assert st["edited"] and st["changed"] == [doc.relative_to(folder).as_posix()] and st["open_in_scrivener"]
+
+    before = p.head_revision
+    r = helper.sync_scriv(api, "poc", PKG)
+    p.refresh_from_db()
+    assert r["revision"] == p.head_revision == before + 1 and "import" in r
+    assert store.get_bytes(files_at(p)[f"{PKG}/{doc.relative_to(folder).as_posix()}"]) == doc.read_bytes()
+    assert not any(k.endswith("user.lock") for k in files_at(p))
+    assert current_import(p).revision == p.head_revision
+    assert not helper.scriv_status(api, "poc", PKG)["edited"]
+
+    # Dolly changes the package (e.g. Save to Scrivener) while there are unsynced edits here: the sync is refused,
+    # and updating moves the local edits aside instead of overwriting them
+    files = files_at(p)
+    from projects.revisions import commit
+    other = next(k for k in files if k.startswith(PKG + "/") and k.endswith(".rtf") and k != f"{PKG}/{doc.relative_to(folder).as_posix()}")
+    commit(p, dict(files, **{other: store.put_bytes(b"{\\rtf1 fixed in Dolly}")}), "fix", "t", p.head_revision, store=store)
+    doc.write_bytes(doc.read_bytes() + b" ")
+    st = helper.scriv_status(api, "poc", PKG)
+    assert st["edited"] and st["dolly_newer"]
+    assert helper.sync_scriv(api, "poc", PKG)["conflict"]
+    out = helper.checkout_scriv(api, "poc", PKG)
+    assert out["kept"] and ".mine-" in out["kept"] and Path(out["kept"]).is_dir()
+    st = helper.scriv_status(api, "poc", PKG)
+    assert not st["edited"] and not st["dolly_newer"]

@@ -18,6 +18,7 @@ from screenplay.views import project_for
 
 from .services import inputs_for, scene_inputs
 
+SCRIV = re.compile(r"^screenplay/source/[^/]+\.scriv$")
 EDITABLE = re.compile(r"^(scenes|characters|settings)/([-\w]+)/\2\.blend$|^style/base/[-\w]+\.blend$")
 HASH = re.compile(r"^[0-9a-f]{64}$")
 
@@ -45,6 +46,15 @@ def checkout(request, slug):
     p = project_for(request, slug)
     path = request.query_params.get("path", "")
     files = files_at(p) if p.head_revision else {}
+    if SCRIV.match(path):                                   # a whole Scrivener project, to edit in Scrivener
+        from screenplay.services import package_files, package_hash
+        pkg = package_files(files, path)
+        if not pkg:
+            return Response({"detail": f"No {path} in this project."}, status=status.HTTP_400_BAD_REQUEST)
+        store = store_from_env()
+        return Response({"project": p.slug, "title": p.title, "revision": p.head_revision, "path": path, "package": True,
+                         "base": package_hash(pkg), "files": pkg,
+                         "urls": {h: store.presigned_url(h, seconds=3600) for h in set(pkg.values())}})
     if not EDITABLE.match(path) or path not in files:
         return Response({"detail": "Only shot, character, set and base-model .blend files can be opened."}, status=status.HTTP_400_BAD_REQUEST)
     store = store_from_env()
@@ -107,3 +117,66 @@ def save(request, slug):
     except ValueError:
         pass
     return Response({"revision": rev.number})
+
+
+@api_view(["GET"])
+def package_state(request, slug):
+    """?path=screenplay/source/X.scriv -> {"base": its package hash now} (the helper polls this; cheap)."""
+    from screenplay.services import package_files, package_hash
+    p = project_for(request, slug)
+    path = request.query_params.get("path", "")
+    pkg = package_files(files_at(p) if p.head_revision else {}, path) if SCRIV.match(path) else {}
+    if not pkg:
+        return Response({"detail": f"No {path} in this project."}, status=status.HTTP_404_NOT_FOUND)
+    return Response({"base": package_hash(pkg), "revision": p.head_revision})
+
+
+@api_view(["POST"])
+def save_package(request, slug):
+    """{"path": "screenplay/source/X.scriv", "base", "files": {path inside: sha256}, "message"?}: the .scriv as it is on
+    the Mac becomes a new revision, then the script is re-imported from it. Refused (409) if the package changed in
+    Dolly since the helper fetched it (e.g. Save to Scrivener wrote fixes), so neither side is overwritten."""
+    import hashlib
+    from pathlib import PurePosixPath
+    from screenplay.services import LOCAL_ONLY, import_from_project, package_files, package_hash
+    from screenplay.views import import_payload
+    p = project_for(request, slug)
+    path, base = str(request.data.get("path", "")), str(request.data.get("base", ""))
+    new = request.data.get("files") or {}
+    if not SCRIV.match(path) or not isinstance(new, dict) or not new:
+        return Response({"detail": "Bad package path or file list."}, status=status.HTTP_400_BAD_REQUEST)
+    for rel, h in new.items():
+        parts = PurePosixPath(str(rel)).parts
+        if not HASH.match(str(h)) or not parts or ".." in parts or str(rel).startswith("/"):
+            return Response({"detail": f"Bad entry {rel!r}."}, status=status.HTTP_400_BAD_REQUEST)
+    new = {r: h for r, h in new.items() if PurePosixPath(r).name not in LOCAL_ONLY}
+    store = store_from_env()
+    p.refresh_from_db()
+    files = files_at(p)
+    current = package_files(files, path)
+    if package_hash(current) != base:
+        return Response({"detail": "The script changed in Dolly since you opened it in Scrivener (for example Save to "
+                                   "Scrivener wrote approved fixes). Your copy wasn't synced. Update the local copy "
+                                   "first; your edits are kept next to it.", "current": package_hash(current)},
+                        status=status.HTTP_409_CONFLICT)
+    known = set(files.values())
+    for h in set(new.values()) - known:                     # only blobs Dolly hasn't seen: prove the bytes match
+        if not store.has_blob(h):
+            return Response({"detail": "Upload the files first."}, status=status.HTTP_400_BAD_REQUEST)
+        if hashlib.sha256(store.get_bytes(h)).hexdigest() != h:
+            return Response({"detail": "An uploaded file doesn't match its hash."}, status=status.HTTP_400_BAD_REQUEST)
+    if new == current:
+        return Response({"revision": p.head_revision, "unchanged": True, "base": base})
+    merged = {k: v for k, v in files.items() if not k.startswith(path + "/")}
+    merged.update({f"{path}/{r}": h for r, h in new.items()})
+    try:
+        commit(p, merged, str(request.data.get("message") or f"Saved {path.rsplit('/', 1)[1]} from Scrivener")[:200],
+               request.user.username, expected_parent=p.head_revision, store=store, meta={"from": "scrivener"})
+    except HeadConflict:
+        return Response({"detail": "Someone saved at the same moment; try again."}, status=status.HTTP_409_CONFLICT)
+    p.refresh_from_db()
+    try:
+        imp = import_from_project(p, store, user=request.user, package=path)
+    except Exception as e:                                  # noqa: BLE001 (the files are saved; say why the script isn't)
+        return Response({"revision": p.head_revision, "base": package_hash(new), "import_error": str(e)})
+    return Response({"revision": p.head_revision, "base": package_hash(new), "import": import_payload(imp)})

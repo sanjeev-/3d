@@ -61,6 +61,8 @@ urlpatterns = [
     path("api/projects/<slug:slug>/checkout/", helper.checkout),
     path("api/projects/<slug:slug>/uploads/", helper.upload_url),
     path("api/projects/<slug:slug>/save/", helper.save),
+    path("api/projects/<slug:slug>/package-state/", helper.package_state),
+    path("api/projects/<slug:slug>/save-package/", helper.save_package),
     path("api/projects/<slug:slug>/style/", prod.style_view),
     path("api/projects/<slug:slug>/style/base/", prod.style_base_upload),
     path("api/projects/<slug:slug>/style/refs/", prod.style_ref_upload),

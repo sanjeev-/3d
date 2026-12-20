@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, upload, type DiffOp, type ScreenplayImport, type ScriptScene } from "../api";
 import { TakeCircle } from "../doodles";
+import ScrivenerSync from "../ScrivenerSync";
 import { ago } from "../time";
 
 type Tab = "screenplay" | "check";
@@ -34,7 +35,10 @@ export default function Script() {
             ))}
           </div>
         </div>
-        <ImportButton slug={slug} current={sp.data ?? null} />
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          {sp.data?.source?.endsWith(".scriv") && <ScrivenerSync slug={slug} source={sp.data.source} />}
+          <ImportButton slug={slug} current={sp.data ?? null} />
+        </div>
       </div>
       {sp.isLoading ? null : sp.isError ? <p className="error">{(sp.error as Error).message}</p> : !sp.data ? <Empty /> :
         tab === "screenplay" ? <Reader sp={sp.data} /> : <Check slug={slug} />}

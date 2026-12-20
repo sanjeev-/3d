@@ -34,7 +34,7 @@ WORKDIR = Path(os.environ.get("DOLLY_WORKDIR", Path.home() / "Dolly"))
 BLENDER = os.environ.get("DOLLY_BLENDER", "/Applications/Blender.app/Contents/MacOS/Blender")
 ADDON = Path(__file__).parent / "blender" / "dolly_addon.py"
 ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173", *filter(None, os.environ.get("DOLLY_APP_ORIGINS", "").split(","))}
-VERSION = "1"
+VERSION = "2"
 _lock = threading.Lock()
 
 
@@ -211,6 +211,115 @@ def export_scene(api: DollyAPI, project: str, scene_id: str, reveal: bool = True
             "previews": [s["slug"] for s in m["shots"] if s["quality"] != "final"]}
 
 
+# ---------- Scrivener: the script's .scriv, edited in Scrivener on this Mac and synced back to Dolly ----------
+SCRIV_LOCAL_ONLY = {"user.lock", ".DS_Store"}       # Scrivener's open-file lock and Finder litter: never synced
+
+
+def scriv_manifest(folder: Path) -> dict:
+    """{path inside the .scriv: sha256} of the package as it is on disk."""
+    if not folder.is_dir():
+        return {}
+    return {f.relative_to(folder).as_posix(): sha256(f) for f in sorted(folder.rglob("*"))
+            if f.is_file() and f.name not in SCRIV_LOCAL_ONLY}
+
+
+def package_hash(files: dict) -> str:
+    """Same as Dolly's screenplay.services.package_hash."""
+    body = "\n".join(f"{p}={h}" for p, h in sorted(files.items()) if Path(p).name not in SCRIV_LOCAL_ONLY)
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def _changes(old: dict, new: dict) -> dict:
+    return {"changed": sorted(p for p in new if p in old and old[p] != new[p]), "added": sorted(p for p in new if p not in old),
+            "removed": sorted(p for p in old if p not in new)}
+
+
+def checkout_scriv(api: DollyAPI, project: str, path: str) -> dict:
+    """Fetch the project's .scriv into ~/Dolly/<project>/<path>. Edits you haven't synced are never lost: if Dolly
+    hasn't changed, your copy is kept as it is; if both changed, yours is moved aside as <name>.mine-<time>.scriv."""
+    code, m = api.call("GET", f"projects/{project}/checkout/?path={urllib.request.quote(path)}")
+    if code != 200:
+        raise RuntimeError(m.get("detail", f"checkout failed ({code})"))
+    folder = project_dir(project) / path
+    st = state_of(project)
+    known = st.setdefault("packages", {}).get(path)
+    local = scriv_manifest(folder)
+    edited = bool(known) and local != known["files"]
+    if folder.exists() and not known and local and local != m["files"]:
+        edited = True                                        # a folder Dolly didn't put there: treat it as yours
+    if edited and known and known["base"] == m["base"]:
+        return {"folder": str(folder), "your_copy": True, "kept": None, "downloaded": 0, **_changes(known["files"], local)}
+    kept = None
+    if edited:
+        kept = folder.with_name(f"{folder.name[:-len('.scriv')]}.mine-{time.strftime('%Y%m%d-%H%M%S')}.scriv")
+        shutil.move(folder, kept)
+        local = {}
+    fetched = 0
+    for rel, h in m["files"].items():
+        if local.get(rel) != h:
+            download(m["urls"][h], folder / rel)
+            fetched += 1
+    for rel in set(local) - set(m["files"]):                  # files Dolly's version doesn't have
+        (folder / rel).unlink(missing_ok=True)
+    st["packages"][path] = {"base": m["base"], "files": m["files"]}
+    save_state(project, st)
+    return {"folder": str(folder), "your_copy": False, "kept": str(kept) if kept else None, "downloaded": fetched}
+
+
+def scriv_status(api: DollyAPI, project: str, path: str) -> dict:
+    folder = project_dir(project) / path
+    known = state_of(project).get("packages", {}).get(path)
+    if not known or not folder.is_dir():
+        return {"opened": False, "folder": str(folder)}
+    ch = _changes(known["files"], scriv_manifest(folder))
+    code, r = api.call("GET", f"projects/{project}/package-state/?path={urllib.request.quote(path)}")
+    return {"opened": True, "folder": str(folder), "edited": any(ch.values()), **ch,
+            "dolly_newer": code == 200 and r["base"] != known["base"], "open_in_scrivener": (folder / "user.lock").exists()}
+
+
+def sync_scriv(api: DollyAPI, project: str, path: str, message: str = "") -> dict:
+    """Your .scriv -> Dolly: upload what changed, then Dolly saves it as a revision and re-imports the script.
+    A snapshot is taken first, so a save Scrivener makes meanwhile can't send a half-written file."""
+    folder = project_dir(project) / path
+    st = state_of(project)
+    known = st.get("packages", {}).get(path)
+    if not known:
+        raise RuntimeError("Open the script in Scrivener from Dolly first, so Dolly knows which version you started from.")
+    with tempfile.TemporaryDirectory() as td:
+        snap = Path(td) / folder.name
+        shutil.copytree(folder, snap, ignore=shutil.ignore_patterns(*SCRIV_LOCAL_ONLY))
+        files = scriv_manifest(snap)
+        have = set(known["files"].values())
+        for rel, h in files.items():
+            if h in have:
+                continue
+            code, up = api.call("POST", f"projects/{project}/uploads/", {"sha256": h})
+            if code != 200:
+                raise RuntimeError(up.get("detail", f"upload refused ({code})"))
+            if not up.get("exists"):
+                f = snap / rel
+                with open(f, "rb") as data:
+                    req = urllib.request.Request(up["url"], data=data, method="PUT", headers={
+                        "Content-Length": str(f.stat().st_size), "Content-Type": "application/octet-stream"})
+                    with urllib.request.urlopen(req, timeout=600):
+                        pass
+            have.add(h)
+    code, r = api.call("POST", f"projects/{project}/save-package/", {"path": path, "base": known["base"], "files": files,
+                                                                    "message": message})
+    if code == 409:
+        return {"conflict": True, "detail": r.get("detail")}
+    if code != 200:
+        raise RuntimeError(r.get("detail", f"sync failed ({code})"))
+    st["packages"][path] = {"base": r["base"], "files": files}
+    save_state(project, st)
+    return r
+
+
+def open_in_scrivener(folder: str) -> None:
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", folder])                  # a .scriv package opens in Scrivener
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "DollyHelper/" + VERSION
 
@@ -254,6 +363,18 @@ class Handler(BaseHTTPRequestHandler):
             cfg = load_config()
             return self._send(200, {"ok": True, "version": VERSION, "paired": bool(cfg.get("token")), "user": cfg.get("user"),
                                     "api": cfg.get("api"), "workdir": str(WORKDIR), "blender": Path(BLENDER).exists()})
+        if self.path.startswith("/scriv/status"):           # Dolly's Script page polls this
+            if not self._origin_ok():
+                return self._send(403, {"detail": "from Dolly's page"})
+            api = self._api()
+            if api is None:
+                return self._send(409, {"detail": "not paired"})
+            from urllib.parse import parse_qs, urlparse
+            q = parse_qs(urlparse(self.path).query)
+            try:
+                return self._send(200, scriv_status(api, q.get("project", [""])[0], q.get("path", [""])[0]))
+            except Exception as err:                        # noqa: BLE001
+                return self._send(500, {"detail": str(err)})
         if self.path.startswith("/state"):                  # for the add-on's panel
             if self.headers.get("X-Dolly-Key") != load_config()["local_key"]:
                 return self._send(403, {"detail": "bad key"})
@@ -290,6 +411,20 @@ class Handler(BaseHTTPRequestHandler):
                     out = checkout(api, b["project"], b["path"])
                 if not b.get("no_launch"):
                     open_in_blender(out["file"])
+                return self._send(200, out)
+            if self.path in ("/scriv/open", "/scriv/sync"):  # the script in Scrivener
+                if not self._origin_ok():
+                    return self._send(403, {"detail": "from Dolly's page"})
+                api = self._api()
+                if api is None:
+                    return self._send(409, {"detail": "not paired"})
+                b = self._body()
+                with _lock:
+                    if self.path == "/scriv/sync":
+                        return self._send(200, sync_scriv(api, b["project"], b["path"], b.get("message", "")))
+                    out = checkout_scriv(api, b["project"], b["path"])
+                if not b.get("no_launch"):
+                    open_in_scrivener(out["folder"])
                 return self._send(200, out)
             if self.path == "/export":                      # a scene to DaVinci Resolve
                 if not self._origin_ok():

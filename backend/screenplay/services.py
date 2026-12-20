@@ -27,6 +27,23 @@ def scriv_packages(files: Dict[str, str]) -> list[str]:
     return sorted(out)
 
 
+# never part of the package Dolly keeps: Scrivener's open-file lock and Finder litter
+LOCAL_ONLY = {"user.lock", ".DS_Store"}
+
+
+def package_files(files: Dict[str, str], pkg: str) -> Dict[str, str]:
+    """{path inside the package: hash} for one .scriv in a revision."""
+    pre = pkg + "/"
+    return {p[len(pre):]: h for p, h in files.items() if p.startswith(pre) and PurePosixPath(p).name not in LOCAL_ONLY}
+
+
+def package_hash(pkg_files: Dict[str, str]) -> str:
+    """One hash for a whole .scriv: what the Mac helper compares to tell whether either side changed."""
+    import hashlib
+    body = "\n".join(f"{p}={h}" for p, h in sorted(pkg_files.items()) if PurePosixPath(p).name not in LOCAL_ONLY)
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
 def current_import(project: Project) -> Optional[ScreenplayImport]:
     return project.screenplay_imports.first()
 
