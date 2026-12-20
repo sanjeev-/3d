@@ -5,6 +5,7 @@ psycopg[binary]==3.2.9
 drf-spectacular==0.28.0
 gunicorn==23.0.0
 whitenoise==6.8.2
+numpy==2.5.5                # style checks (dolly_core.stylecheck)
 boto3==1.35.99
 click==8.1.8
 modal==1.2.6

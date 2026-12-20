@@ -10,7 +10,8 @@ requires-python = ">=3.12"
 dependencies = ["boto3>=1.35.60", "click>=8.1"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "moto[s3]>=5.0"]
+images = ["numpy>=1.26"]    # style checks: dolly_core.png, dolly_core.stylecheck
+dev = ["pytest>=8", "moto[s3]>=5.0", "numpy>=1.26"]
 
 [project.scripts]
 dolly = "dolly_core.cli:main"

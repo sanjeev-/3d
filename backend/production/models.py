@@ -104,3 +104,40 @@ class DismissedProposal(models.Model):
     class Meta:
         ordering = ["created"]
         constraints = [models.UniqueConstraint(fields=["project", "kind", "key"], name="one_dismissal_per_proposal")]
+
+
+class ReferenceStill(models.Model):
+    """An approved reference still of one view of a character, set or base model (a golden image): later renders of
+    the same view are compared with it (dolly_core.stylecheck). Approving a new one for a view retires the old one,
+    which stays for history."""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="reference_stills")
+    target = models.CharField(max_length=200, db_index=True)    # characters/<slug> | settings/<slug> | style/base/<type>
+    view = models.CharField(max_length=60)                      # e.g. three_quarter, front, side, camera
+    blob = models.CharField(max_length=64)                      # the PNG
+    width = models.PositiveIntegerField()
+    height = models.PositiveIntegerField()
+    source_hash = models.CharField(max_length=64, blank=True)   # the .blend version it shows, when known
+    notes = models.TextField(blank=True)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    created = models.DateTimeField(auto_now_add=True)
+    retired_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["target", "view", "-created"]
+        constraints = [models.UniqueConstraint(fields=["project", "target", "view"], condition=models.Q(retired_at__isnull=True),
+                                               name="one_active_reference_per_view")]
+
+
+class StyleComparison(models.Model):
+    """A still compared with a reference: the scores and a heat map of where it differs. Report only."""
+    reference = models.ForeignKey(ReferenceStill, on_delete=models.CASCADE, related_name="comparisons")
+    candidate = models.CharField(max_length=64)                 # the new still (PNG blob)
+    source_hash = models.CharField(max_length=64, blank=True)   # the .blend version it shows, when known
+    metrics = models.JSONField(default=dict)                    # score, ssim, delta_e, changed, size
+    heat_map = models.CharField(max_length=64)
+    job = models.ForeignKey(Job, null=True, blank=True, on_delete=models.SET_NULL)   # the render that made it, later
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created"]

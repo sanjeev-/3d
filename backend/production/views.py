@@ -5,7 +5,7 @@ from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.decorators import api_view, parser_classes
-from rest_framework.parsers import MultiPartParser
+from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.response import Response
 
 from changes.models import Changeset, ChangesetItem
@@ -318,7 +318,7 @@ def blob(request, slug, h):
              or ChangesetItem.objects.filter(Q(preview_before=h) | Q(preview_after=h) | Q(new_hash=h) | Q(motion_before=h)
                                              | Q(motion_after=h), changeset__project=p).exists()
              or Render.objects.filter(Q(outputs__mp4=h) | Q(outputs__mov=h) | Q(outputs__poster=h) | Q(outputs__wav=h), project=p).exists()
-             or _in_review(p, h))
+             or _in_review(p, h) or _in_style_checks(p, h))
     if not owned:
         return Response(status=status.HTTP_404_NOT_FOUND)
     store = store_from_env()
@@ -334,6 +334,12 @@ def blob(request, slug, h):
     kinds = {"mp4": "video/mp4", "mov": "video/quicktime", "wav": "audio/wav", "mp3": "audio/mpeg", "m4a": "audio/mp4",
              "json": "application/json", "csv": "text/csv", "png": "image/png", "jpg": "image/jpeg"}
     return HttpResponseRedirect(store.presigned_url(h, content_type=kinds.get(request.query_params.get("as", ""))))
+
+
+def _in_style_checks(p, h) -> bool:
+    from .models import ReferenceStill, StyleComparison
+    return (ReferenceStill.objects.filter(project=p, blob=h).exists()
+            or StyleComparison.objects.filter(Q(candidate=h) | Q(heat_map=h), reference__project=p).exists())
 
 
 def _in_review(p, h) -> bool:
@@ -1149,3 +1155,107 @@ def continuity(request, slug):
     """Continuity issues across each scene's shots (?scene=<id> for one): wardrobe, presence, time of day. Report only."""
     from .continuity import check
     return Response(check(project_for(request, slug), store_from_env(), request.query_params.get("scene") or None))
+
+
+# ---------- golden-image style checks (dolly_core.stylecheck) ----------
+REFERENCE_TARGET = re.compile(r"^(characters|settings)/[-\w]+$|^style/base/[-\w]+$")
+VIEW = re.compile(r"^[a-z0-9_]{1,60}$")
+
+
+def reference_dict(r):
+    last = r.comparisons.first()
+    return {"id": r.id, "target": r.target, "view": r.view, "blob": r.blob, "width": r.width, "height": r.height,
+            "source_hash": r.source_hash, "notes": r.notes, "approved_by": r.approved_by.username if r.approved_by else None,
+            "created": r.created, "retired_at": r.retired_at, "comparisons": r.comparisons.count(),
+            "latest": last and comparison_dict(last)}
+
+
+def comparison_dict(c):
+    return {"id": c.id, "reference": c.reference_id, "candidate": c.candidate, "source_hash": c.source_hash, "metrics": c.metrics,
+            "heat_map": c.heat_map, "created": c.created, "by": c.created_by.username if c.created_by else None}
+
+
+def _png_upload(request):
+    """The uploaded PNG ("file"), or a PNG already in the project ("blob": its hash). Returns (bytes, hash) or raises."""
+    from dolly_core import png
+    store = store_from_env()
+    if request.FILES.get("file"):
+        data = request.FILES["file"].read()
+        png.read(data)                                        # refuse anything that isn't a PNG we can compare
+        return data, store.put_bytes(data)
+    h = str(request.data.get("blob", ""))
+    p = project_for(request, request.resolver_match.kwargs["slug"])
+    if not h or not RevisionFile.objects.filter(revision__project=p, sha256=h).exists():
+        raise ValueError("Upload a PNG, or give the hash of a PNG in the project.")
+    data = store.get_bytes(h)
+    png.read(data)
+    return data, h
+
+
+@api_view(["GET", "POST"])
+@parser_classes([MultiPartParser, JSONParser])
+def references(request, slug):
+    """GET ?target=: the approved reference stills (?all=1 includes retired ones). POST multipart {target, view, file,
+    source_hash?, notes?}: approve a still as the reference for that view (the previous one is retired)."""
+    from django.db import transaction
+    from django.utils import timezone
+    from dolly_core import png
+    from .models import ReferenceStill
+    p = project_for(request, slug)
+    if request.method == "POST":
+        target, view = str(request.data.get("target", "")), str(request.data.get("view", "")).strip().lower()
+        if not REFERENCE_TARGET.match(target) or not VIEW.match(view):
+            return Response({"detail": "target is characters/<slug>, settings/<slug> or style/base/<type>; view is a short name like three_quarter"},
+                            status=status.HTTP_400_BAD_REQUEST)
+        try:
+            data, h = _png_upload(request)
+        except (ValueError, png.PNGError) as err:
+            return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+        img = png.read(data)
+        with transaction.atomic():
+            ReferenceStill.objects.filter(project=p, target=target, view=view, retired_at__isnull=True).update(retired_at=timezone.now())
+            r = ReferenceStill.objects.create(project=p, target=target, view=view, blob=h, height=img.shape[0], width=img.shape[1],
+                                              source_hash=str(request.data.get("source_hash", ""))[:64],
+                                              notes=str(request.data.get("notes", ""))[:2000], approved_by=request.user)
+        return Response(reference_dict(r), status=status.HTTP_201_CREATED)
+    qs = ReferenceStill.objects.filter(project=p).select_related("approved_by").prefetch_related("comparisons")
+    if t := request.query_params.get("target"):
+        qs = qs.filter(target=t)
+    if not request.query_params.get("all"):
+        qs = qs.filter(retired_at__isnull=True)
+    return Response([reference_dict(r) for r in qs])
+
+
+@api_view(["DELETE"])
+def reference_retire(request, slug, ref_id):
+    from django.utils import timezone
+    from .models import ReferenceStill
+    p = project_for(request, slug)
+    r = get_object_or_404(ReferenceStill, project=p, pk=ref_id)
+    if not r.retired_at:
+        r.retired_at = timezone.now()
+        r.save(update_fields=["retired_at"])
+    return Response(reference_dict(r))
+
+
+@api_view(["GET", "POST"])
+@parser_classes([MultiPartParser, JSONParser])
+def reference_compare(request, slug, ref_id):
+    """GET: this reference's comparisons, newest first. POST {file | blob, source_hash?}: compare a still with it
+    (scores and a heat map; report only)."""
+    from dolly_core import png
+    from dolly_core.stylecheck import compare
+    from .models import ReferenceStill, StyleComparison
+    p = project_for(request, slug)
+    r = get_object_or_404(ReferenceStill, project=p, pk=ref_id)
+    if request.method == "GET":
+        return Response([comparison_dict(c) for c in r.comparisons.select_related("created_by")[:50]])
+    try:
+        data, h = _png_upload(request)
+    except (ValueError, png.PNGError) as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    store = store_from_env()
+    metrics, heat = compare(store.get_bytes(r.blob), data)
+    c = StyleComparison.objects.create(reference=r, candidate=h, source_hash=str(request.data.get("source_hash", ""))[:64],
+                                       metrics=metrics, heat_map=store.put_bytes(heat), created_by=request.user)
+    return Response(comparison_dict(c), status=status.HTTP_201_CREATED)
