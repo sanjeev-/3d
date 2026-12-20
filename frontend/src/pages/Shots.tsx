@@ -104,8 +104,8 @@ function ShotRowView({ slug, s }: { slug: string; s: ShotRow }) {
   if (f) status = f.preparing ? <span className="chip"><span className="dot ink pulse" />Preparing</span> : <span className="chip"><span className={`dot ${f.status === "ready" ? "ink" : "pencil"}`} />{f.status === "ready" ? "Ready" : f.status}</span>;
   else if (running) status = <span className="chip"><span className="dot ink pulse" />{job?.message || "Creating"}</span>;
   else if ((s.pending_changes ?? 0) > 0) status = <span className="chip"><span className="dot" />New file to review</span>;
-  else if (job?.status === "failed") status = <span className="error" style={{ fontSize: 13 }}>{job.error || "Failed"}</span>;
-  else if (n && !n.ok) status = <span className="muted" style={{ fontSize: 13 }}>{n.problems.join(". ")}</span>;
+  else if (job?.status === "failed") status = <span className="error status-short" style={{ fontSize: 13 }} title={job.error || "Failed"}>Failed{job.error ? `: ${job.error}` : ""}</span>;
+  else if (n && !n.ok) status = <Needs problems={n.problems} />;
   else status = <span className="muted" style={{ fontSize: 13 }}>{s.status === "proposed" ? "Proposed · approve the shot list" : "No file yet"}</span>;
   const open = () => f && nav(f.slug);
   return (
@@ -119,7 +119,7 @@ function ShotRowView({ slug, s }: { slug: string; s: ShotRow }) {
         <td>{s.characters.join(", ") || <span className="muted">—</span>}</td>
         <td className="mono">{s.start + 1}–{s.end + 1}</td>
         <td className="mono">{Math.round(s.frames / 24)} s</td>
-        <td style={{ whiteSpace: "normal", maxWidth: 320 }}>{status}</td>
+        <td className="status-cell">{status}</td>
         <td onClick={(e) => e.stopPropagation()}>{s.render ? (["queued", "running", "stuck"].includes(s.render.status)
           ? <span className="chip"><span className="dot ink pulse" />{s.render.quality} · {Math.round((s.render.progress ?? 0) * 100)}%</span>
           : s.render.outputs.mp4 ? <a href={blobUrl(slug, s.render.outputs.mp4, "mp4")} target="_blank" rel="noreferrer" className="mono" style={{ fontSize: 12 }}>
@@ -225,5 +225,25 @@ export function ShotEditor() {
         })}
       </div>
     </div>
+  );
+}
+
+/** "needs Mira's .blend": a short label per thing a shot file still needs (the full sentences are in the tooltip). */
+export function shortNeed(problem: string): string[] {
+  const list = (x: string) => x.split(",").map((t) => t.trim()).filter(Boolean);
+  let m: RegExpMatchArray | null;
+  if ((m = problem.match(/^No set for “(.+)” yet/))) return ["needs a set"];
+  if ((m = problem.match(/^The set (.+) has no \.blend file yet/))) return [`needs ${m[1]}'s .blend`];
+  if ((m = problem.match(/^Characters not created yet: (.+)$/))) return list(m[1]).map((c) => `needs ${c}`);
+  if ((m = problem.match(/^Characters without a \.blend file yet: (.+)$/))) return list(m[1]).map((c) => `needs ${c}'s .blend`);
+  return [problem.length > 32 ? `${problem.slice(0, 30)}…` : problem];
+}
+
+function Needs({ problems }: { problems: string[] }) {
+  const items = problems.flatMap(shortNeed);
+  return (
+    <span className="status-short muted" title={problems.join("\n")}>
+      {items[0]}{items.length > 1 && <span className="mono"> +{items.length - 1}</span>}
+    </span>
   );
 }
