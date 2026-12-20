@@ -128,11 +128,17 @@ def make_tools(ws: Workspace, view: str) -> list[Tool]:
         """
         return ws.run_bpy(code, why)
 
-    def render_preview() -> list:
-        """Render a quick EEVEE preview of the current file and return the image so you can check your work."""
-        png = ws.preview("check", view=view, size=(512, 640) if view != "camera" else (768, 432))
+    def render_preview(view_name: str = "", frame: int = 0) -> list:
+        """Render a quick EEVEE preview of the current file and return the image so you can check your work.
+
+        view_name: "" for the default view, or front | three_quarter | side | back | face (a close-up of the head,
+        for checking expressions and shading) | camera. frame: the frame to render (0 = the current frame), e.g. to
+        check a pose anywhere in a walk cycle. Check every phase of an animation, across its whole range."""
+        v = view_name or view
+        size = (768, 432) if v == "camera" else (640, 640) if v == "face" else (512, 640)
+        png = ws.preview(f"check-{v}-{frame}", view=v, size=size, frame=frame or None)
         data = base64.standard_b64encode(png.read_bytes()).decode()
-        return [{"type": "text", "text": "Preview of the current file:"},
+        return [{"type": "text", "text": f"Preview of the current file ({v}{f', frame {frame}' if frame else ''}):"},
                 {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}}]
 
     tools = [inspect_file, set_material_input, run_bpy, render_preview]

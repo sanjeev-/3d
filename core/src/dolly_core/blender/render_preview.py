@@ -3,7 +3,7 @@ visible geometry, so it works on any character or set file without relying on th
 
     blender -b x.blend --python render_preview.py -- out.png [view] [engine] [width] [height]
 
-view: front | three_quarter | side | camera (use the scene camera). engine: EEVEE (look) | WORKBENCH (fast, any GPU).
+view: front | three_quarter | side | back | face (a head close-up) | camera (use the scene camera). engine: EEVEE (look) | WORKBENCH (fast, any GPU).
 Optional [frame] [camera_name] render that frame through that camera (the Scene workspace's Look view).
 Nothing is saved back to the .blend.
 """
@@ -58,11 +58,22 @@ if view != "camera" or not s.camera:
     cam = bpy.data.objects.new("dolly_preview_cam", cam_data)
     s.collection.objects.link(cam)
     # characters face -Y in this project (Blender front view); sets get a raised three-quarter view
-    angle = {"front": 0.0, "three_quarter": math.radians(35), "side": math.radians(90)}.get(view, math.radians(35))
-    radius = max(size.x, size.y, size.z) * 1.9 + 0.5
-    lift = size.z * (0.05 if size.z > max(size.x, size.y) else 0.45)
-    cam.location = center + Vector((radius * math.sin(angle), -radius * math.cos(angle), lift))
-    direction = center - cam.location
+    rig = next((o for o in s.objects if o.type == "ARMATURE" and "L EyeA 1" in o.pose.bones and "R EyeA 1" in o.pose.bones), None)
+    if view == "face" and rig:
+        # a close-up of the head, framed from the eye bones (the zen face rig)
+        l, r = (rig.matrix_world @ rig.pose.bones[n].head for n in ("L EyeA 1", "R EyeA 1"))
+        eye_c, eye_d = (l + r) / 2, (l - r).length
+        cam.location = eye_c + Vector((0, -eye_d * 8.0, -eye_d * 0.3))
+        direction = Vector((eye_c.x, eye_c.y, eye_c.z - eye_d * 0.45)) - cam.location
+    else:
+        if view == "face":                                   # no face rig: the top of the figure
+            center = Vector((center.x, center.y, hi.z - size.z * 0.1)); size = Vector((size.x, size.y, size.z * 0.2))
+        angle = {"front": 0.0, "face": 0.0, "three_quarter": math.radians(35), "side": math.radians(90),
+                 "back": math.radians(180)}.get(view, math.radians(35))
+        radius = max(size.x, size.y, size.z) * 1.9 + 0.5
+        lift = size.z * (0.05 if size.z > max(size.x, size.y) else 0.45)
+        cam.location = center + Vector((radius * math.sin(angle), -radius * math.cos(angle), lift))
+        direction = center - cam.location
     cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
     s.camera = cam
     has_light = any(o.type == "LIGHT" and not o.hide_render for o in s.objects)
