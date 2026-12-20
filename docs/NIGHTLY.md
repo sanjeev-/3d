@@ -15,50 +15,45 @@ VISION.md: Dolly proposes, the filmmaker approves; nothing is created automatica
 
 ## Ready (top first)
 
-1. **Style settings: animate on twos and variable line thickness.** Add both to the Style data (`style/style.json`)
-   with defaults off, editable in the Style view; "animate on twos" is also a checkbox on Render (default from
-   Style) passed through `render.shot` params to the worker as `on_twos`. Plumbing, UI and tests only: the Blender
-   side (holding every other frame; line thickness in the cel shader) is a daytime task, so leave a clear TODO and
-   make the worker ignore the flag safely until then.
-2. **Character voices (data and UI).** Each character gets a voice in `character.json`: `{"kind": "synthetic" |
+1. **Character voices (data and UI).** Each character gets a voice in `character.json`: `{"kind": "synthetic" |
    "recorded" | "converted", "provider", "voice_id", "recordings": [project paths], "notes"}`, edited on the character
    page, with recordings uploadable there. Add a provider interface (synthesize a line, convert a recording) with a
    fake provider for tests; no real provider calls yet. Backend + frontend + tests.
-3. **Review board.** A project page listing every shot of every scene with its latest render (poster, quality, out
+2. **Review board.** A project page listing every shot of every scene with its latest render (poster, quality, out
    of date or not), its status (no file / needs review / ready / rendered) and pending approvals, filterable by
    scene and status. Backend endpoint + page + tests.
-4. **Versions and "what changed".** Per shot: its render history to compare two side by side (synced players). Per
+3. **Versions and "what changed".** Per shot: its render history to compare two side by side (synced players). Per
    project: a "since yesterday" view of revisions, approvals, renders, overnight commits and script imports, from
    existing data. Backend + frontend + tests.
-5. **Budget meter.** Show what jobs cost this month against a $100 budget (Project Meta), from `Job.cost_usd` (note:
+4. **Budget meter.** Show what jobs cost this month against a $100 budget (Project Meta), from `Job.cost_usd` (note:
    Claude use now bills to the Claude subscription, so show it as plan usage, not dollars; real spend is Modal GPU
    time) plus
    an estimate for GPU renders (container seconds × a configurable rate); warn before starting a job when the month
    is over budget. Backend + frontend + tests.
-6. **Continuity checks (data level).** From the shots' Scene sheets: a character's wardrobe (character file version)
+5. **Continuity checks (data level).** From the shots' Scene sheets: a character's wardrobe (character file version)
    changing between consecutive shots of a scene, a character appearing or vanishing mid-scene against the script's
    shot list, time of day differing from the scene heading. Report only. Backend + tests.
-7. **Script doctor: "Approve all like this".** Script → Check lists the same fix many times (8 camera directions
+6. **Script doctor: "Approve all like this".** Script → Check lists the same fix many times (8 camera directions
    formatted as action in scene 1). Add one button per group (same kind and same before → after type) that approves
    them all, with an undo. Backend endpoint + test, frontend button.
-8. **Face takes on the timeline.** Show each applied Live Link Face take as a clip on its character's lane (start
+7. **Face takes on the timeline.** Show each applied Live Link Face take as a clip on its character's lane (start
    frame and length from performance.json and the take's frame count), like the Dialogue track. Backend: store the
    applied range when a perf.apply job finishes; frontend: a track; tests.
-9. **Phase 10, part 1: production config.** A production Dockerfile for the backend (gunicorn, collectstatic), a
+8. **Phase 10, part 1: production config.** A production Dockerfile for the backend (gunicorn, collectstatic), a
    frontend build stage served as static files, `docker-compose.prod.yml`, and a production settings check
    (`manage.py check --deploy` clean with env vars documented in docs/DEPLOY.md). No cloud resources are created.
-10. **Phase 10, part 2: Terraform (written, not applied).** `infra/terraform/` for ECS Fargate (backend + consumer),
+9. **Phase 10, part 2: Terraform (written, not applied).** `infra/terraform/` for ECS Fargate (backend + consumer),
    RDS Postgres, an ALB, S3 bucket policy and the SQS queues, with variables and outputs. Must pass `terraform fmt
    -check` and `terraform validate` (install Terraform in the sandbox). Never run `apply` or `plan` against AWS.
-11. **Phase 10, part 3: GitHub Actions CI.** Run core, backend (Postgres service container) and frontend
+10. **Phase 10, part 3: GitHub Actions CI.** Run core, backend (Postgres service container) and frontend
    (tsc + vite build) on every push; build the backend image on main. No deploy step yet.
-12. **Scenes list: tidy the status column.** Long "what's missing" messages wrap into tall rows; show a short label
+11. **Scenes list: tidy the status column.** Long "what's missing" messages wrap into tall rows; show a short label
    ("needs Mira's .blend") with the full text in a tooltip. Frontend only.
-13. **Golden-image style check, part 1 (no rendering).** The comparison itself: given two PNGs, a perceptual
+12. **Golden-image style check, part 1 (no rendering).** The comparison itself: given two PNGs, a perceptual
    difference score and a heat-map PNG (numpy only), plus the data model and API for "approved reference stills"
    per character/set view. Rendering the comparisons is a later daytime task. Core + backend tests with synthetic
    images.
-14. **Test gaps.** Add tests where the suites are thin: the Mac helper's checkout/save rules against a fake API
+13. **Test gaps.** Add tests where the suites are thin: the Mac helper's checkout/save rules against a fake API
    (core), Timeline edit conversion (`toEdits`), and the Resolve FCPXML for 23.976 fps.
 
 ## Not overnight (needs the Mac, Modal, Blender or a decision)
@@ -76,3 +71,4 @@ VISION.md: Dolly proposes, the filmmaker approves; nothing is created automatica
 - 2026-12-20 · `1a309cb` · **Proposals get a review.** An agent's fix from a review is rendered and AI-reviewed before you look; the change card shows verdict and scores before → after. Setting in Meta (default on).
 - 2026-12-20 · `c8059f1` · **Review history.** Score chart across reviewed versions on the Review page; latest verdict and approval on Style's base models.
 - 2026-12-20 · `18e0810` · **Scope by default.** Project delivery format in Meta (default 1920×804 at 24 fps) used by new shot files; shown in the shot workspace.
+- 2026-12-20 · `686587e` · **Style settings: animate on twos and variable line thickness.** Plumbing, UI and tests; the worker ignores on_twos safely until the Blender side lands (daytime).
