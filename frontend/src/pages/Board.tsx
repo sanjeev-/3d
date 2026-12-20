@@ -10,6 +10,8 @@ type BoardShot = {
   approved: boolean; has_file: boolean; script_changed: boolean; thumb: string | null; rendering: boolean; pending: number; status: Status;
   render: { id: number; quality: "preview" | "final"; poster: string | null; mp4: string | null; stale: boolean; created: string } | null;
 };
+type Issue = { kind: "wardrobe" | "missing" | "gap" | "time_of_day"; severity: "warning" | "note"; character: string | null; shots: string[]; message: string };
+type Continuity = { scenes: { id: string; issues: Issue[]; unchecked: { shot: string; why: string }[] }[]; issues: number };
 type BoardData = { script_imported: boolean; scenes: { id: string; order: number; heading: string; shots: number }[]; shots: BoardShot[];
   counts: Record<Status, number> };
 const STATUS: [Status | "all", string][] = [["all", "All"], ["needs_review", "Needs review"], ["ready", "Ready to render"], ["rendered", "Rendered"], ["no_file", "No file"]];
@@ -21,6 +23,8 @@ export default function Board() {
   const [params, setParams] = useSearchParams();
   useJobStream(true);
   const q = useQuery({ queryKey: ["board", slug], queryFn: () => api<BoardData>(`/projects/${slug}/board/`), refetchInterval: 30_000 });
+  const cont = useQuery({ queryKey: ["continuity", slug], queryFn: () => api<Continuity>(`/projects/${slug}/continuity/`), staleTime: 60_000 });
+  const issuesOf = (id: string) => cont.data?.scenes.find((x) => x.id === id)?.issues ?? [];
   const status = (params.get("status") ?? "all") as Status | "all";
   const scene = params.get("scene") ?? "";
   const set = (k: string, v: string) => { const n = new URLSearchParams(params); if (v) n.set(k, v); else n.delete(k); setParams(n, { replace: true }); };
@@ -35,7 +39,8 @@ export default function Board() {
     <div>
       <div className="section-head">
         <h2>Review board</h2>
-        <span className="mono">{d.shots.length} shots · {d.counts.rendered} rendered · {d.counts.needs_review} need review</span>
+        <span className="mono">{d.shots.length} shots · {d.counts.rendered} rendered · {d.counts.needs_review} need review
+          {cont.data ? ` · ${cont.data.issues} continuity note${cont.data.issues === 1 ? "" : "s"}` : ""}</span>
       </div>
       {!d.script_imported ? <p className="muted">Import the screenplay (Script → Import from Scrivener) and split its scenes into shots to see them here.</p> : <>
         <div className="board-filters">
@@ -56,6 +61,7 @@ export default function Board() {
           <section key={sc.id} style={{ marginBottom: 40 }}>
             <div className="board-scene"><span className="mono">SCENE {sc.order + 1}</span><h3>{sc.heading || "Untitled scene"}</h3>
               <Link to={`../scenes/script/${sc.id}`} className="btn btn-text" style={{ marginLeft: "auto" }}>Shots →</Link></div>
+            <ContinuityNotes issues={issuesOf(sc.id)} />
             <div className="board-grid">{shots.map((s) => <ShotCard key={s.slug} slug={slug} s={s} />)}</div>
           </section>
         ))}
@@ -87,5 +93,18 @@ function ShotCard({ slug, s }: { slug: string; s: BoardShot }) {
         {s.script_changed ? " · script changed" : ""}{!s.approved ? " · shot not approved" : ""}
       </span>
     </Link>
+  );
+}
+
+/** Continuity across the scene's shots, from their files and the script: what differs and where. Report only. */
+function ContinuityNotes({ issues }: { issues: Issue[] }) {
+  if (!issues.length) return null;
+  return (
+    <ul className="continuity">
+      {issues.map((i, n) => (
+        <li key={n} className={i.severity}>{i.severity === "warning" && <span className="dot" aria-label="warning" />}
+          <span className="label" style={{ margin: 0 }}>{i.kind.replace(/_/g, " ").toUpperCase()}</span><span>{i.message}</span></li>
+      ))}
+    </ul>
   );
 }

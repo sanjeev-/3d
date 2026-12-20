@@ -320,3 +320,9 @@ a.changes-body:hover .changes-main { text-decoration: underline; text-decoration
 .budget-meter { height: 6px; border-radius: 3px; background: var(--mist); margin-top: 10px; overflow: hidden; }
 .budget-meter span { display: block; height: 100%; background: var(--ink); border-radius: 3px; }
 .budget-over { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; color: var(--marigold-700); font-size: 14px; }
+
+/* continuity notes on the board */
+.continuity { list-style: none; margin: -6px 0 18px; padding: 0; display: grid; gap: 4px; font-size: 14px; }
+.continuity li { display: flex; align-items: center; gap: 10px; color: var(--graphite); }
+.continuity li.note { color: var(--lead); padding-left: 18px; }
+.continuity li .label { min-width: 96px; }

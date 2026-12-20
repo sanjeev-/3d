@@ -1137,3 +1137,10 @@ def activity(request, slug):
     except ValueError:
         return Response({"detail": "hours is a whole number"}, status=status.HTTP_400_BAD_REQUEST)
     return Response(dict(since(project_for(request, slug), timezone.now() - dt.timedelta(hours=hours)), hours=hours))
+
+
+@api_view(["GET"])
+def continuity(request, slug):
+    """Continuity issues across each scene's shots (?scene=<id> for one): wardrobe, presence, time of day. Report only."""
+    from .continuity import check
+    return Response(check(project_for(request, slug), store_from_env(), request.query_params.get("scene") or None))
