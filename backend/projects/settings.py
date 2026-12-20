@@ -5,7 +5,27 @@ from __future__ import annotations
 DEFAULTS = {
     # an agent's proposed fix from a review gets reviewed itself (render + AI review) before you look at it
     "review_proposals": True,
+    # delivery format for new shot files (VISION.md: 2.39:1 scope at 24 fps); existing files keep their own
+    "resolution": [1920, 804],
+    "fps": 24,
 }
+FPS_CHOICES = (24, 25, 30, 48, 50, 60)       # whole numbers only: new shot files set Blender's fps directly
+
+
+def _resolution(v):
+    if (not isinstance(v, list) or len(v) != 2 or not all(isinstance(n, int) and not isinstance(n, bool) for n in v)
+            or not all(16 <= n <= 8192 and n % 2 == 0 for n in v)):
+        raise ValueError("resolution is [width, height]: even whole numbers of pixels, 16 to 8192")
+    return v
+
+
+def _fps(v):
+    if isinstance(v, bool) or v not in FPS_CHOICES:
+        raise ValueError(f"fps is one of {', '.join(map(str, FPS_CHOICES))}")
+    return int(v)
+
+
+VALIDATE = {"resolution": _resolution, "fps": _fps}
 
 
 def get(project, key: str):
@@ -22,6 +42,9 @@ def update(project, data: dict) -> dict:
     for k, v in (data or {}).items():
         if k not in DEFAULTS:
             raise ValueError(f"unknown setting {k!r}")
+        if k in VALIDATE:
+            clean[k] = VALIDATE[k](v)
+            continue
         want = type(DEFAULTS[k])
         if want is float and isinstance(v, int) and not isinstance(v, bool):
             v = float(v)

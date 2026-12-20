@@ -77,6 +77,7 @@ def test_create_needs_the_set_and_every_character(scene1, spawned, store):
     assert call["fn"] == "agent_job" and call["kind"] == "shot" and call["target"] == f"scenes/{sh.slug}/{sh.slug}.blend"
     assert call["spec"]["set"]["file"] == "settings/lounge/lounge.blend"
     assert [x["name"] for x in call["spec"]["characters"]] == ["Viktor"] and call["provider"] == {"kind": "claude_code"}
+    assert call["spec"]["resolution"] == [1920, 804] and call["spec"]["fps"] == 24      # scope delivery by default
     # the agent's proposal is a new file; approving it commits it, and it becomes the shot's file
     job = Job.objects.get(pk=r.json()["id"])
     new = store.put_bytes(b"new shot file")
@@ -118,3 +119,18 @@ def test_reproposing_keeps_shots_that_have_files(scene1, store):
     again = c.get(f"/api/projects/poc/script-scenes/{sid}/shots/").json()["shots"]
     kept = next(x for x in again if x["slug"] == filed)
     assert (kept["start"], kept["end"]) == (new[1]["start"], new[1]["end"]) and kept["has_file"]
+
+
+def test_new_shot_files_use_the_projects_delivery_format(scene1, spawned):
+    c, p, sid = scene1
+    assert c.patch("/api/projects/poc/settings/", {"resolution": [1920, 803]}, format="json").status_code == 400   # odd
+    assert c.patch("/api/projects/poc/settings/", {"resolution": [1920]}, format="json").status_code == 400
+    assert c.patch("/api/projects/poc/settings/", {"fps": 23.976}, format="json").status_code == 400
+    assert c.patch("/api/projects/poc/settings/", {"fps": True}, format="json").status_code == 400
+    s = c.patch("/api/projects/poc/settings/", {"resolution": [2048, 858], "fps": 25}, format="json").json()
+    assert s["resolution"] == [2048, 858] and s["fps"] == 25 and s["review_proposals"] is True
+    c.post(f"/api/projects/poc/script-scenes/{sid}/shots/propose/", {"via": "rules"}, format="json")
+    sh = Shot.objects.filter(project=p).exclude(slug="sh010").first()
+    sh.characters = ["Viktor"]; sh.save()
+    assert c.post(f"/api/projects/poc/shots/{sh.slug}/create/", {}, format="json").status_code == 201
+    assert spawned[-1]["spec"]["resolution"] == [2048, 858] and spawned[-1]["spec"]["fps"] == 25

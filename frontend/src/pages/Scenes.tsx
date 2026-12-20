@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
-import { api, blobStreamUrl, blobUrl, type Job } from "../api";
+import { api, aspectLabel, blobStreamUrl, blobUrl, type Job, type ProjectSettings } from "../api";
 import DraftViewer, { cameraState, type CameraState, type CharOffset } from "../scene/DraftViewer";
 import Plan from "../scene/Plan";
 import Timeline, { clipKey, NO_TIMELINE_EDITS, type TimelineEdits } from "../scene/Timeline";
@@ -218,7 +218,8 @@ export function SceneWorkspace() {
         <div><Link to=".." relative="path" className="mono">← Scenes</Link>
           <h2 style={{ marginTop: 6 }}>{d.name}{d.script_scenes[0] ? <span className="muted" style={{ fontSize: 22 }}> · {d.script_scenes[0].heading}</span> : null}</h2></div>
         <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
-          <span className="mono">{d.blend}{sheet ? ` · ${sheet.frame_range[1] - sheet.frame_range[0] + 1} f · ${sheet.fps} fps` : ""}</span>
+          <span className="mono">{d.blend}{sheet ? ` · ${sheet.frame_range[1] - sheet.frame_range[0] + 1} f · ${sheet.fps} fps · ${sheet.resolution[0]}×${sheet.resolution[1]} (${aspectLabel(sheet.resolution)})` : ""}</span>
+          {sheet && <FormatNote slug={slug} sheet={sheet} />}
           {d.blend && <OpenInBlender slug={slug} path={d.blend} />}
         </div>
       </div>
@@ -334,4 +335,13 @@ export function SceneWorkspace() {
       )}
     </div>
   );
+}
+
+/** When the shot file's format isn't the project's delivery format (Meta), say so; Dolly doesn't change the file. */
+function FormatNote({ slug, sheet }: { slug: string; sheet: { resolution: [number, number]; fps: number } }) {
+  const q = useQuery({ queryKey: ["settings", slug], queryFn: () => api<ProjectSettings>(`/projects/${slug}/settings/`), staleTime: 60_000 });
+  const s = q.data;
+  if (!s || (s.resolution[0] === sheet.resolution[0] && s.resolution[1] === sheet.resolution[1] && s.fps === Math.round(sheet.fps))) return null;
+  return <span className="muted" style={{ fontSize: 13 }} title="Change it in Blender (Output Properties), or change the project's format in Meta">
+    The project delivers {s.resolution[0]}×{s.resolution[1]} at {s.fps} fps</span>;
 }

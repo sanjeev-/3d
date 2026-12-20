@@ -127,6 +127,7 @@ def shot_file(project, target, params):
     from .models import Shot
     from .services import scene_inputs
     from .shots import elements_of, file_of, needs, script_scene
+    from projects import settings as ps
     shot = Shot.objects.filter(project=project, pk=params.get("shot")).first()
     if shot is None or target != f"scenes/{shot.slug}":
         raise ValueError("Unknown shot.")
@@ -142,7 +143,7 @@ def shot_file(project, target, params):
     els = elements_of(sc)
     params["base_revision"] = project.head_revision
     plan = {"shot": shot.slug, "title": shot.title, "size": shot.size, "description": shot.description,
-            "scene_heading": sc.heading, "frames": shot.frames, "fps": 24, "resolution": [1920, 1080],
+            "scene_heading": sc.heading, "frames": shot.frames, "fps": ps.get(project, "fps"), "resolution": ps.get(project, "resolution"),
             "lines": els[shot.start:shot.end + 1],
             "set": {"name": n["set"]["slug"], "file": n["set"]["blend"]},
             "characters": [{"name": c["name"], "file": c["blend"], "collection": c["spec"].get("collection")}
