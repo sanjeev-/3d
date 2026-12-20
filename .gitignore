@@ -90,3 +90,4 @@ projects/*/.closed
 
 # Local experiments; never pushed
 scratch/
+.env.prod

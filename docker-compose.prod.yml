@@ -1,0 +1,57 @@
+# Production-shaped Dolly: the same images ECS runs (docs/DEPLOY.md).
+#   cp backend/.env.prod.example backend/.env.prod     # and fill it in
+#   docker compose -f docker-compose.prod.yml up --build
+# To try it on one machine without RDS, add the local database:
+#   docker compose -f docker-compose.prod.yml --profile local-db up --build
+# (set DATABASE_URL=postgres://dolly:dolly@db:5432/dolly in backend/.env.prod)
+services:
+  web:                      # the built browser app (nginx), proxying /api, /admin and /static to the backend
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  backend:                  # Django + gunicorn (migrates on start)
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file: backend/.env.prod
+    expose:
+      - "8000"
+    restart: unless-stopped
+
+  consumer:                 # job events: SQS -> Postgres
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["python", "manage.py", "consume_events"]
+    env_file: backend/.env.prod
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+
+  db:
+    profiles: ["local-db"]
+    image: postgres:16.6
+    environment:
+      POSTGRES_DB: dolly
+      POSTGRES_USER: dolly
+      POSTGRES_PASSWORD: dolly
+    volumes:
+      - dolly-prod-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dolly -d dolly"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  dolly-prod-db:

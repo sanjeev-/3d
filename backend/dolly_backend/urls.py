@@ -4,7 +4,7 @@ from drf_spectacular.views import SpectacularAPIView
 from rest_framework.routers import DefaultRouter
 
 from accounts.views import CsrfView, LoginView, LogoutView, MeView
-from jobs.views import JobViewSet, job_types, stream
+from jobs.views import JobViewSet, health, job_types, stream
 from projects.views import ProjectViewSet
 from screenplay import views as sp
 from production import helper, views as prod
@@ -22,6 +22,7 @@ urlpatterns = [
     path("api/auth/me/", MeView.as_view()),
     path("api/job-types/", job_types),
     path("api/stream/", stream),
+    path("api/health/", health),
     path("api/projects/<slug:slug>/screenplay/", sp.screenplay),
     path("api/projects/<slug:slug>/screenplay/imports/", sp.imports),
     path("api/projects/<slug:slug>/screenplay/import/", sp.do_import),

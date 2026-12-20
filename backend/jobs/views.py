@@ -5,7 +5,8 @@ from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers, status, viewsets
-from rest_framework.decorators import action, api_view
+from rest_framework.decorators import action, api_view, authentication_classes, permission_classes
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from accounts.models import orgs_for
@@ -120,3 +121,17 @@ def stream(request):
     resp["Cache-Control"] = "no-cache"
     resp["X-Accel-Buffering"] = "no"
     return resp
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+@authentication_classes([])
+def health(request):
+    """For the load balancer and docker: 200 when the app can reach Postgres, 503 when it can't. No auth, no data."""
+    from django.db import connection
+    try:
+        with connection.cursor() as c:
+            c.execute("SELECT 1")
+    except Exception:                                    # noqa: BLE001
+        return Response({"ok": False, "db": False}, status=503)
+    return Response({"ok": True, "db": True})
