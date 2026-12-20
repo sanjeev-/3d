@@ -42,6 +42,17 @@ def _close(a: str, b: str) -> bool:
     return any(l[:i] + l[i + 1:] == s for i in range(len(l)))
 
 
+def group_of(issue: dict) -> str:
+    """Fixes that are the same change: the same kind and the same type change (action -> shot); a spelling fix also
+    keeps its name pair (VICTOR -> VIKTOR), so approving a group never approves a different correction."""
+    key = f"{issue['kind']}:{issue['before']['type']}>{issue['fix']['type']}"
+    if issue["kind"] == "cue_spelling":
+        before = set(re.findall(r"[A-Z][A-Z'’]+", issue["before"]["text"].upper()))
+        after = set(re.findall(r"[A-Z][A-Z'’]+", issue["fix"]["text"].upper()))
+        key += ":" + ",".join(sorted(before - after)) + ">" + ",".join(sorted(after - before))
+    return key
+
+
 def check(imp, characters: list[dict], sets: list[dict]) -> list[dict]:
     """Issues for one screenplay import. ``characters``/``sets``: Dolly's catalog entries (name, slug, aliases, blend)."""
     from production.services import match_characters, match_settings
@@ -128,6 +139,9 @@ def check(imp, characters: list[dict], sets: list[dict]) -> list[dict]:
                        "element": None, "before": None, "fix": None,
                        "message": f"No set for {miss['name']} (scene{'s' if len(miss['scenes']) > 1 else ''} "
                                   f"{', '.join(str(s + 1) for s in miss['scenes'])})."})
+    for it in issues:
+        if it.get("fix"):
+            it["group"] = group_of(it)
     return issues
 
 

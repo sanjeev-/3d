@@ -129,23 +129,60 @@ def script_check(request, slug):
     return Response(d) if d is not None else Response(status=status.HTTP_204_NO_CONTENT)
 
 
+def _approve_fix(p, imp, issue, user, batch=""):
+    from .models import ScriptElement, ScriptFix
+    el = ScriptElement.objects.get(scene__imp=imp, scene__dolly_id=issue["scene_id"], order=issue["element"])
+    ScriptFix.objects.update_or_create(project=p, issue_id=issue["id"], defaults=dict(
+        kind=issue["kind"], scene_id=issue["scene_id"], element=issue["element"], before_type=el.type, before_text=el.text,
+        after_type=issue["fix"]["type"], after_text=issue["fix"]["text"], source=el.source, message=issue["message"],
+        status=ScriptFix.Status.APPROVED, approved_by=user, saved_revision=None, batch=batch))
+
+
 @api_view(["POST"])
 def script_fix_approve(request, slug):
     """Approve one formatting fix: {"issue_id"}. It waits, marked 'not yet in Scrivener', until Save to Scrivener."""
     from .doctor import check
-    from .models import ScriptElement, ScriptFix
     p = project_for(request, slug)
     imp = current_import(p)
     chars, sets = _catalogs(p)
     issue = next((i for i in check(imp, chars, sets) if i["id"] == request.data.get("issue_id")), None) if imp else None
     if issue is None or not issue["fix"]:
         return Response({"detail": "That fix isn't available any more (the script may have changed)."}, status=status.HTTP_400_BAD_REQUEST)
-    el = ScriptElement.objects.get(scene__imp=imp, scene__dolly_id=issue["scene_id"], order=issue["element"])
-    ScriptFix.objects.update_or_create(project=p, issue_id=issue["id"], defaults=dict(
-        kind=issue["kind"], scene_id=issue["scene_id"], element=issue["element"], before_type=el.type, before_text=el.text,
-        after_type=issue["fix"]["type"], after_text=issue["fix"]["text"], source=el.source, message=issue["message"],
-        status=ScriptFix.Status.APPROVED, approved_by=request.user, saved_revision=None))
+    _approve_fix(p, imp, issue, request.user)
     return Response(_check_payload(p))
+
+
+@api_view(["POST"])
+def script_fix_approve_group(request, slug):
+    """Approve every open fix in a group: {"group"} (doctor.group_of: the same kind of change). Returns the check
+    payload plus {"batch", "approved"}; DELETE /fixes/batch/<batch>/ undoes them together."""
+    import uuid
+    from django.db import transaction
+    from .doctor import check
+    from .models import ScriptFix
+    p = project_for(request, slug)
+    imp = current_import(p)
+    if not imp:
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    chars, sets = _catalogs(p)
+    done = set(ScriptFix.objects.filter(project=p).values_list("issue_id", flat=True))
+    group = [i for i in check(imp, chars, sets) if i.get("group") == request.data.get("group") and i["id"] not in done]
+    if not group:
+        return Response({"detail": "No open fixes like that (the script may have changed)."}, status=status.HTTP_400_BAD_REQUEST)
+    batch = uuid.uuid4().hex
+    with transaction.atomic():
+        for issue in group:
+            _approve_fix(p, imp, issue, request.user, batch)
+    return Response({**_check_payload(p), "batch": batch, "approved": len(group)})
+
+
+@api_view(["DELETE"])
+def script_fix_undo_batch(request, slug, batch):
+    """Undo an "Approve all like this": every fix of that batch not yet saved to Scrivener."""
+    from .models import ScriptFix
+    p = project_for(request, slug)
+    n, _ = ScriptFix.objects.filter(project=p, batch=batch, status=ScriptFix.Status.APPROVED).delete()
+    return Response({**_check_payload(p), "undone": n})
 
 
 @api_view(["DELETE"])

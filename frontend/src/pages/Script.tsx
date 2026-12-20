@@ -179,7 +179,8 @@ function DiffView({ ops }: { ops: DiffOp[] }) {
 }
 
 type Issue = { id: string; kind: string; scene: number | null; scene_id: string | null; element: number | null; message: string;
-  before: { type: string; text: string } | null; fix: { type: string; text: string } | null; state: "open" | "approved" | "saved" | "info" };
+  before: { type: string; text: string } | null; fix: { type: string; text: string } | null; state: "open" | "approved" | "saved" | "info";
+  group?: string };
 type CheckData = { issues: Issue[]; approved: { issue_id: string; stale: boolean; before: { type: string; text: string }; after: { type: string; text: string } }[];
   saved: { issue_id: string; after: string; revision: number }[]; scrivener_path: string; source: string };
 const TYPE: Record<string, string> = { scene_heading: "scene heading", action: "action", shot: "shot", character: "character cue",
@@ -192,6 +193,13 @@ function Check({ slug }: { slug: string }) {
   const set = (d: CheckData) => qc.setQueryData(["check", slug], d);
   const approve = useMutation({ mutationFn: (id: string) => api<CheckData>(`/projects/${slug}/screenplay/fixes/`, { json: { issue_id: id } }), onSuccess: set });
   const undo = useMutation({ mutationFn: (id: string) => api<CheckData>(`/projects/${slug}/screenplay/fixes/${id}/`, { method: "DELETE" }), onSuccess: set });
+  // "Approve all like this": one button per group of the same fix, with an undo for the whole batch
+  const [batch, setBatch] = useState<{ id: string; n: number; label: string } | null>(null);
+  const approveGroup = useMutation({ mutationFn: (g: { group: string; label: string }) =>
+    api<CheckData & { batch: string; approved: number }>(`/projects/${slug}/screenplay/fixes/group/`, { json: { group: g.group } }),
+    onSuccess: (d, g) => { set(d); setBatch({ id: d.batch, n: d.approved, label: g.label }); } });
+  const undoGroup = useMutation({ mutationFn: (id: string) => api<CheckData>(`/projects/${slug}/screenplay/fixes/batch/${id}/`, { method: "DELETE" }),
+    onSuccess: (d) => { set(d); setBatch(null); } });
   const [path, setPath] = useState<string | null>(null);
   const savePath = useMutation({ mutationFn: () => api(`/projects/${slug}/screenplay/scrivener-path/`, { method: "PUT", json: { path: path ?? "" } }),
     onSuccess: () => { setPath(null); qc.invalidateQueries({ queryKey: ["check", slug] }); } });
@@ -200,6 +208,13 @@ function Check({ slug }: { slug: string }) {
   if (!q.data) return null;
   const d = q.data;
   const fixes = d.issues.filter((i) => i.fix);
+  const groups = Object.values(fixes.filter((i) => i.state === "open" && i.group).reduce<Record<string, { group: string; issues: Issue[] }>>((acc, i) => {
+    (acc[i.group!] ??= { group: i.group!, issues: [] }).issues.push(i); return acc; }, {})).filter((g) => g.issues.length > 1);
+  const groupLabel = (i: Issue) => {
+    if (i.kind === "cue_spelling") return `spelling ${i.group!.split(":").pop()!.replace(">", " → ")}`;
+    const what = i.message.split(".")[0].replace(/^(A|An) /, "").replace(/^Reads like /, "");
+    return `${what.charAt(0).toLowerCase()}${what.slice(1)} → ${TYPE[i.fix!.type] ?? i.fix!.type}`;
+  };
   const look = d.issues.filter((i) => !i.fix && i.kind === "heading");
   const missing = d.issues.filter((i) => i.kind.startsWith("missing"));
   const waiting = d.approved.length;
@@ -211,6 +226,20 @@ function Check({ slug }: { slug: string }) {
           dialogue or structure. Approve a fix and it waits here until you press Save to Scrivener.</p>
         <h3 style={{ margin: "24px 0 8px" }}>Formatting fixes <span className="muted" style={{ fontSize: 16 }}>{fixes.length}</span></h3>
         {fixes.length === 0 && <p className="muted">Nothing to fix.</p>}
+        {batch && (
+          <div className="group-fix" role="status">
+            <span>Approved {batch.n} more like this: {batch.label}.</span>
+            <button className="btn btn-text" disabled={undoGroup.isPending} onClick={() => undoGroup.mutate(batch.id)}>Undo all {batch.n}</button>
+          </div>
+        )}
+        {groups.map((g) => (
+          <div key={g.group} className="group-fix">
+            <span><span className="mono" style={{ color: "var(--ink)" }}>{g.issues.length} ×</span> {groupLabel(g.issues[0])}
+              <span className="muted" style={{ fontSize: 13 }}> · scenes {Array.from(new Set(g.issues.map((i) => (i.scene ?? 0) + 1))).join(", ")}</span></span>
+            <button className="btn btn-secondary btn-small" disabled={approveGroup.isPending}
+              onClick={() => approveGroup.mutate({ group: g.group, label: groupLabel(g.issues[0]) })}>Approve all {g.issues.length} like this</button>
+          </div>
+        ))}
         <table className="table"><tbody>
           {fixes.map((i) => (
             <tr key={i.id}>
@@ -228,7 +257,7 @@ function Check({ slug }: { slug: string }) {
             </tr>
           ))}
         </tbody></table>
-        {(err(approve) || err(undo)) && <p className="error">{err(approve) || err(undo)}</p>}
+        {(err(approve) || err(undo) || err(approveGroup) || err(undoGroup)) && <p className="error">{err(approve) || err(undo) || err(approveGroup) || err(undoGroup)}</p>}
         {look.length > 0 && <>
           <h3 style={{ margin: "36px 0 8px" }}>To look at in Scrivener <span className="muted" style={{ fontSize: 16 }}>{look.length}</span></h3>
           <p className="muted" style={{ fontSize: 14, marginTop: 0 }}>Dolly can't tell what you meant, so these are only listed.</p>

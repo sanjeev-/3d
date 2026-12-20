@@ -326,3 +326,7 @@ a.changes-body:hover .changes-main { text-decoration: underline; text-decoration
 .continuity li { display: flex; align-items: center; gap: 10px; color: var(--graphite); }
 .continuity li.note { color: var(--lead); padding-left: 18px; }
 .continuity li .label { min-width: 96px; }
+
+/* script doctor: one row per group of the same fix */
+.group-fix { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; margin: 0 0 8px;
+  border-radius: 12px; box-shadow: inset 0 0 0 1px var(--chalk); background: var(--sheet); font-size: 14px; }

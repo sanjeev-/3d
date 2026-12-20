@@ -90,3 +90,27 @@ def test_save_refuses_when_scrivener_has_unimported_changes(imported, tmp_path):
     assert f.read_bytes() == edited and ScriptFix.objects.get().status == "approved"   # nothing written
     # undoing an approval
     assert c.delete(f"/api/projects/poc/screenplay/fixes/{i['id']}/").json()["approved"] == []
+
+
+def test_approve_all_like_this_and_undo(imported):
+    c, p = imported
+    got = issues(c)
+    camera = [i for i in got if i.get("group") == "element_type:action>shot"]
+    assert len(camera) >= 3                                          # INSERT - POLAROID, BACK TO SCENE, ...
+    spelled = [i for i in got if i["kind"] == "cue_spelling"]
+    assert spelled and all(i["group"].endswith("VICTOR>VIKTOR") for i in spelled if "VICTOR" in i["before"]["text"].upper())
+    assert all("group" not in i for i in got if not i["fix"])         # only fixes group
+    # approve one by hand first: the group approves the rest
+    c.post("/api/projects/poc/screenplay/fixes/", {"issue_id": camera[0]["id"]}, format="json")
+    r = c.post("/api/projects/poc/screenplay/fixes/group/", {"group": "element_type:action>shot"}, format="json").json()
+    assert r["approved"] == len(camera) - 1 and r["batch"]
+    states = {i["id"]: i["state"] for i in r["issues"]}
+    assert all(states[i["id"]] == "approved" for i in camera)
+    assert all(states[i["id"]] == "open" for i in got if i["fix"] and i.get("group") != "element_type:action>shot")   # nothing else
+    assert ScriptFix.objects.filter(batch=r["batch"]).count() == len(camera) - 1
+    assert c.post("/api/projects/poc/screenplay/fixes/group/", {"group": "element_type:action>shot"}, format="json").status_code == 400
+    # undo the batch: the hand-approved one stays
+    u = c.delete(f"/api/projects/poc/screenplay/fixes/batch/{r['batch']}/").json()
+    assert u["undone"] == len(camera) - 1
+    states = {i["id"]: i["state"] for i in u["issues"]}
+    assert states[camera[0]["id"]] == "approved" and all(states[i["id"]] == "open" for i in camera[1:])

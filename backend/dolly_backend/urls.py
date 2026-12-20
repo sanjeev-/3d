@@ -28,6 +28,8 @@ urlpatterns = [
     path("api/projects/<slug:slug>/screenplay/fountain/", sp.fountain),
     path("api/projects/<slug:slug>/screenplay/check/", sp.script_check),
     path("api/projects/<slug:slug>/screenplay/fixes/", sp.script_fix_approve),
+    path("api/projects/<slug:slug>/screenplay/fixes/group/", sp.script_fix_approve_group),
+    path("api/projects/<slug:slug>/screenplay/fixes/batch/<str:batch>/", sp.script_fix_undo_batch),
     path("api/projects/<slug:slug>/screenplay/fixes/<str:issue_id>/", sp.script_fix_undo),
     path("api/projects/<slug:slug>/screenplay/scrivener-path/", sp.scrivener_path),
     path("api/projects/<slug:slug>/screenplay/save-to-scrivener/", sp.save_to_scrivener),

@@ -92,6 +92,7 @@ class ScriptFix(models.Model):
     approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
     approved_at = models.DateTimeField(auto_now_add=True)
     saved_revision = models.PositiveIntegerField(null=True)
+    batch = models.CharField(max_length=32, blank=True)          # set when approved with "Approve all like this", for undo
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["project", "issue_id"], name="one_fix_per_issue")]
