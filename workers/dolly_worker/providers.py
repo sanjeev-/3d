@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional
 
+from .claude_cli import claude_env, has_auth
+
 TOOL_NAMES = ("inspect_file", "set_material_input", "run_bpy", "render_preview")
 COMPUTER_TOOL_NAMES = ("screenshot", "click", "drag", "scroll", "type_text", "key", "save_file")
 # environment the Dolly MCP server needs (S3 + Modal for remote renders, Blender path); nothing else is passed
@@ -83,7 +85,7 @@ class ClaudeCodeProvider:
             cfg.write_text(json.dumps({"mcpServers": {"dolly": mcp_server_spec(ctx, log)}}))
             proc = subprocess.Popen(self.command(system, task, str(cfg), bool(ctx.get("computer_use"))),
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    text=True, env=dict(os.environ), cwd=td)
+                                    text=True, env=claude_env(), cwd=td)
             final = None
             for line in proc.stdout:
                 try:
@@ -213,8 +215,9 @@ def provider_from(spec: dict):
     if kind == "scripted":
         return ScriptedProvider(spec.get("steps", []), spec.get("summary", "Scripted run finished."))
     if kind == "claude_code":
-        if not os.environ.get("ANTHROPIC_API_KEY"):
-            raise RuntimeError("No Anthropic API key for Claude Code: add it to the dolly-anthropic Modal secret.")
+        if not has_auth():
+            raise RuntimeError("No Claude credentials for Claude Code: add CLAUDE_CODE_OAUTH_TOKEN (the dolly-claude-oauth "
+                               "Modal secret) or an API key (dolly-anthropic).")
         return ClaudeCodeProvider(model=spec.get("model") or None, cost_cap_usd=float(spec.get("cost_cap_usd", 3.0)))
     if kind == "codex":
         if not os.environ.get("OPENAI_API_KEY"):

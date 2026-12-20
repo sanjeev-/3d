@@ -98,30 +98,34 @@ Score each aspect 1-10 (10 = studio-feature quality). Keep the summary to 2-3 se
 
 
 def run_ai_review(*, store, images: dict, refs: list, name: str, notes: str = "", model: str = "claude-opus-5-5") -> dict:
-    """images: {"turntable": [hashes], "expressions": {name: hash}, "walk": [hashes], "talk": [hashes]}."""
-    import anthropic
-    content = [{"type": "text", "text": f"{PROMPT}\n\nCharacter: {name}." + (f" Notes from the filmmaker: {notes}" if notes else "")}]
+    """images: {"turntable": [hashes], "expressions": {name: hash}, "walk": [hashes], "talk": [hashes]}. Runs through
+    Claude Code headless (so it can bill to the Claude subscription); Claude reads the image files it's given."""
+    import tempfile
+    from .claude_cli import ask_json
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        listing = []
 
-    def add(label, h):
-        content.append({"type": "text", "text": label})
-        content.append({"type": "image", "source": {"type": "base64", "media_type": "image/png",
-                                                     "data": base64.b64encode(store.get_bytes(h)).decode()}})
-    for i, h in enumerate(refs[:6]):
-        add(f"Reference image {i + 1} (from the filmmaker):", h)
-    for i, h in enumerate(images.get("turntable", [])):
-        add(f"Turntable in the rig's rest pose (a T-pose, for judging proportions and topology, not posture), "
-            f"{round(i * 360 / max(1, len(images['turntable'])))}° from the front:", h)
-    for k, h in images.get("expressions", {}).items():
-        add(f"Expression: {k}:", h)
-    for i, h in enumerate(images.get("walk", [])):
-        add(f"Walk, frame {i + 1} of {len(images['walk'])} (evenly spaced through the cycle):", h)
-    for i, h in enumerate(images.get("talk", [])):
-        add(f"Talking close-up, frame {i + 1} of {len(images['talk'])}:", h)
-    client = anthropic.Anthropic()
-    msg = client.messages.create(model=model, max_tokens=8000,
-                                 output_config={"effort": "high", "format": {"type": "json_schema", "schema": SCHEMA}},
-                                 messages=[{"role": "user", "content": content}])
-    review = json.loads(next(b.text for b in msg.content if b.type == "text"))
+        def add(label, h, fname):
+            (td / fname).write_bytes(store.get_bytes(h))
+            listing.append(f"- {fname}: {label}")
+        for i, h in enumerate(refs[:6]):
+            add(f"reference image {i + 1} from the filmmaker", h, f"ref_{i + 1}.png")
+        tt = images.get("turntable", [])
+        for i, h in enumerate(tt):
+            add(f"turntable in the rig's rest pose (a T-pose, for judging proportions and topology, not posture), "
+                f"{round(i * 360 / max(1, len(tt)))} degrees from the front", h, f"turntable_{i + 1:02d}.png")
+        for k, h in images.get("expressions", {}).items():
+            add(f"expression: {k}", h, f"expression_{k}.png")
+        for key, label in (("walk", "walk"), ("talk", "talking close-up")):
+            seq = images.get(key, [])
+            for i, h in enumerate(seq):
+                add(f"{label}, frame {i + 1} of {len(seq)} (evenly spaced)", h, f"{key}_{i + 1:02d}.png")
+        prompt = (f"{PROMPT}\n\nCharacter: {name}." + (f" Notes from the filmmaker: {notes}" if notes else "")
+                  + "\n\nThe renders are image files in the current folder. Read EVERY one of them with the Read tool "
+                    "before you answer:\n" + "\n".join(listing)
+                  + "\n\nAnswer with the structured review only.")
+        review, meta = ask_json(prompt, SCHEMA, files_dir=td, model=model)
     review["model"] = model
-    review["usage"] = {"input_tokens": msg.usage.input_tokens, "output_tokens": msg.usage.output_tokens}
+    review["usage"] = meta
     return review

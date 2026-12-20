@@ -1,6 +1,6 @@
 """Dolly's Modal workers. Deploy from workers/:  ../.venv-dolly/bin/python -m modal deploy app.py
 
-Secrets: dolly-dev-aws (S3 + SQS, scoped IAM user), dolly-anthropic (ANTHROPIC_API_KEY: Claude and Claude Code agents)
+Secrets: dolly-dev-aws (S3 + SQS, scoped IAM user), dolly-claude-oauth (CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`: all Claude use, billed to the Claude subscription), dolly-anthropic (ANTHROPIC_API_KEY: fallback)
 and dolly-openai (OPENAI_API_KEY: Codex). Blender agents run only through harnesses (Claude Code or Codex) using
 Dolly's MCP tools. The Anthropic API is used only for script features that don't touch Blender (shot breakdowns).
 
@@ -73,6 +73,8 @@ text = (modal.Image.debian_slim(python_version="3.12").pip_install("boto3==1.35.
 AWS = modal.Secret.from_name("dolly-dev-aws")
 ANTHROPIC = modal.Secret.from_name("dolly-anthropic")
 OPENAI = modal.Secret.from_name("dolly-openai")
+# the owner's Claude subscription (claude setup-token): Claude Code uses it in preference to the API key
+CLAUDE_OAUTH = modal.Secret.from_name("dolly-claude-oauth")
 
 
 @app.function(image=light, secrets=[AWS], timeout=1800)
@@ -91,7 +93,7 @@ def demo_sleep(job_id: str, steps: int = 10, step_seconds: float = 3.0, fail_at:
         r.result = {"steps": steps}
 
 
-@app.function(image=blender, secrets=[AWS, ANTHROPIC, OPENAI], cpu=2.0, memory=4096, timeout=3600,
+@app.function(image=blender, secrets=[AWS, ANTHROPIC, OPENAI, CLAUDE_OAUTH], cpu=2.0, memory=4096, timeout=3600,
               env={"DOLLY_REMOTE_RENDER": "1"})
 def agent_job(job_id: str, kind: str, target: str, inputs: dict, spec: dict, instructions: str,
               style_guide: str = "", provider: dict | None = None, control: str = "scripts"):
@@ -175,16 +177,15 @@ def derive_preview(job_id: str, target: str, inputs: dict, kind: str):
         r.result = run_derive_job(reporter=r, store=store_from_env(), target=target, inputs=inputs, kind=kind)
 
 
-@app.function(image=text, secrets=[AWS, ANTHROPIC], timeout=600)
+@app.function(image=blender, secrets=[AWS, ANTHROPIC, CLAUDE_OAUTH], timeout=900)
 def shot_breakdown(job_id: str, heading: str, elements: list, cast: list):
-    """Claude proposes a shot list for one script scene (ranges of its lines); Django saves it as a proposal."""
-    import anthropic
-
+    """Claude reads the writer's cuts in one script scene (ranges of its lines); Django saves it as a proposal."""
     from dolly_core.shots import propose_with_claude
+    from dolly_worker.claude_cli import ask_json
     from dolly_worker.events import job
     with job(job_id, target=heading) as r:
         r.heartbeat("Claude is reading the scene", progress=0.2)
-        shots = propose_with_claude(heading, elements, cast, anthropic.Anthropic())
+        shots = propose_with_claude(heading, elements, cast, lambda prompt, schema: ask_json(prompt, schema)[0])
         r.result = {"shots": shots, "count": len(shots)}
 
 
@@ -263,7 +264,7 @@ def review_render(job_id: str, target: str, inputs: dict, turntable_frames: int 
                                       turntable_frames=turntable_frames, walk_frames=walk_frames)
 
 
-@app.function(image=text, secrets=[AWS, ANTHROPIC], timeout=900)
+@app.function(image=blender, secrets=[AWS, ANTHROPIC, CLAUDE_OAUTH], timeout=1800)
 def review_ai(job_id: str, images: dict, refs: list, name: str, notes: str = ""):
     """Claude reviews the renders against the references and the vision's "reads as human" bar."""
     from dolly_core.config import store_from_env

@@ -148,19 +148,14 @@ or the first few words of its first line if it has none; size = the size the wri
 = the characters named or speaking in its lines (names as in the cast list); description = "" (leave it empty)."""
 
 
-def propose_with_claude(heading: str, elements: list[dict], cast: list[str], client, model: str = "claude-opus-5-5") -> list[dict]:
-    """A breakdown from Claude (the Anthropic API: a non-Blender feature). Falls back to the heuristic if the answer
-    doesn't cover the scene properly."""
+def propose_with_claude(heading: str, elements: list[dict], cast: list[str], ask) -> list[dict]:
+    """The writer's cuts, read by Claude. ``ask(prompt, schema) -> dict`` asks Claude for one structured answer (in
+    the workers: Claude Code headless, so it can bill to the Claude subscription). Falls back to the rules if the
+    answer doesn't keep every marked cut or doesn't cover the scene."""
     lines = "\n".join(f"{i}. [{e['type']}] {e['text']}" for i, e in enumerate(elements))
-    msg = client.messages.create(
-        model=model, max_tokens=8000,
-        output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
-        messages=[{"role": "user", "content": f"{PROMPT}\n\nScene: {heading}\nCast: {', '.join(cast) or 'unknown'}\n\n{lines}"}])
-    text = next(b.text for b in msg.content if b.type == "text")
-    shots = json.loads(text)["shots"]
+    shots = ask(f"{PROMPT}\n\nScene: {heading}\nCast: {', '.join(cast) or 'unknown'}\n\n{lines}", SCHEMA)["shots"]
     starts = {s["start"] for s in shots}
     marked = {i for i, e in enumerate(elements) if is_cut(e) and not all(x["type"] == "scene_heading" for x in elements[:i])} | {0}
-    # the writer's cuts are the answer key: every marked cut kept, none invented beyond what the model found in prose
     if validate(shots, len(elements)) or not marked <= starts:
         return heuristic_shots(elements, cast)
     return shots
