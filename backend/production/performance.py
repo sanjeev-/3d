@@ -111,6 +111,16 @@ def on_done(job, data: dict) -> None:
             put[f"{base}/audio.wav"] = data["audio"]
             it["files"]["audio"] = f"{base}/audio.wav"
         msg = f"Prepared {it['name']}"
+    elif job.type == "perf.apply":
+        # where the take (or lip sync) landed in the shot, for the timeline; the change itself still waits for approval
+        frames = int(data.get("frames") or 0)
+        if frames <= 0:
+            return
+        start = int(p.get("applied_start") or p.get("start_frame") or it.get("start_frame") or 1)
+        it.setdefault("applied", [])
+        it["applied"] = [a for a in it["applied"] if a.get("job") != job.id] + [
+            {"job": job.id, "start_frame": start, "frames": frames, "head": bool(data.get("head"))}]
+        msg = f"Applied {it['name']} at frames {start}-{start + frames - 1} (waiting for approval)"
     elif job.type == "perf.capture":
         put[f"{base}/capture.json"], put[f"{base}/overlay.mp4"] = data["capture"], data["overlay"]
         it["files"].update(capture=f"{base}/capture.json", overlay=f"{base}/overlay.mp4")

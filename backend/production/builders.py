@@ -236,6 +236,7 @@ def perf_apply(project, target, params):
     else:
         raise ValueError("Only dialogue audio and face takes can be applied to a shot.")
     kw["inputs"] = dict(inputs, **{p: files[p] for p in need})
+    params["applied_start"] = kw["start_frame"]                 # for the timeline when the job finishes (performance.on_done)
     return kw
 
 

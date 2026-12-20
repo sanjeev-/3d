@@ -75,3 +75,28 @@ def test_face_take_and_reference_video(setup, spawned, store):
     d = c.delete(f"/api/projects/poc/shots/sh010/performance/{ref['id']}/").json()
     p.refresh_from_db()
     assert all(x["id"] != ref["id"] for x in d["items"]) and not any(f"/{ref['id']}/" in k for k in files_at(p))
+
+
+def test_an_applied_face_take_is_on_the_timeline(setup, spawned, store):
+    c, p, _ = setup
+    prepared(c, store)
+    c.post("/api/projects/poc/shots/sh010/performance/face/upload/", {"files": [
+        SimpleUploadedFile("take.csv", b"Timecode,BlendshapeCount\n")], "character": CHAR, "start_frame": 12})
+    face = c.get("/api/projects/poc/shots/sh010/performance/").json()["items"][0]
+    assert face["applied"] == []
+    r = c.post(f"/api/projects/poc/shots/sh010/performance/{face['id']}/apply/", {"start_frame": 20}, format="json")
+    assert r.status_code == 201, r.json()
+    job = Job.objects.get(type="perf.apply")
+    assert spawned[-1]["start_frame"] == 20 and job.params["applied_start"] == 20
+    p.refresh_from_db()
+    blend = files_at(p)["scenes/sh010/sh010.blend"]
+    apply_event(ev(job, 1, "proposal", summary="Face take", items=[{"path": "scenes/sh010/sh010.blend", "old": blend, "new": store.put_bytes(b"keyed")}]))
+    apply_event(ev(job, 2, "done", summary="Face take", frames=96, head=True, meshes=["Face"], sound=None))
+    face = c.get("/api/projects/poc/shots/sh010/performance/").json()["items"][0]
+    assert face["applied"] == [{"job": job.id, "start_frame": 20, "frames": 96, "head": True, "state": "pending"}]
+    item = job.changeset.items.get()
+    assert c.post(f"/api/changeset-items/{item.id}/approve/").status_code == 200
+    face = c.get("/api/projects/poc/shots/sh010/performance/").json()["items"][0]
+    assert face["applied"][0]["state"] == "approved"
+    apply_event(ev(job, 3, "done", frames=96))                      # a repeated event changes nothing
+    assert len(c.get("/api/projects/poc/shots/sh010/performance/").json()["items"][0]["applied"]) == 1

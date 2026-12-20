@@ -8,7 +8,7 @@ import Timeline, { clipKey, NO_TIMELINE_EDITS, type TimelineEdits } from "../sce
 import OpenInBlender from "../OpenInBlender";
 import Versions from "../Versions";
 import Renders from "../scene/Renders";
-import Performance, { dialogueTracks, usePerformance } from "../scene/Performance";
+import Performance, { dialogueTracks, faceClips, usePerformance } from "../scene/Performance";
 import type { SceneDetail, SceneItem, SceneSheet, ScriptRow } from "../scene/types";
 import { SceneShots, useOpenScenes } from "./Shots";
 import { useJobStream } from "../useJobStream";
@@ -315,7 +315,7 @@ export function SceneWorkspace() {
           </div>
           <section className="panel" style={{ padding: 16, marginTop: 24 }}>
             <span className="label">TIMELINE</span>
-            <Timeline sheet={sheet} frame={frame} setFrame={setFrame} extra={dialogueTracks(perf.data)} editable={!applying}
+            <Timeline sheet={sheet} frame={frame} setFrame={setFrame} extra={dialogueTracks(perf.data)} faces={faceClips(perf.data)} editable={!applying}
               edits={pending.timeline} onEdit={(key, t) => change(key, (p) => ({ ...p, timeline: t }))} />
           </section>
         </>

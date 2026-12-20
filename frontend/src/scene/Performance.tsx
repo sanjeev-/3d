@@ -7,6 +7,7 @@ type PerfJob = { id: string; type: string; status: string; message: string; erro
 export type PerfItem = {
   id: string; kind: "audio" | "face" | "reference"; name: string; character: string; character_name: string; start_frame: number;
   files: Record<string, string>; blobs: Record<string, string | null>; info: Record<string, unknown>; jobs: PerfJob[];
+  applied?: { job: string; start_frame: number; frames: number; head: boolean; state: "pending" | "approved" | "rejected" | "conflict" }[];
   transcript: { words: { text: string; start: number; end: number; element: number | null }[];
     lines: { element: number; speaker: string | null; text: string; start: number | null; end: number | null; matched: number }[];
     duration: number } | null;
@@ -37,6 +38,20 @@ export function dialogueTracks(d: PerfData | undefined) {
     }
     return { name: `Dialogue · ${i.character_name}`, clips: phrases };
   });
+}
+
+/** Applied Live Link Face takes as clips under their character's lane: where the take's keys landed (start frame and
+ * length), marked while the change waits for approval. Rejected or conflicting applies aren't shown. */
+export function faceClips(d: PerfData | undefined) {
+  const out: Record<string, { a: number; b: number; text: string; waiting: boolean }[]> = {};
+  for (const i of d?.items ?? []) {
+    if (i.kind !== "face") continue;
+    for (const a of i.applied ?? []) {
+      if (a.state !== "approved" && a.state !== "pending") continue;
+      (out[i.character] ??= []).push({ a: a.start_frame, b: a.start_frame + a.frames - 1, text: `Face · ${i.name.replace(/\.csv$/i, "")}`, waiting: a.state === "pending" });
+    }
+  }
+  return out;
 }
 
 /** A shot's performance: dialogue audio (transcript + lip sync), Live Link Face takes, and body reference videos. */

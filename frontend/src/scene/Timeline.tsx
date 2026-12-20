@@ -15,10 +15,12 @@ export const clipKey = (character: string, c: { kind: string; name: string; trac
 type Props = {
   sheet: SceneSheet; frame: number; setFrame: (f: number) => void;
   extra?: { name: string; clips: { a: number; b: number; text: string }[] }[];
+  /** clips shown under a character's lane, keyed by its CHAR collection (applied face takes) */
+  faces?: Record<string, { a: number; b: number; text: string; waiting: boolean }[]>;
   edits?: TimelineEdits; onEdit?: (key: string, e: TimelineEdits) => void; editable?: boolean;
 };
 
-export default function Timeline({ sheet, frame, setFrame, extra = [], edits = NO_TIMELINE_EDITS, onEdit, editable = false }: Props) {
+export default function Timeline({ sheet, frame, setFrame, extra = [], faces = {}, edits = NO_TIMELINE_EDITS, onEdit, editable = false }: Props) {
   const [S0, S1] = sheet.frame_range;
   const range: [number, number] = edits.range ?? [S0, S1];
   // show the shot plus room around it, so the in/out can grow and clips can move past the ends
@@ -64,7 +66,7 @@ export default function Timeline({ sheet, frame, setFrame, extra = [], edits = N
       return [clip(s.start, s.end, `${s.camera} · ${c?.move ?? ""}${s.implicit ? "" : " · cut"}`, `s${i}`),
         ...keys.map((k) => <span key={`k${i}-${k}`} className="key" style={{ left: `${pct(k)}%` }} title={`key ${k}`} />)];
     }) },
-    ...sheet.characters.map((ch) => ({
+    ...sheet.characters.flatMap((ch) => [{
       name: ch.name,
       body: [
         ...ch.clips.filter((c) => c.range).map((c, i) => {
@@ -85,7 +87,10 @@ export default function Timeline({ sheet, frame, setFrame, extra = [], edits = N
           <option value="">+ clip</option>
           {sheet.actions!.map((a) => <option key={a.name} value={a.name}>{a.name}{a.range ? ` (${a.range[1] - a.range[0] + 1} f)` : ""}</option>)}
         </select>) : undefined,
-    })),
+    }, ...(faces[ch.collection]?.length ? [{
+      name: `${ch.name} · face`,
+      body: faces[ch.collection].map((f, i) => clip(f.a, f.b, `${f.text}${f.waiting ? " · to review" : ""}`, `face${ch.name}${i}`, { dim: f.waiting })),
+    }] : [])]),
     ...extra.map((t, k) => ({ name: t.name, body: t.clips.map((c, i) => clip(c.a, c.b, c.text, `x${k}-${i}`)) })),
     { name: "Sound", body: sheet.sound.map((s, i) => clip(s.start, s.end, s.name, `snd${i}`)) },
   ];

@@ -756,9 +756,14 @@ def _perf_payload(p, shot):
         key = (j.params or {}).get("item")
         jobs.setdefault(key, []).append({"id": j.id, "type": j.type, "status": j.status, "message": j.last_message, "error": j.error})
     files = files_at(p) if p.head_revision else {}
+    applied_jobs = [a["job"] for it in d["items"] for a in it.get("applied", [])]
+    states = {}                                           # job -> its change's state (pending, approved, rejected, conflict)
+    for ci in ChangesetItem.objects.filter(changeset__job_id__in=applied_jobs).select_related("changeset"):
+        states[ci.changeset.job_id] = ci.state
     for it in d["items"]:
         it["jobs"] = jobs.get(it["id"], [])[-4:]
         it["blobs"] = {k: files.get(v) for k, v in it["files"].items() if v}
+        it["applied"] = [dict(a, state=states.get(a["job"], "pending")) for a in it.get("applied", [])]
     sheet = _shot_sheet(p, shot)
     chars = [{"collection": c["collection"], "name": c["name"]} for c in (sheet or {}).get("characters", [])]
     return {"items": d["items"], "characters": chars, "fps": (sheet or {}).get("fps", 24)}
