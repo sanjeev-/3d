@@ -291,3 +291,17 @@ input[type=range] { accent-color: var(--ink); }
 .voice-kind.on .voice-kind-label { color: var(--ink); font-weight: 700; }
 .voice-take { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--mist); }
 .voice-take audio { height: 32px; }
+
+/* review board */
+.board-filters { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 32px; }
+.board-scene { display: flex; align-items: baseline; gap: 14px; border-bottom: var(--hairline); padding-bottom: 10px; margin-bottom: 18px; }
+.board-scene h3 { margin: 0; font-size: 20px; }
+.board-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 24px; }
+.board-card { display: flex; flex-direction: column; gap: 6px; color: inherit; text-decoration: none; min-width: 0; }
+.board-frame { aspect-ratio: 2.39 / 1; border-radius: var(--radius-view); border: var(--hairline); background: var(--paper);
+  display: grid; place-items: center; overflow: hidden; }
+.board-frame img { width: 100%; height: 100%; object-fit: cover; display: block; background: #1d1c1a; }
+.board-card:hover .board-frame { box-shadow: inset 0 0 0 1px var(--ink); }
+.board-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.board-meta .chip { height: 28px; padding: 0 10px; }
+.board-title { color: var(--ink); font-weight: 500; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

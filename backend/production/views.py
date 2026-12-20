@@ -1115,3 +1115,11 @@ def version_preview(request, slug):
     except ValueError as err:
         return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
     return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["GET"])
+def review_board(request, slug):
+    """Every shot of every scene, in script order: latest render, status (no_file, needs_review, ready, rendered) and
+    pending approvals. Filter on the page; this returns everything."""
+    from .board import board
+    return Response(board(project_for(request, slug)))

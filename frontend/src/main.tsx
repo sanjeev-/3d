@@ -12,6 +12,7 @@ import Jobs from "./pages/Jobs";
 import Script from "./pages/Script";
 import { ProductionDetail, ProductionList } from "./pages/Production";
 import { SceneWorkspace, ScenesList } from "./pages/Scenes";
+import Board from "./pages/Board";
 import { ShotEditor } from "./pages/Shots";
 import Style from "./pages/Style";
 import CharacterReview from "./pages/CharacterReview";
@@ -48,6 +49,7 @@ function App() {
         <Route index element={<Navigate to="script" replace />} />
         <Route path="meta" element={<Meta />} />
         <Route path="scenes" element={<ScenesList />} />
+        <Route path="board" element={<Board />} />
         <Route path="scenes/:item" element={<SceneWorkspace />} />
         <Route path="scenes/script/:sceneId" element={<ShotEditor />} />
         <Route path="script" element={<Script />} />
