@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
-import { api, blobUrl, type Job, type ProdItem, type ProdList } from "../api";
+import { api, blobUrl, type Job, type ProdItem, type ProdList, type Proposal } from "../api";
 import Review from "../Review";
 import OpenInBlender from "../OpenInBlender";
 import Versions from "../Versions";
@@ -46,13 +46,8 @@ function Preview({ slug, item, area, large = false }: { slug: string; item: Prod
 export function ProductionList({ area }: { area: Area }) {
   const { slug = "" } = useParams();
   const w = WORDS[area];
-  const qc = useQueryClient();
   const list = useProd(slug, area);
   useJobStream(true);
-  const add = useMutation({
-    mutationFn: (name: string) => api(`/projects/${slug}/${area}/`, { json: { name } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["prod", slug, area] }),
-  });
   const d = list.data;
   const bases = (d?.base_models ?? []).map((p) => p.replace(/^style\/base\//, "").replace(/\.blend$/, ""));
   return (
@@ -85,24 +80,7 @@ export function ProductionList({ area }: { area: Area }) {
           </Link>
         ))}
       </div>
-      {d?.script.imported && !!d.script.missing?.length && (
-        <section style={{ marginTop: 56 }}>
-          <div className="section-head"><h3>{w.missing}</h3><span className="mono">from {d.script.source}</span></div>
-          <table className="table"><tbody>
-            {d.script.missing.map((m) => (
-              <tr key={m.name}>
-                <td style={{ color: "var(--ink)", fontWeight: 500 }}>{m.name}</td>
-                <td className="mono">scene{m.scenes.length === 1 ? "" : "s"} {m.scenes.map((n) => n + 1).join(", ")}</td>
-                <td style={{ textAlign: "right" }}>
-                  {area === "characters" && bases.length > 0 && <FromBase slug={slug} item={slugify(m.name)} name={m.name} bases={bases} inline />}
-                  <button className="btn btn-text" disabled={add.isPending} onClick={() => add.mutate(m.name)}>Add {w.one}</button>
-                </td>
-              </tr>
-            ))}
-          </tbody></table>
-          <p className="muted" style={{ fontSize: 14 }}>Adding creates the {w.one}'s spec. Its Blender file comes later (from a base model, or added in Blender).</p>
-        </section>
-      )}
+      {d?.script.imported && <Proposals slug={slug} area={area} source={d.script.source} proposals={d.script.proposals ?? []} dismissed={d.script.dismissed ?? []} />}
       {d && !d.script.imported && <p className="muted" style={{ marginTop: 40 }}>Import the screenplay (Script → Import from Scrivener) to see which {w.one}s the script needs.</p>}
     </div>
   );
@@ -218,7 +196,6 @@ export function ProductionDetail({ area }: { area: Area }) {
   );
 }
 
-const slugify = (name: string) => name.toLowerCase().replace(/\(.*?\)/g, "").trim().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 const stop = (e: React.SyntheticEvent) => { e.preventDefault(); e.stopPropagation(); };
 
 /** Create a character's .blend as a copy of one of the style's base models (nothing else is decided for you). */
@@ -255,5 +232,59 @@ function Rebase({ slug, item, type, busy }: { slug: string; item: string; type: 
         title="Claude Code carries the base model's changes into this character and keeps everything that's theirs; you review the result">Rebase</button>
       {(m.error as Error | null) && <span className="error" style={{ fontSize: 13 }}>{(m.error as Error).message}</span>}
     </span>
+  );
+}
+
+const SOURCE = { cue: "speaks", action: "described in the action, no lines", heading: "scene heading" };
+
+/** What the script needs and the project doesn't have yet, quoted from the script. Approve writes the spec only (no
+ *  .blend); Dismiss hides the proposal until restored. Nothing is created without your approval. */
+function Proposals({ slug, area, source, proposals, dismissed }: { slug: string; area: Area; source: string | null;
+  proposals: Proposal[]; dismissed: { key: string; name: string }[] }) {
+  const w = WORDS[area];
+  const qc = useQueryClient();
+  const [showDismissed, setShowDismissed] = useState(false);
+  const done = () => qc.invalidateQueries({ queryKey: ["prod", slug, area] });
+  const approve = useMutation({ mutationFn: (key: string) => api(`/projects/${slug}/${area}/proposals/${key}/approve/`, { method: "POST" }),
+    onSuccess: () => { done(); qc.invalidateQueries({ queryKey: ["project", slug] }); } });
+  const dismiss = useMutation({ mutationFn: ({ key, restore }: { key: string; restore?: boolean }) =>
+    api(`/projects/${slug}/${area}/proposals/${key}/dismiss/`, { method: restore ? "DELETE" : "POST" }), onSuccess: done });
+  const busy = approve.isPending || dismiss.isPending;
+  if (!proposals.length && !dismissed.length) return null;
+  return (
+    <section style={{ marginTop: 56 }}>
+      <div className="section-head"><h3>{w.missing}</h3><span className="mono">proposed from {source}</span></div>
+      <p className="muted" style={{ fontSize: 14, marginTop: 0, maxWidth: 720 }}>
+        What the script needs, in its own words. Approve creates the {w.one}'s spec with these lines in it; its Blender
+        file is a separate step. Nothing is made until you approve.</p>
+      {(approve.error || dismiss.error) && <p className="error">{((approve.error || dismiss.error) as Error).message}</p>}
+      {proposals.map((p) => (
+        <div key={p.key} className="proposal">
+          <div className="proposal-head">
+            <h4>{p.name}</h4>
+            <span className="mono">scene{p.scenes.length === 1 ? "" : "s"} {p.scenes.map((n) => n + 1).join(", ")} · {SOURCE[p.source]}
+              {p.times?.length ? ` · ${p.times.join(", ").toLowerCase()}` : ""}</span>
+            <span className="proposal-actions">
+              <button className="btn btn-secondary btn-small" disabled={busy} onClick={() => approve.mutate(p.key)}>Approve</button>
+              <button className="btn btn-text" disabled={busy} onClick={() => dismiss.mutate({ key: p.key })}>Dismiss</button>
+            </span>
+          </div>
+          {p.headings && p.headings.length > 0 && <p className="proposal-heading mono">{p.headings.join("  ·  ")}</p>}
+          {p.quotes.length ? p.quotes.map((q, i) => (
+            <blockquote key={i} className="proposal-quote"><span className="mono">sc {q.scene + 1}</span>{q.text}</blockquote>
+          )) : <p className="muted" style={{ fontSize: 14, margin: "4px 0 0" }}>The script doesn't describe {area === "characters" ? "them" : "it"} yet: the spec starts with the name only.</p>}
+        </div>
+      ))}
+      {dismissed.length > 0 && (
+        <p style={{ marginTop: 16 }}>
+          <button className="btn btn-text" onClick={() => setShowDismissed(!showDismissed)}>
+            {dismissed.length} dismissed{showDismissed ? "" : ": show"}</button>
+          {showDismissed && dismissed.map((x) => (
+            <span key={x.key} style={{ marginLeft: 16 }}>{x.name}{" "}
+              <button className="btn btn-text" disabled={busy} onClick={() => dismiss.mutate({ key: x.key, restore: true })}>Restore</button></span>
+          ))}
+        </p>
+      )}
+    </section>
   );
 }

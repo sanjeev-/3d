@@ -254,3 +254,13 @@ input[type=range] { accent-color: var(--ink); }
 .track .name .add-clip { height: 24px; font-size: 11px; margin-left: 6px; padding: 0 4px; max-width: 72px; }
 .version-card { border: var(--hairline); border-radius: var(--radius-view); padding: 8px; background: var(--sheet); }
 .version-card img, .version-empty { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 6px; display: grid; place-items: center; background: var(--paper); }
+
+/* proposals from the script (Characters, Sets) */
+.proposal { border-top: var(--hairline); padding: 16px 0 18px; }
+.proposal-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.proposal-head h4 { margin: 0; font: 600 17px var(--font-ui); color: var(--ink); }
+.proposal-actions { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+.proposal-heading { margin: 6px 0 0; }
+.proposal-quote { margin: 8px 0 0; padding-left: 14px; border-left: 2px solid var(--chalk); color: var(--graphite); font-size: 14px;
+  line-height: 1.5; max-width: 760px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.proposal-quote .mono { margin-right: 10px; }

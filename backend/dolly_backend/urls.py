@@ -33,6 +33,8 @@ urlpatterns = [
     path("api/projects/<slug:slug>/screenplay/save-to-scrivener/", sp.save_to_scrivener),
     re_path(r"^api/projects/(?P<slug>[-\w]+)/(?P<area>characters|sets)/$", prod.collection),
     re_path(r"^api/projects/(?P<slug>[-\w]+)/(?P<area>characters|sets)/(?P<item>[-\w]+)/spec/$", prod.spec),
+    re_path(r"^api/projects/(?P<slug>[-\w]+)/(?P<area>characters|sets)/proposals/(?P<key>[-\w]+)/approve/$", prod.proposal_approve),
+    re_path(r"^api/projects/(?P<slug>[-\w]+)/(?P<area>characters|sets)/proposals/(?P<key>[-\w]+)/dismiss/$", prod.proposal_dismiss),
     re_path(r"^api/projects/(?P<slug>[-\w]+)/(?P<area>characters|sets)/(?P<item>[-\w]+)/inspect/$", prod.inspect),
     re_path(r"^api/projects/(?P<slug>[-\w]+)/(?P<area>characters|sets)/(?P<item>[-\w]+)/(?P<what>update|preview)/$", prod.run),
     path("api/projects/<slug:slug>/blob/<str:h>/", prod.blob),

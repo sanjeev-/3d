@@ -17,7 +17,8 @@ from projects.models import RevisionFile
 from projects.revisions import files_at
 from screenplay.services import current_import
 from screenplay.views import project_for
-from .models import DerivedFile, Render, Shot
+from .models import DerivedFile, DismissedProposal, Render, Shot
+from .proposals import proposals_for, spec_from_proposal
 from .services import AREAS, catalog, match_characters, match_settings, save_spec, slugify
 
 # Blender work runs only through agent harnesses (Claude Code or Codex); keep in step with workers/dolly_worker/providers.py
@@ -82,14 +83,17 @@ def collection(request, slug, area):
         payload = import_payload(imp)
         if kind == "character":
             m = match_characters(entries, payload["characters"])
-            for e in entries:
-                e["in_script"] = m["matched"].get(e["slug"])
-            script["missing"] = m["missing"]
         else:
             m = match_settings(entries, payload["locations"])
-            for e in entries:
-                e["in_script"] = m["matched"].get(e["slug"])
-            script["missing"] = m["missing"]
+        for e in entries:
+            e["in_script"] = m["matched"].get(e["slug"])
+        script["missing"] = m["missing"]
+        dismissed = {d.key: d for d in DismissedProposal.objects.filter(project=p, kind=kind)}
+        props = proposals_for(kind, entries, payload)
+        script["proposals"] = [x for x in props if x["key"] not in dismissed]
+        script["dismissed"] = [{"key": x["key"], "name": x["name"],
+                                "by": dismissed[x["key"]].dismissed_by.username if dismissed[x["key"]].dismissed_by else None}
+                               for x in props if x["key"] in dismissed]
     base_models = [p_ for p_ in (files_at(p) if p.head_revision else {}) if p_.startswith("style/base/") and p_.endswith(".blend")]
     return Response({"kind": kind, "items": entries, "script": script, "base_models": base_models,
                      "spec_fields": SPEC_FIELDS[kind]})
@@ -105,10 +109,57 @@ def spec(request, slug, area, item):
     data = request.data.get("spec")
     if not isinstance(data, dict) or not str(data.get("name", "")).strip():
         return Response({"detail": "spec needs a name"}, status=status.HTTP_400_BAD_REQUEST)
-    clean = {k: data[k] for k in SPEC_FIELDS[kind] if k in data}
-    clean["aliases"] = [a for a in clean.get("aliases", []) if isinstance(a, str) and a.strip()]
+    form = {k: data[k] for k in SPEC_FIELDS[kind] if k in data}
+    form["aliases"] = [a for a in form.get("aliases", []) if isinstance(a, str) and a.strip()]
+    # the form edits only its own fields; keep what jobs and approvals recorded (base, approved_look, script)
+    entry = next(e for e in catalog(p, kind, store) if e["slug"] == item)
+    clean = {**entry["spec"], **form}
     rev = save_spec(p, kind, item, clean, request.user, store)
     return Response({"revision": rev, "spec": clean})
+
+
+def _proposal(p, kind, key, store):
+    imp = current_import(p)
+    if not imp:
+        return None
+    from screenplay.views import import_payload
+    return next((x for x in proposals_for(kind, _entries(p, kind, store), import_payload(imp)) if x["key"] == key), None)
+
+
+@api_view(["POST"])
+def proposal_approve(request, slug, area, key):
+    """Approve a proposal from the script: writes the character's or set's spec (name, the script's own lines) and
+    nothing else. No .blend is made; that's a separate step you start (Create from base, or Blender)."""
+    kind = KINDS[area]
+    p = project_for(request, slug)
+    store = store_from_env()
+    prop = _proposal(p, kind, key, store)
+    if not prop:
+        return Response({"detail": "The script no longer needs this, or it already exists."}, status=status.HTTP_404_NOT_FOUND)
+    spec_ = spec_from_proposal(kind, prop)
+    new_slug = slugify(spec_["name"])
+    if any(e["slug"] == new_slug for e in catalog(p, kind, store)):
+        return Response({"detail": f"There's already a {KINDS[area]} called {spec_['name']}: add “{prop['name']}” "
+                                   f"to its aliases instead."}, status=status.HTTP_400_BAD_REQUEST)
+    rev = save_spec(p, kind, new_slug, spec_, request.user, store)
+    DismissedProposal.objects.filter(project=p, kind=kind, key=key).delete()
+    return Response({"slug": new_slug, "revision": rev, "spec": spec_}, status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST", "DELETE"])
+def proposal_dismiss(request, slug, area, key):
+    """POST: dismiss a proposal (it leaves the list; nothing is created). DELETE: restore it."""
+    kind = KINDS[area]
+    p = project_for(request, slug)
+    if request.method == "DELETE":
+        DismissedProposal.objects.filter(project=p, kind=kind, key=key).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+    prop = _proposal(p, kind, key, store_from_env())
+    if not prop:
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    DismissedProposal.objects.get_or_create(project=p, kind=kind, key=key,
+                                            defaults={"name": prop["name"], "dismissed_by": request.user})
+    return Response({"key": key}, status=status.HTTP_201_CREATED)
 
 
 @api_view(["POST"])

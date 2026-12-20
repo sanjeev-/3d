@@ -72,7 +72,13 @@ export type ProdItem = {
 };
 export type ProdList = {
   kind: "character" | "setting"; items: ProdItem[]; base_models: string[]; spec_fields: string[];
-  script: { imported: boolean; source: string | null; missing?: { name: string; scenes: number[] }[] };
+  script: { imported: boolean; source: string | null; missing?: { name: string; scenes: number[] }[];
+    proposals?: Proposal[]; dismissed?: { key: string; name: string; by: string | null }[] };
+};
+/** Something the script needs that the project doesn't have yet, quoted from the script. Nothing exists until approved. */
+export type Proposal = {
+  key: string; name: string; scenes: number[]; source: "cue" | "action" | "heading"; description: string;
+  quotes: { scene: number; text: string }[]; headings?: string[]; times?: string[];
 };
 export type ChangeItem = {
   id: number; path: string; summary: string; steps: string[]; state: "pending" | "approved" | "rejected" | "conflict";

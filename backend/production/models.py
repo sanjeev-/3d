@@ -84,3 +84,18 @@ class Review(models.Model):
 
     class Meta:
         ordering = ["-created"]
+
+
+class DismissedProposal(models.Model):
+    """A proposal from the script (a character or set it needs) that the filmmaker dismissed: it stays out of the
+    proposals list until restored. Keyed by the proposal's key (the slug of the script's name for it)."""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="dismissed_proposals")
+    kind = models.CharField(max_length=20)                     # character | setting
+    key = models.CharField(max_length=200)
+    name = models.CharField(max_length=300)                    # as the script has it, for the dismissed list
+    dismissed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created"]
+        constraints = [models.UniqueConstraint(fields=["project", "kind", "key"], name="one_dismissal_per_proposal")]
