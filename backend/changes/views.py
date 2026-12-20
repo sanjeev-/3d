@@ -18,7 +18,19 @@ def item_payload(i: ChangesetItem) -> dict:
                              "failed" if i.motion_job.status == "failed" else
                              "none" if i.motion_job.status == "done" else "rendering"),
             "new_hash": i.new_hash, "decided_by": i.decided_by.username if i.decided_by else None,
-            "decided_at": i.decided_at, "applied_revision": i.applied_revision}
+            "decided_at": i.decided_at, "applied_revision": i.applied_revision, "review": _item_review(i)}
+
+
+def _item_review(i: ChangesetItem):
+    """The automatic review of this proposed version (production.review.start_proposal_review), if any."""
+    from production.review import compare
+    from production.views import review_dict
+    r = next(iter(sorted(i.reviews.all(), key=lambda r: r.created, reverse=True)), None)
+    if r is None:
+        return None
+    d = review_dict(r)
+    return {"id": r.id, "state": d["state"], "message": d["message"], "error": d["error"], "fix_of": r.fix_of_id,
+            "target": r.target, **compare(r)}
 
 
 def changeset_payload(cs: Changeset) -> dict:
@@ -30,7 +42,7 @@ def changeset_payload(cs: Changeset) -> dict:
 @api_view(["GET"])
 def project_changesets(request, slug):
     p = project_for(request, slug)
-    qs = p.changesets.prefetch_related("items")
+    qs = p.changesets.prefetch_related("items", "items__reviews__render_job", "items__reviews__ai_job", "items__reviews__fix_of")
     if st := request.query_params.get("status"):
         qs = qs.filter(status=st)
     if target := request.query_params.get("target"):

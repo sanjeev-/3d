@@ -34,6 +34,19 @@ class ProjectViewSet(viewsets.ReadOnlyModelViewSet):
         number = number or project.head_revision
         return get_object_or_404(project.revisions, number=number)
 
+    @action(detail=True, methods=["get", "patch"], url_path="settings")
+    def project_settings(self, request, slug=None):
+        """GET: the project's settings (defaults filled in). PATCH {key: value}: change some."""
+        from rest_framework import status
+        from . import settings as ps
+        project = self.get_object()
+        if request.method == "PATCH":
+            try:
+                return Response(ps.update(project, request.data))
+            except ValueError as err:
+                return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(ps.resolved(project))
+
     @action(detail=True)
     def revisions(self, request, slug=None):
         return Response(RevisionSerializer(self.get_object().revisions.all(), many=True).data)

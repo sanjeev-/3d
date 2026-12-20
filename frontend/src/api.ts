@@ -85,7 +85,20 @@ export type ChangeItem = {
   preview_before: string; preview_after: string;
   motion_before: string; motion_after: string; motion_state: "" | "rendering" | "ready" | "none" | "failed";
   decided_by: string | null; decided_at: string | null; applied_revision: number | null;
+  /** Dolly's automatic review of this proposed version (an agent's fix from a review), against the review that asked for it. */
+  review?: ProposalReview | null;
 };
+export type ProposalReview = {
+  id: number; state: "rendering" | "reviewing" | "reviewed" | "approved" | "failed"; message: string; error: string;
+  fix_of: number | null; target: string; verdict_before?: Verdict | null; verdict_after?: Verdict | null;
+  scores: { aspect: string; before: number | null; after: number | null }[];
+};
+export type Verdict = "reads_as_human" | "close" | "not_yet";
+export const VERDICT: Record<Verdict, string> = { reads_as_human: "Reads as human", close: "Close", not_yet: "Not yet" };
+/** The page of a base model's or character's reviews (style/base/adult, characters/viktor), opened at one review. */
+export const reviewPage = (slug: string, target: string, id?: number) =>
+  `/p/${slug}/${target.startsWith("style/base/") ? target : `${target}/review`}${id ? `?review=${id}` : ""}`;
+export type ProjectSettings = { review_proposals: boolean };
 export type Changeset = { id: number; job: string | null; target: string; summary: string; status: "open" | "closed"; created: string; items: ChangeItem[] };
 export const blobUrl = (slug: string, h: string, as?: string) => `/api/projects/${slug}/blob/${h}/${as ? `?as=${as}` : ""}`;
 /** For fetch()/three.js loaders: streamed through the API (same origin), not redirected to S3. */

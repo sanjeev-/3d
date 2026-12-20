@@ -19,8 +19,10 @@ def from_proposal(job: Job, data: dict) -> Changeset:
                                          summary=it.get("summary", ""), steps=it.get("steps", []),
                                          preview_before=it.get("preview_before", ""),
                                          preview_after=it.get("preview_after", ""))
+        from production.review import start_proposal_review
         for item in cs.items.all():
             start_motion(item, job)
+            start_proposal_review(item, job)
     return cs
 
 

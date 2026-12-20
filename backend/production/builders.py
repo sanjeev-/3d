@@ -270,8 +270,15 @@ def review_render(project, target, params):
     path = blend_of(target)
     if path not in files:
         raise ValueError(f"{target} has no .blend file yet.")
+    inputs = inputs_for_target(files, target)
     params["blend_hash"] = files[path]
-    return {"target": path, "inputs": inputs_for_target(files, target), "turntable_frames": int(params.get("turntable_frames", 72)),
+    if params.get("item"):                       # the proposed version of a change item, before it's approved
+        from changes.models import ChangesetItem
+        item = ChangesetItem.objects.get(pk=params["item"], changeset__project=project)
+        if item.path != path:
+            raise ValueError(f"{item.path} isn't {target}'s file.")
+        params["blend_hash"] = inputs[path] = item.new_hash
+    return {"target": path, "inputs": inputs, "turntable_frames": int(params.get("turntable_frames", 72)),
             "walk_frames": int(params.get("walk_frames", 120))}
 
 

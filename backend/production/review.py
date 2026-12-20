@@ -53,6 +53,44 @@ def on_render_done(job, data: dict) -> None:
     r.save(update_fields=["ai_job"])
 
 
+PROPOSED_NOTES = """This is an agent's proposed fix, not yet approved. It was asked to fix these issues from the previous
+review; judge whether each is fixed (from the renders, not from what the agent says), and anything it made worse:
+{issues}"""
+
+
+def start_proposal_review(item, job):
+    """An agent's fix from a review (agent.character with params.review) gets the proposed version reviewed the same
+    way before the filmmaker looks, so the change card shows the scores before and after. Off with the project
+    setting review_proposals. Returns the Review, or None when it doesn't apply."""
+    from jobs.services import start_job
+    from projects import settings as ps
+    params = job.params or {}
+    if job.type != "agent.character" or not params.get("review") or not item.path.endswith(".blend"):
+        return None
+    if item.path != blend_of(job.target) or not ps.get(job.project, "review_proposals"):
+        return None
+    asked = Review.objects.filter(project=job.project, pk=params["review"]).first()
+    issues = (asked.ai.get("issues") or []) if asked else []
+    notes = PROPOSED_NOTES.format(issues="\n".join(f"- [{i.get('aspect')}] {i.get('what')}" for i in issues) or "- (not recorded)")
+    try:
+        rj = start_job(job.project, "review.render", user=job.created_by, target=job.target, params={"item": item.id})
+    except ValueError:
+        return None
+    return Review.objects.create(project=job.project, target=job.target, blend_hash=item.new_hash, notes=notes,
+                                 render_job=rj, item=item, fix_of=asked)
+
+
+def compare(review: Review) -> dict:
+    """A proposed version's review against the review that asked for the fix: the verdicts and each aspect's score
+    before -> after."""
+    before = (review.fix_of.ai if review.fix_of else {}) or {}
+    after = review.ai or {}
+    b, a = before.get("scores") or {}, after.get("scores") or {}
+    aspects = sorted(set(b) | set(a))                 # JSONB keeps no key order
+    return {"verdict_before": before.get("verdict"), "verdict_after": after.get("verdict"),
+            "scores": [{"aspect": k, "before": b.get(k), "after": a.get(k)} for k in aspects]}
+
+
 def on_ai_done(job, data: dict) -> None:
     Review.objects.filter(ai_job=job).update(ai=data)
 

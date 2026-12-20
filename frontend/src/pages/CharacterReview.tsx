@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "react-router-dom";
-import { api, blobUrl } from "../api";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { api, blobUrl, VERDICT } from "../api";
 import OpenInBlender from "../OpenInBlender";
 import Review from "../Review";
 import Versions from "../Versions";
@@ -11,11 +11,11 @@ type Issue = { aspect: string; severity: "high" | "medium" | "low"; where: strin
 type ReviewRow = {
   id: number; target: string; blend_hash: string; notes: string; state: "rendering" | "reviewing" | "reviewed" | "approved" | "failed";
   current: boolean; created: string; approved_by: string | null; error: string; message: string; progress: number | null;
+  item: number | null; fix_of: number | null;      // a review of an agent's proposed version (change item), and the review it fixes
   renders: { videos?: Record<string, string>; stills?: Record<string, string[]>; expressions?: Record<string, string>; report?: { skipped?: Record<string, string>; height_m?: number }; talk_line?: string };
   ai: { verdict?: "reads_as_human" | "close" | "not_yet"; summary?: string; scores?: Record<string, number>; issues?: Issue[]; strengths?: string[] };
 };
 type Data = { target: string; current: string | null; reviews: ReviewRow[] };
-const VERDICT = { reads_as_human: "Reads as human", close: "Close", not_yet: "Not yet" };
 const BUSY = ["rendering", "reviewing"];
 const EXPR_ORDER = ["neutral", "smile", "talk", "blink", "surprise", "frown"];
 
@@ -31,7 +31,8 @@ export default function CharacterReview() {
   const [notes, setNotes] = useState("");
   const start = useMutation({ mutationFn: () => api<Data>(`/projects/${slug}/reviews/`, { json: { target, notes } }),
     onSuccess: (d) => { qc.setQueryData(["reviews", slug, target], d); setNotes(""); setSel(null); } });
-  const [sel, setSel] = useState<number | null>(null);
+  const [params] = useSearchParams();
+  const [sel, setSel] = useState<number | null>(params.get("review") ? Number(params.get("review")) : null);
   const [cmp, setCmp] = useState<number | null>(null);
   const d = q.data;
   if (!d) return null;
@@ -63,7 +64,7 @@ export default function CharacterReview() {
       {!r ? <p className="muted">No reviews yet.</p> : <>
         <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 14, flexWrap: "wrap" }}>
           <select className="select" value={r.id} onChange={(e) => setSel(+e.target.value)} aria-label="Review">
-            {d.reviews.map((x) => <option key={x.id} value={x.id}>{new Date(x.created).toLocaleString()}{x.current ? " · current version" : ""}{x.approved_by ? " · approved" : ""}</option>)}
+            {d.reviews.map((x) => <option key={x.id} value={x.id}>{new Date(x.created).toLocaleString()}{x.current ? " · current version" : x.item ? " · proposed version" : ""}{x.approved_by ? " · approved" : ""}</option>)}
           </select>
           {d.reviews.length > 1 && <select className="select" value={cmp ?? ""} onChange={(e) => setCmp(e.target.value ? +e.target.value : null)} aria-label="Compare with">
             <option value="">Compare with…</option>
@@ -72,7 +73,10 @@ export default function CharacterReview() {
           <span className="chip">{BUSY.includes(r.state) ? <><span className="dot ink pulse" />{r.state === "rendering" ? "Rendering" : "Claude is reviewing"}{r.message ? ` · ${r.message}` : ""}</>
             : r.state === "failed" ? <><span className="dot" />Failed</> : r.approved_by ? <><span className="dot ink" />Approved by {r.approved_by}</>
             : <><span className="dot ink" />{VERDICT[r.ai.verdict ?? "not_yet"]}</>}</span>
-          {!r.current && <span className="muted" style={{ fontSize: 13 }}>This review is of an earlier version.</span>}
+          {!r.current && <span className="muted" style={{ fontSize: 13 }}>{r.item ? "This review is of an agent's proposed fix, not yet approved: decide on it below."
+            : "This review is of an earlier version."}</span>}
+          {r.fix_of && d.reviews.some((x) => x.id === r.fix_of) && cmp !== r.fix_of &&
+            <button className="btn btn-text" onClick={() => setCmp(r.fix_of)}>Compare with the review it fixes</button>}
         </div>
         {r.error && <p className="error">{r.error}</p>}
         {r.ai.summary && <Verdict r={r} />}

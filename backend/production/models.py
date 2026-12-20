@@ -81,6 +81,10 @@ class Review(models.Model):
     approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
     approved_at = models.DateTimeField(null=True, blank=True)
     created = models.DateTimeField(auto_now_add=True)
+    # a review of an agent's *proposed* version (not yet in the project): the change item it reviews, and the review
+    # whose issues the agent was asked to fix
+    item = models.ForeignKey("changes.ChangesetItem", null=True, blank=True, on_delete=models.CASCADE, related_name="reviews")
+    fix_of = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="fix_reviews")
 
     class Meta:
         ordering = ["-created"]

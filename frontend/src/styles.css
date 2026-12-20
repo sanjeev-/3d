@@ -264,3 +264,11 @@ input[type=range] { accent-color: var(--ink); }
 .proposal-quote { margin: 8px 0 0; padding-left: 14px; border-left: 2px solid var(--chalk); color: var(--graphite); font-size: 14px;
   line-height: 1.5; max-width: 760px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .proposal-quote .mono { margin-right: 10px; }
+
+/* a change card's review of the proposed version: scores before -> after; worse ones are bold with a dot */
+.proposal-check { border-top: var(--hairline); border-bottom: var(--hairline); padding: 10px 0 12px; margin: 0 0 14px; }
+.score-deltas { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 14px; }
+.score-deltas li { display: inline-flex; align-items: center; gap: 6px; text-transform: capitalize; color: var(--graphite); }
+.score-deltas li .mono { text-transform: none; }
+.score-deltas li.worse { color: var(--ink); font-weight: 600; }
+.score-deltas li.worse .mono { color: var(--ink); }

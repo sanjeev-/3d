@@ -54,3 +54,59 @@ def test_review_a_base_model_then_approve_and_fix(setup, spawned, store):
     c.post("/api/projects/poc/style/base/", {"type": "adult", "file": SimpleUploadedFile("b.blend", b"BLENDER base v2")})
     assert c.post(f"/api/projects/poc/reviews/{rid}/approve/").status_code == 409
     assert not c.get("/api/projects/poc/reviews/?target=style/base/adult").json()["reviews"][0]["current"]
+
+
+def _reviewed_base(c, store, spawned, scores):
+    """A base model with one finished review (scores given); returns the review id."""
+    c.post("/api/projects/poc/style/base/", {"type": "adult", "file": SimpleUploadedFile("b.blend", b"BLENDER base v1")})
+    rid = c.post("/api/projects/poc/reviews/", {"target": "style/base/adult"}, format="json").json()["reviews"][0]["id"]
+    job = Job.objects.filter(type="review.render").latest("created")
+    apply_event(ev(job, 1, "done", stills={"turntable": [store.put_bytes(b"t")]}, expressions={}))
+    ai = Job.objects.filter(type="review.ai").latest("created")
+    apply_event(ev(ai, 1, "done", verdict="not_yet", summary="Crouched walk.", scores=scores, strengths=[],
+                   issues=[{"aspect": "motion", "severity": "high", "where": "walk", "what": "knees stay bent", "fix": "straighten"}]))
+    return rid
+
+
+def test_a_proposed_fix_is_reviewed_before_you_look(setup, spawned, store):
+    c, p, _ = setup
+    rid = _reviewed_base(c, store, spawned, {"motion": 3, "feet": 4})
+    fix = Job.objects.get(pk=c.post(f"/api/projects/poc/reviews/{rid}/fix/", {"issues": [0]}, format="json").json()["id"])
+    p.refresh_from_db()
+    old = files_at(p)["style/base/adult.blend"]
+    new = store.put_bytes(b"BLENDER base v1 straighter knees")
+    apply_event(ev(fix, 1, "proposal", summary="Straightened the knees", items=[{"path": "style/base/adult.blend", "old": old, "new": new}]))
+    # the proposed version (not the project's) is rendered for review, alongside the before/after motion videos
+    call = next(x for x in reversed(spawned) if x["fn"] == "review_render")
+    assert call["inputs"]["style/base/adult.blend"] == new and any(x["fn"] == "change_motion" for x in spawned)
+    auto = Review.objects.get(item__isnull=False)
+    assert auto.blend_hash == new and auto.fix_of_id == rid and "knees stay bent" in auto.notes
+    item = c.get("/api/projects/poc/changesets/?target=style/base/adult").json()[0]["items"][0]
+    assert item["review"]["state"] == "rendering" and item["review"]["fix_of"] == rid
+    # the AI review finishes: the card shows each aspect before -> after
+    apply_event(ev(auto.render_job, 1, "done", stills={"turntable": [store.put_bytes(b"t2")]}, expressions={}))
+    ai = Job.objects.filter(type="review.ai").latest("created")
+    assert "proposed fix" in next(x for x in reversed(spawned) if x["fn"] == "review_ai")["notes"]
+    apply_event(ev(ai, 1, "done", verdict="close", summary="Better.", scores={"motion": 4, "feet": 3}, strengths=[], issues=[]))
+    rv = c.get("/api/projects/poc/changesets/?target=style/base/adult").json()[0]["items"][0]["review"]
+    assert rv["state"] == "reviewed" and rv["verdict_before"] == "not_yet" and rv["verdict_after"] == "close"
+    assert rv["scores"] == [{"aspect": "feet", "before": 4, "after": 3}, {"aspect": "motion", "before": 3, "after": 4}]
+    # the proposal's review is listed with the base's reviews, marked as a proposed version (not current)
+    rows = c.get("/api/projects/poc/reviews/?target=style/base/adult").json()["reviews"]
+    assert rows[0]["item"] == auto.item_id and not rows[0]["current"]
+
+
+def test_proposal_reviews_can_be_turned_off(setup, spawned, store):
+    c, p, _ = setup
+    assert c.get("/api/projects/poc/settings/").json()["review_proposals"] is True        # default on
+    assert c.patch("/api/projects/poc/settings/", {"review_proposals": "no"}, format="json").status_code == 400
+    assert c.patch("/api/projects/poc/settings/", {"bogus": 1}, format="json").status_code == 400
+    assert c.patch("/api/projects/poc/settings/", {"review_proposals": False}, format="json").json()["review_proposals"] is False
+    rid = _reviewed_base(c, store, spawned, {"motion": 3})
+    fix = Job.objects.get(pk=c.post(f"/api/projects/poc/reviews/{rid}/fix/", {"issues": [0]}, format="json").json()["id"])
+    n = len(spawned)
+    p.refresh_from_db()
+    apply_event(ev(fix, 1, "proposal", summary="x", items=[{"path": "style/base/adult.blend", "old": files_at(p)["style/base/adult.blend"],
+                                                            "new": store.put_bytes(b"v2")}]))
+    assert [x["fn"] for x in spawned[n:]] == ["change_motion"] and not Review.objects.filter(item__isnull=False).exists()
+    assert c.get("/api/projects/poc/changesets/").json()[0]["items"][0]["review"] is None

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { api, blobUrl, type Changeset, type ChangeItem } from "./api";
+import { Link } from "react-router-dom";
+import { api, blobUrl, reviewPage, VERDICT, type Changeset, type ChangeItem, type ProposalReview } from "./api";
 import { ago } from "./time";
 
 const STATE: Record<string, string> = { pending: "Waiting for you", approved: "Approved", rejected: "Rejected", conflict: "Conflict" };
@@ -46,6 +47,7 @@ export default function Review({ slug, target, job, compact = false }: { slug: s
           )}
           {it.motion_state === "rendering" && <p className="muted" style={{ fontSize: 14, margin: "-6px 0 14px" }}>Rendering before/after videos of the motion (a few minutes)…</p>}
           {it.motion_state === "failed" && <p className="muted" style={{ fontSize: 14, margin: "-6px 0 14px" }}>The before/after videos couldn't be rendered; the stills are above.</p>}
+          {it.review && <ProposalCheck slug={slug} r={it.review} />}
           {it.steps.length > 0 && (
             <details style={{ marginBottom: 14 }}><summary className="muted" style={{ cursor: "pointer", fontSize: 14 }}>{it.steps.length} step{it.steps.length === 1 ? "" : "s"}</summary>
               <ol style={{ margin: "8px 0 0", paddingLeft: 20, fontSize: 14 }}>{it.steps.map((s, i) => <li key={i}>{s}</li>)}</ol></details>
@@ -111,6 +113,39 @@ function MotionCompare({ slug, it }: { slug: string; it: ChangeItem }) {
                onChange={(e) => { vids().forEach((v) => v.pause()); setPlaying(false); seek(Number(e.target.value)); }} />
         <span className="mono" style={{ minWidth: 70, textAlign: "right" }}>frame {Math.floor(t * 24) + 1}</span>
       </div>
+    </div>
+  );
+}
+
+/** Dolly reviewed the proposed version before you look: the verdict and each aspect's score against the review that
+ *  asked for the fix, so a fix that only looks right in the agent's own report shows up here. */
+function ProposalCheck({ slug, r }: { slug: string; r: ProposalReview }) {
+  const busy = r.state === "rendering" || r.state === "reviewing";
+  return (
+    <div className="proposal-check">
+      <div style={{ display: "flex", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
+        <span className="label" style={{ margin: 0 }}>REVIEW OF THIS VERSION</span>
+        {r.state === "reviewed" || r.state === "approved" ? (
+          <span style={{ color: "var(--ink)", fontWeight: 600 }}>
+            {r.verdict_before ? `${VERDICT[r.verdict_before]} → ` : ""}{r.verdict_after ? VERDICT[r.verdict_after] : "no verdict"}</span>
+        ) : busy ? <span className="muted" style={{ fontSize: 14 }}>{r.state === "rendering" ? "Rendering the proposed version" : "Claude is reviewing it"}{r.message ? ` · ${r.message}` : ""}…</span>
+          : <span className="muted" style={{ fontSize: 14 }}>The review couldn't run{r.error ? `: ${r.error}` : ""}.</span>}
+        <Link to={reviewPage(slug, r.target, r.id)} className="btn btn-text" style={{ marginLeft: "auto", minHeight: 0 }}>Full review</Link>
+      </div>
+      {r.scores.some((x) => x.after != null) && (
+        <ul className="score-deltas">
+          {r.scores.map((x) => {
+            const d = x.before != null && x.after != null ? x.after - x.before : null;
+            return (
+              <li key={x.aspect} className={d != null && d < 0 ? "worse" : undefined}>
+                <span>{x.aspect.replace(/_/g, " ")}</span>{" "}
+                <span className="mono">{x.before ?? "–"} → {x.after ?? "–"}</span>
+                {d != null && d < 0 && <span className="dot" aria-label="worse" />}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }

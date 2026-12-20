@@ -872,7 +872,8 @@ def review_dict(r):
     return {"id": r.id, "target": r.target, "blend_hash": r.blend_hash, "notes": r.notes, "renders": r.renders, "ai": r.ai,
             "state": state, "created": r.created, "approved_by": r.approved_by.username if r.approved_by else None,
             "approved_at": r.approved_at, "error": (rj.error if rj and rj.status == "failed" else "") or (aj.error if aj and aj.status == "failed" else ""),
-            "message": (aj.last_message if aj else rj.last_message if rj else ""), "progress": (aj or rj).progress if (aj or rj) else None}
+            "message": (aj.last_message if aj else rj.last_message if rj else ""), "progress": (aj or rj).progress if (aj or rj) else None,
+            "item": r.item_id, "fix_of": r.fix_of_id}
 
 
 @api_view(["GET", "POST"])
