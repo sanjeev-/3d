@@ -487,6 +487,9 @@ def _style_payload(p, store):
     files = files_at(p) if p.head_revision else {}
     d = read(p, store, files)
     hashes = [b["hash"] for b in d["base_models"]]
+    from .review import status_of
+    import json as _json
+    approved = (_json.loads(store.get_bytes(files["style/style.json"])).get("approved_bases") or {}) if "style/style.json" in files else {}
     derived = {(x.source_hash, x.kind): x.blob for x in DerivedFile.objects.filter(project=p, source_hash__in=hashes)}
     running = {j.target for j in Job.objects.filter(project=p, type="derive.preview").exclude(status__in=list(Job.FINISHED))}
     users = {}
@@ -498,6 +501,7 @@ def _style_payload(p, store):
         b["preview"] = derived.get((b["hash"], "preview"))
         b["previewing"] = f"style/base/{b['type']}" in running
         b["characters"] = users.get(b["path"], [])
+        b["review"] = status_of(p, f"style/base/{b['type']}", b["hash"], (approved.get(b["type"]) or {}).get("hash"))
     from projects.models import Project
     d["clone_sources"] = [{"slug": x.slug, "title": x.title} for x in Project.objects.filter(org=p.org).exclude(slug=p.slug).order_by("title")
                           if x.head_revision and any(k.startswith("style/") for k in files_at(x))]
@@ -897,7 +901,8 @@ def reviews(request, slug):
     current = files.get(blend_of(target))
     rows = [dict(review_dict(r), current=r.blend_hash == current)
             for r in Review.objects.filter(project=p, target=target).select_related("render_job", "ai_job", "approved_by")[:20]]
-    return Response({"target": target, "current": current, "reviews": rows},
+    from .review import history
+    return Response({"target": target, "current": current, "reviews": rows, "history": history(p, target, current)},
                     status=status.HTTP_201_CREATED if request.method == "POST" else status.HTTP_200_OK)
 
 

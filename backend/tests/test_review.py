@@ -110,3 +110,36 @@ def test_proposal_reviews_can_be_turned_off(setup, spawned, store):
                                                             "new": store.put_bytes(b"v2")}]))
     assert [x["fn"] for x in spawned[n:]] == ["change_motion"] and not Review.objects.filter(item__isnull=False).exists()
     assert c.get("/api/projects/poc/changesets/").json()[0]["items"][0]["review"] is None
+
+
+def _finish(store, verdict, scores):
+    job = Job.objects.filter(type="review.render").latest("created")
+    apply_event(ev(job, 1, "done", stills={"turntable": [store.put_bytes(b"t")]}, expressions={}))
+    ai = Job.objects.filter(type="review.ai").latest("created")
+    apply_event(ev(ai, 1, "done", verdict=verdict, summary="", scores=scores, strengths=[], issues=[]))
+
+
+def test_review_history_and_style_status(setup, spawned, store):
+    c, p, _ = setup
+    up = lambda body: c.post("/api/projects/poc/style/base/", {"type": "adult", "file": SimpleUploadedFile("b.blend", body)})
+    up(b"BLENDER v1")
+    base = c.get("/api/projects/poc/style/").json()["base_models"][0]
+    assert base["review"] == {"latest_verdict": None, "latest_review": None, "current_verdict": None, "reviewed_current": False,
+                              "approved_current": False, "reviews": 0}
+    c.post("/api/projects/poc/reviews/", {"target": "style/base/adult"}, format="json")
+    _finish(store, "not_yet", {"motion": 3})
+    c.post("/api/projects/poc/reviews/", {"target": "style/base/adult"}, format="json")     # same version again
+    _finish(store, "close", {"motion": 4})
+    up(b"BLENDER v2")
+    rid = c.post("/api/projects/poc/reviews/", {"target": "style/base/adult"}, format="json").json()["reviews"][0]["id"]
+    _finish(store, "reads_as_human", {"motion": 8})
+    c.post("/api/projects/poc/reviews/", {"target": "style/base/adult"}, format="json")     # still rendering: not a point
+    h = c.get("/api/projects/poc/reviews/?target=style/base/adult").json()["history"]
+    assert [x["scores"]["motion"] for x in h] == [4, 8] and [x["current"] for x in h] == [False, True]   # one point per version
+    base = c.get("/api/projects/poc/style/").json()["base_models"][0]["review"]
+    assert base["latest_verdict"] == "reads_as_human" and base["reviewed_current"] and not base["approved_current"]
+    c.post(f"/api/projects/poc/reviews/{rid}/approve/")
+    assert c.get("/api/projects/poc/style/").json()["base_models"][0]["review"]["approved_current"]
+    up(b"BLENDER v3")                                    # a new version: no longer the approved one, not reviewed
+    base = c.get("/api/projects/poc/style/").json()["base_models"][0]["review"]
+    assert not base["approved_current"] and not base["reviewed_current"] and base["latest_verdict"] == "reads_as_human"

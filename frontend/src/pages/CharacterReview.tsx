@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { api, blobUrl, VERDICT } from "../api";
+import { api, blobUrl, VERDICT, type Verdict } from "../api";
 import OpenInBlender from "../OpenInBlender";
 import Review from "../Review";
 import Versions from "../Versions";
@@ -15,7 +15,8 @@ type ReviewRow = {
   renders: { videos?: Record<string, string>; stills?: Record<string, string[]>; expressions?: Record<string, string>; report?: { skipped?: Record<string, string>; height_m?: number }; talk_line?: string };
   ai: { verdict?: "reads_as_human" | "close" | "not_yet"; summary?: string; scores?: Record<string, number>; issues?: Issue[]; strengths?: string[] };
 };
-type Data = { target: string; current: string | null; reviews: ReviewRow[] };
+type HistoryPoint = { review: number; blend_hash: string; created: string; verdict: Verdict; scores: Record<string, number>; approved: boolean; current: boolean };
+type Data = { target: string; current: string | null; reviews: ReviewRow[]; history: HistoryPoint[] };
 const BUSY = ["rendering", "reviewing"];
 const EXPR_ORDER = ["neutral", "smile", "talk", "blink", "surprise", "frown"];
 
@@ -61,6 +62,7 @@ export default function CharacterReview() {
           roughly $0.15–0.25 on Modal), then Claude reviews them against your references.</span>
       </section>
 
+      {d.history.length > 1 && <ScoreHistory points={d.history} onPick={(id) => { setSel(id); setCmp(null); }} />}
       {!r ? <p className="muted">No reviews yet.</p> : <>
         <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 14, flexWrap: "wrap" }}>
           <select className="select" value={r.id} onChange={(e) => setSel(+e.target.value)} aria-label="Review">
@@ -191,6 +193,58 @@ function Approve({ slug, r, target }: { slug: string; r: ReviewRow; target: stri
       <span style={{ flex: 1 }}>Happy with this version? Approving records it as the approved look{target.startsWith("style/") ? " of this base model, the starting point for new characters" : ""}.</span>
       <button className="btn btn-primary" disabled={m.isPending} onClick={() => m.mutate()}>Approve this version</button>
       {(m.error as Error | null) && <span className="error">{(m.error as Error).message}</span>}
+    </section>
+  );
+}
+
+const ASPECT_ORDER = ["proportions", "silhouette", "face", "expressions", "eyes", "hands", "motion", "feet_contact", "materials_and_line"];
+
+/** Each aspect's score across the reviewed versions, oldest to newest: one small line per aspect (small multiples,
+ *  all on the same 0–10 scale), so iteration shows progress. Click a point to open that version's review. */
+function ScoreHistory({ points, onPick }: { points: HistoryPoint[]; onPick: (review: number) => void }) {
+  const aspects = Array.from(new Set(points.flatMap((p) => Object.keys(p.scores))))
+    .sort((a, b) => (ASPECT_ORDER.indexOf(a) + 1 || 99) - (ASPECT_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b));
+  const W = 220, H = 60, PAD = 7;
+  const x = (i: number) => PAD + (points.length === 1 ? (W - 2 * PAD) / 2 : (i * (W - 2 * PAD)) / (points.length - 1));
+  const y = (v: number) => H - PAD - (v / 10) * (H - 2 * PAD);
+  const when = (p: HistoryPoint) => new Date(p.created).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return (
+    <section className="panel score-history">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 16, flexWrap: "wrap" }}>
+        <span className="label" style={{ margin: 0 }}>SCORES ACROSS {points.length} REVIEWED VERSIONS · OLDEST → NEWEST</span>
+        <span className="mono">{points.map((p, i) => `v${i + 1} ${VERDICT[p.verdict] ?? "—"}`).join("  ·  ")}</span>
+      </div>
+      <div className="score-history-grid">
+        {aspects.map((a) => {
+          const vals = points.map((p) => p.scores[a]);
+          const known = vals.map((v, i) => ({ v, i })).filter((d): d is { v: number; i: number } => typeof d.v === "number");
+          const first = known[0]?.v, last = known[known.length - 1]?.v;
+          const delta = first != null && last != null && known.length > 1 ? last - first : null;
+          return (
+            <div key={a} className="score-history-row">
+              <span className="score-history-name">{a.replace(/_/g, " ")}</span>
+              <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${a}: ${known.map((d) => `v${d.i + 1} ${d.v}`).join(", ")}`}>
+                <line x1={PAD} x2={W - PAD} y1={y(0)} y2={y(0)} stroke="var(--chalk)" strokeWidth={1} />
+                <polyline fill="none" stroke="var(--ink)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
+                  points={known.map((d) => `${x(d.i)},${y(d.v)}`).join(" ")} />
+                {known.map((d) => {
+                  const p = points[d.i];
+                  return (
+                    <g key={d.i} style={{ cursor: "pointer" }} onClick={() => onPick(p.review)}>
+                      <title>{`v${d.i + 1} · ${when(p)} · ${a.replace(/_/g, " ")} ${d.v}/10 · ${VERDICT[p.verdict] ?? ""}${p.approved ? " · approved" : ""}${p.current ? " · current version" : ""}`}</title>
+                      <circle cx={x(d.i)} cy={y(d.v)} r={12} fill="transparent" />
+                      <circle cx={x(d.i)} cy={y(d.v)} r={4} fill={p.current ? "var(--ink)" : "var(--sheet)"} stroke="var(--ink)" strokeWidth={2} />
+                      {p.approved && <circle cx={x(d.i)} cy={y(d.v)} r={8} fill="none" stroke="var(--ink)" strokeWidth={1.2} />}
+                    </g>
+                  );
+                })}
+              </svg>
+              <span className="mono score-history-value">{last ?? "–"}{delta ? <span className={delta < 0 ? "worse" : undefined}> ({delta > 0 ? "+" : "−"}{Math.abs(delta)})</span> : null}</span>
+            </div>
+          );
+        })}
+      </div>
+      <p className="muted" style={{ fontSize: 12, margin: "8px 0 0" }}>Each line is 0–10. Filled point: the current version; ringed: an approved version. Click a point to open its review.</p>
     </section>
   );
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
-import { api, blobUrl, upload } from "../api";
+import { api, blobUrl, upload, VERDICT, type Verdict } from "../api";
 import { useJobStream } from "../useJobStream";
 import OpenInBlender from "../OpenInBlender";
 
@@ -10,7 +10,8 @@ type Rules = { look: string; lighting: string; materials: string; clutter: strin
 type StyleData = {
   style: { name: string; cloned_from: { project: string; title: string; revision: number } | null; palette: Swatch[]; rules: Rules };
   guide: string;
-  base_models: { type: string; path: string; hash: string; preview: string | null; previewing: boolean; characters: string[] }[];
+  base_models: { type: string; path: string; hash: string; preview: string | null; previewing: boolean; characters: string[];
+    review: { latest_verdict: Verdict | null; latest_review: number | null; current_verdict: Verdict | null; reviewed_current: boolean; approved_current: boolean; reviews: number } }[];
   refs: { name: string; path: string; hash: string }[];
   clone_sources: { slug: string; title: string }[];
 };
@@ -129,6 +130,7 @@ export default function Style() {
                 <OpenInBlender slug={slug} path={b.path} label="Open" />
                 <button className="btn btn-text" onClick={() => window.confirm(`Remove the ${b.type} base model? Characters made from it keep their copy.`) && remove.mutate(b.path)}>Remove</button>
               </div>
+              <BaseStatus r={b.review} />
               <span className="muted" style={{ fontSize: 13 }}>{b.characters.length ? `Used by ${b.characters.join(", ")}` : "No characters made from it yet"}</span>
             </div>
           ))}
@@ -143,5 +145,17 @@ export default function Style() {
         </div>
       </section>
     </div>
+  );
+}
+
+/** The base model's review state: its latest verdict, and whether the current version is reviewed and approved. */
+function BaseStatus({ r }: { r: StyleData["base_models"][number]["review"] }) {
+  if (!r.reviews) return <span className="muted" style={{ fontSize: 13 }}>Not reviewed yet</span>;
+  return (
+    <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
+      {r.approved_current ? <span className="chip"><span className="dot ink" />Approved</span>
+        : <span className="chip mist">{r.reviewed_current ? "Not approved" : "This version not reviewed"}</span>}
+      <span className="muted">{r.reviewed_current ? `Verdict: ${VERDICT[r.current_verdict!]}` : `Last review: ${VERDICT[r.latest_verdict!]}`}</span>
+    </span>
   );
 }

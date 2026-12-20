@@ -91,6 +91,36 @@ def compare(review: Review) -> dict:
             "scores": [{"aspect": k, "before": b.get(k), "after": a.get(k)} for k in aspects]}
 
 
+def _versions(project, target):
+    """Reviews that count as versions of the file: the project's own versions, plus proposed versions only once
+    their change was approved (a rejected proposal never became a version)."""
+    qs = Review.objects.filter(project=project, target=target).select_related("item").order_by("created", "id")
+    return [r for r in qs if r.item is None or r.item.state == "approved"]
+
+
+def history(project, target, current: str | None) -> list[dict]:
+    """One point per reviewed version, oldest first: the latest finished review of each version."""
+    by_hash: dict[str, Review] = {}
+    for r in _versions(project, target):
+        if (r.ai or {}).get("verdict"):
+            by_hash.pop(r.blend_hash, None)              # re-insert so order follows the version's latest review
+            by_hash[r.blend_hash] = r
+    return [{"review": r.id, "blend_hash": h, "created": r.created, "verdict": r.ai.get("verdict"),
+             "scores": r.ai.get("scores") or {}, "approved": bool(r.approved_at), "current": h == current}
+            for h, r in sorted(by_hash.items(), key=lambda kv: (kv[1].created, kv[1].id))]
+
+
+def status_of(project, target, current: str | None, approved_hash: str | None = None) -> dict:
+    """For a list (Style's base models): the latest verdict, whether the current version has been reviewed, and
+    whether it's the approved look."""
+    done = [r for r in _versions(project, target) if (r.ai or {}).get("verdict")]
+    latest = done[-1] if done else None
+    cur = next((r for r in reversed(done) if r.blend_hash == current), None)
+    return {"latest_verdict": latest.ai["verdict"] if latest else None, "latest_review": latest.id if latest else None,
+            "current_verdict": cur.ai["verdict"] if cur else None, "reviewed_current": cur is not None,
+            "approved_current": bool(current) and current == approved_hash, "reviews": len(done)}
+
+
 def on_ai_done(job, data: dict) -> None:
     Review.objects.filter(ai_job=job).update(ai=data)
 

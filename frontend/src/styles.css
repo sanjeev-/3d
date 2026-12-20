@@ -272,3 +272,12 @@ input[type=range] { accent-color: var(--ink); }
 .score-deltas li .mono { text-transform: none; }
 .score-deltas li.worse { color: var(--ink); font-weight: 600; }
 .score-deltas li.worse .mono { color: var(--ink); }
+
+/* Review page: aspect scores across versions (small multiples) */
+.score-history { padding: 16px; margin-bottom: 20px; }
+.score-history-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 4px 32px; margin-top: 12px; }
+.score-history-row { display: grid; grid-template-columns: 112px auto 1fr; gap: 10px; align-items: center; }
+.score-history-name { font-size: 13px; text-transform: capitalize; color: var(--graphite); }
+.score-history-value { color: var(--ink); }
+.score-history-value .worse { font-weight: 700; }
+.score-history svg { overflow: visible; display: block; }
