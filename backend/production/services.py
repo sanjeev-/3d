@@ -107,7 +107,8 @@ def match_settings(settings: list[dict], locations: list[dict]) -> dict:
 def inputs_for(files: Dict[str, str], kind: str, slug: str) -> Dict[str, str]:
     """Everything a job on characters/<slug> or settings/<slug> needs: its own folder plus shared libraries."""
     own = f"{AREAS[kind]}/{slug}/"
-    return {p: h for p, h in files.items() if p.startswith(own) or p.startswith(SHARED_PREFIXES)}
+    return {p: h for p, h in files.items()
+            if (p.startswith(own) and not p.startswith(own + "voice/")) or p.startswith(SHARED_PREFIXES)}
 
 
 def save_spec(project: Project, kind: str, slug: str, spec: dict, user, store) -> int:

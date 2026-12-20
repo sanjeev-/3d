@@ -5,6 +5,7 @@ import { api, blobUrl, type Job, type ProdItem, type ProdList, type Proposal } f
 import Review from "../Review";
 import OpenInBlender from "../OpenInBlender";
 import Versions from "../Versions";
+import Voice from "../Voice";
 import { useJobStream } from "../useJobStream";
 
 type Area = "characters" | "sets";
@@ -175,6 +176,7 @@ export function ProductionDetail({ area }: { area: Area }) {
             </div>
           </div>
           <Review slug={slug} target={it.target} compact />
+          {area === "characters" && <Voice slug={slug} item={it.slug} />}
           <div style={{ marginTop: 32 }}>
             <div className="section-head" style={{ marginBottom: 16 }}><h3>Spec</h3>
               <button className="btn btn-secondary btn-small" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>Save spec</button></div>

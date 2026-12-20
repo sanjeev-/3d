@@ -19,6 +19,8 @@ def scene_inputs(files: Dict[str, str], slug: str) -> Dict[str, str]:
     def wanted(p: str) -> bool:
         if not p.startswith(keep):
             return False
+        if p.startswith("characters/") and "/voice/" in p:
+            return False                  # a character's voice recordings: dialogue material, not linked by Blender
         if p.startswith(own):
             # Blender needs the shot, its audio (sound strips) and anything else it references, but not video takes,
             # capture data or the performance list

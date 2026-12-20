@@ -50,6 +50,10 @@ def _entries(p, kind, store):
         e["has_inspect"] = (e["blend_hash"], "inspect") in derived
         e["jobs"] = open_jobs.get(t, [])
         e["pending_changes"] = pending.get(t, 0)
+        if kind == "character":
+            from dolly_core.voices import readiness
+            e["voice"] = e["spec"].get("voice") if isinstance(e["spec"].get("voice"), dict) else None
+            e["voice_status"] = readiness(e["voice"])
         base = e["spec"].get("base") if kind == "character" else None
         if isinstance(base, dict) and base.get("path"):
             now = files.get(base["path"])
@@ -160,6 +164,105 @@ def proposal_dismiss(request, slug, area, key):
     DismissedProposal.objects.get_or_create(project=p, kind=kind, key=key,
                                             defaults={"name": prop["name"], "dismissed_by": request.user})
     return Response({"key": key}, status=status.HTTP_201_CREATED)
+
+
+# ---------- character voices (dolly_core.voices) ----------
+def _voice_commit(p, item, spec, store, user, message, put=None, remove=()):
+    import json as _json
+    files = files_at(p)
+    new = dict(files, **(put or {}))
+    for path in remove:
+        new.pop(path, None)
+    new[f"characters/{item}/character.json"] = store.put_bytes(_json.dumps(spec, indent=1, sort_keys=True).encode())
+    from projects.revisions import commit
+    return commit(p, new, message, getattr(user, "username", None) or "dolly", expected_parent=p.head_revision, store=store).number
+
+
+def _voice_payload(spec, rev, p=None):
+    from dolly_core.voices import KNOWN_PROVIDERS, PROVIDERS, readiness
+    v = spec.get("voice") if isinstance(spec.get("voice"), dict) else None
+    files = files_at(p) if p is not None and p.head_revision else {}
+    return {"voice": v, "status": readiness(v), "revision": rev,
+            "files": [{"path": r, "hash": files.get(r), "name": r.rsplit("/", 1)[1]} for r in (v or {}).get("recordings", [])],
+            "providers": [{"name": k, "label": l, "connected": k in PROVIDERS} for k, l in KNOWN_PROVIDERS.items()]}
+
+
+def _character(p, item, store):
+    return next((e for e in catalog(p, "character", store) if e["slug"] == item), None)
+
+
+@api_view(["GET", "PUT"])
+def voice(request, slug, item):
+    """GET: the character's voice, what it still needs, and the providers. PUT {"voice": {kind, provider, voice_id,
+    recordings, notes}}: save it in character.json (a revision)."""
+    from dolly_core.voices import clean_voice
+    p = project_for(request, slug)
+    store = store_from_env()
+    e = _character(p, item, store)
+    if e is None:
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    spec_ = dict(e["spec"]) or {"name": e["name"], "aliases": []}
+    if request.method == "GET":
+        return Response(_voice_payload(spec_, p.head_revision, p))
+    prefix = f"characters/{item}/voice/"
+    try:
+        v = clean_voice(request.data.get("voice"), prefix)
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    files = files_at(p)
+    if any(r not in files for r in v["recordings"]):
+        return Response({"detail": "A recording isn't in the project; upload it first."}, status=status.HTTP_400_BAD_REQUEST)
+    if spec_.get("voice") == v:
+        return Response(_voice_payload(spec_, p.head_revision, p))
+    spec_["voice"] = v
+    rev = _voice_commit(p, item, spec_, store, request.user, f"Voice for {e['name']}: {v['kind']}")
+    p.refresh_from_db()
+    return Response(_voice_payload(spec_, rev, p))
+
+
+@api_view(["POST"])
+@parser_classes([MultiPartParser])
+def voice_recordings(request, slug, item):
+    """Upload recordings (files[]) to characters/<item>/voice/ and add them to the voice (a recorded voice if it had
+    none), in one revision."""
+    from dolly_core.voices import RECORDING_EXTS
+    from .performance import put_upload, safe_name
+    p = project_for(request, slug)
+    store = store_from_env()
+    e = _character(p, item, store)
+    if e is None:
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    ups = request.FILES.getlist("files")
+    if not ups or any(not u.name.lower().endswith(RECORDING_EXTS) for u in ups):
+        return Response({"detail": "Choose audio files (WAV, MP3, M4A, AAC, AIFF or FLAC)."}, status=status.HTTP_400_BAD_REQUEST)
+    put = {f"characters/{item}/voice/{safe_name(u.name)}": put_upload(u) for u in ups}
+    spec_ = dict(e["spec"]) or {"name": e["name"], "aliases": []}
+    v = dict(spec_.get("voice") or {"kind": "recorded", "provider": "", "voice_id": "", "recordings": [], "notes": ""})
+    v["recordings"] = list(dict.fromkeys([*v.get("recordings", []), *put]))
+    spec_["voice"] = v
+    rev = _voice_commit(p, item, spec_, store, request.user, f"Voice recordings for {e['name']}: {len(put)}", put=put)
+    p.refresh_from_db()
+    return Response(_voice_payload(spec_, rev, p), status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
+def voice_recording_remove(request, slug, item):
+    """{"path"}: remove one recording (the file and its place in the voice), in one revision."""
+    p = project_for(request, slug)
+    store = store_from_env()
+    e = _character(p, item, store)
+    path = str(request.data.get("path", ""))
+    if e is None or not path.startswith(f"characters/{item}/voice/"):
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    spec_ = dict(e["spec"])
+    v = dict(spec_.get("voice") or {})
+    if path not in v.get("recordings", []) and path not in files_at(p):
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    v["recordings"] = [r for r in v.get("recordings", []) if r != path]
+    spec_["voice"] = v
+    rev = _voice_commit(p, item, spec_, store, request.user, f"Remove a voice recording from {e['name']}", remove=[path])
+    p.refresh_from_db()
+    return Response(_voice_payload(spec_, rev, p))
 
 
 @api_view(["POST"])
