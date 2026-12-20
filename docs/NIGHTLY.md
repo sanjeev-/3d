@@ -15,11 +15,7 @@ VISION.md: Dolly proposes, the filmmaker approves; nothing is created automatica
 
 ## Ready (top first)
 
-1. **Golden-image style check, part 1 (no rendering).** The comparison itself: given two PNGs, a perceptual
-   difference score and a heat-map PNG (numpy only), plus the data model and API for "approved reference stills"
-   per character/set view. Rendering the comparisons is a later daytime task. Core + backend tests with synthetic
-   images.
-2. **Test gaps.** Add tests where the suites are thin: the Mac helper's checkout/save rules against a fake API
+1. **Test gaps.** Add tests where the suites are thin: the Mac helper's checkout/save rules against a fake API
    (core), Timeline edit conversion (`toEdits`), and the Resolve FCPXML for 23.976 fps.
 
 ## Not overnight (needs the Mac, Modal, Blender or a decision)
@@ -49,3 +45,4 @@ VISION.md: Dolly proposes, the filmmaker approves; nothing is created automatica
 - 2026-12-20 · `b196d57` · **Phase 10, part 2: Terraform (written, not applied).** infra/terraform passes fmt -check and validate; ~$75/month if applied (owner's decision).
 - 2026-12-20 · `2767ce1` · **Phase 10, part 3: GitHub Actions CI.** Core, backend (Postgres service), frontend, Terraform checks on every push; images built on main, not pushed.
 - 2026-12-20 · `7e1d86b` · **Scenes list: tidy the status column.** Short one-line labels (needs Mira's .blend +1), full text in the tooltip.
+- 2026-12-20 · `056d625` · **Golden-image style check, part 1.** Comparison (SSIM + Lab ΔE, score and heat map, numpy only), reference-still model and API; rendering is daytime.
