@@ -146,6 +146,17 @@ def test_proposal_review_and_approve(setup, spawned, store, django_capture_on_co
     apply_event(ev(job, 3, "done", summary="Brows are auburn.", cost_usd=0.42, changed=True))
     job.refresh_from_db()
     assert job.status == "waiting_approval" and float(job.cost_usd) == 0.42
+    # the proposal started before/after videos of the file at both hashes, with its libraries
+    mo = next(s for s in spawned if s["fn"] == "change_motion")
+    assert mo["target"] == "characters/viktor/viktor.blend" and (mo["old"], mo["new"]) == (old, new)
+    assert mo["inputs"]["characters/viktor/viktor.blend"] == old
+    item = c.get("/api/projects/poc/changesets/?status=open").json()[0]["items"][0]
+    assert item["motion_state"] == "rendering"
+    vb, va = store.put_bytes(b"mp4-before"), store.put_bytes(b"mp4-after")
+    apply_event(ev(Job.objects.get(pk=mo["job_id"]), 1, "done", before=vb, after=va))
+    item = c.get("/api/projects/poc/changesets/?status=open").json()[0]["items"][0]
+    assert item["motion_state"] == "ready" and (item["motion_before"], item["motion_after"]) == (vb, va)
+    assert c.get(f"/api/projects/poc/blob/{va}/?as=mp4").status_code == 302
     cs = c.get("/api/projects/poc/changesets/?status=open").json()
     assert len(cs) == 1 and cs[0]["items"][0]["state"] == "pending"
     chars = c.get("/api/projects/poc/characters/").json()["items"]

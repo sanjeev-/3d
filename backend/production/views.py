@@ -161,7 +161,8 @@ def blob(request, slug, h):
     p = project_for(request, slug)
     owned = (RevisionFile.objects.filter(revision__project=p, sha256=h).exists()
              or DerivedFile.objects.filter(project=p, blob=h).exists()
-             or ChangesetItem.objects.filter(Q(preview_before=h) | Q(preview_after=h) | Q(new_hash=h), changeset__project=p).exists()
+             or ChangesetItem.objects.filter(Q(preview_before=h) | Q(preview_after=h) | Q(new_hash=h) | Q(motion_before=h)
+                                             | Q(motion_after=h), changeset__project=p).exists()
              or Render.objects.filter(Q(outputs__mp4=h) | Q(outputs__mov=h) | Q(outputs__poster=h) | Q(outputs__wav=h), project=p).exists()
              or _in_review(p, h))
     if not owned:

@@ -33,6 +33,7 @@ JOB_TYPES: Dict[str, tuple[str, str]] = {
     "render.shot": ("dolly-workers", "render_shot"),
     "review.render": ("dolly-workers", "review_render"),
     "review.ai": ("dolly-workers", "review_ai"),
+    "change.motion": ("dolly-workers", "change_motion"),
 }
 # job type -> (project, target, params, store) -> extra spawn kwargs. Workers never read the database, so everything
 # a job needs (its input files as {path: hash}, the spec, the style guide) is resolved here when it starts.
@@ -123,6 +124,9 @@ def apply_event(ev: dict) -> bool:
         if job.type == "review.ai":
             from production.review import on_ai_done
             on_ai_done(job, data)
+        if job.type == "change.motion":
+            from changes.services import on_motion_done
+            on_motion_done(job, data)
         if job.type == "render.shot":
             from production.models import Render
             Render.objects.filter(job=job).update(outputs={k: data.get(k) for k in ("mp4", "mov", "wav", "poster", "gpus", "mov_bytes", "frames", "width", "height")})

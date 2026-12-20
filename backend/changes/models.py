@@ -38,6 +38,10 @@ class ChangesetItem(models.Model):
     steps = models.JSONField(default=list, blank=True)
     preview_before = models.CharField(max_length=64, blank=True)
     preview_after = models.CharField(max_length=64, blank=True)
+    # before/after videos of an animated file (a walk, a shot), rendered by a change.motion job after the proposal
+    motion_before = models.CharField(max_length=64, blank=True)
+    motion_after = models.CharField(max_length=64, blank=True)
+    motion_job = models.ForeignKey(Job, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     state = models.CharField(max_length=10, choices=State.choices, default=State.PENDING)
     decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
     decided_at = models.DateTimeField(null=True, blank=True)

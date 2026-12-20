@@ -19,7 +19,30 @@ def from_proposal(job: Job, data: dict) -> Changeset:
                                          summary=it.get("summary", ""), steps=it.get("steps", []),
                                          preview_before=it.get("preview_before", ""),
                                          preview_after=it.get("preview_after", ""))
+        for item in cs.items.all():
+            start_motion(item, job)
     return cs
+
+
+def start_motion(item: ChangesetItem, by_job: Job | None = None):
+    """Before/after videos for a proposed .blend, so motion (a walk, a shot) is judged moving. Files with nothing
+    animated come back with no videos."""
+    if not item.path.endswith(".blend") or (by_job and by_job.type == "change.motion"):
+        return None
+    from jobs.services import start_job
+    try:
+        j = start_job(item.changeset.project, "change.motion", user=by_job.created_by if by_job else None,
+                      target=item.path, params={"item": item.id})
+    except ValueError:
+        return None
+    item.motion_job = j
+    item.save(update_fields=["motion_job"])
+    return j
+
+
+def on_motion_done(job: Job, data: dict):
+    ChangesetItem.objects.filter(pk=(job.params or {}).get("item")).update(
+        motion_before=data.get("before") or "", motion_after=data.get("after") or "")
 
 
 def _close_if_done(cs: Changeset):

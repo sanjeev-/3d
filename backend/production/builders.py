@@ -277,3 +277,23 @@ def review_render(project, target, params):
 
 def review_ai(project, target, params):
     return {"images": params["images"], "refs": params.get("refs", []), "name": params["name"], "notes": params.get("notes", "")}
+
+
+def change_motion(project, target, params):
+    """Before/after videos of a changeset item: the file at both hashes, with the libraries it links."""
+    from changes.models import ChangesetItem
+    from dolly_core.scenes import scene_inputs
+    item = ChangesetItem.objects.get(pk=params["item"], changeset__project=project)
+    files, path = files_at(project), item.path
+    area, _, rest = path.partition("/")
+    slug = rest.split("/", 1)[0]
+    if area == "style":
+        inputs = {p: h for p, h in files.items() if p.startswith("style/")}
+    elif area in ("characters", "settings"):
+        inputs = inputs_for(files, {"characters": "character", "settings": "setting"}[area], slug)
+    elif area == "scenes":
+        inputs = scene_inputs(files, slug)
+    else:
+        raise ValueError(f"no motion preview for {path}")
+    inputs = dict(inputs, **{path: item.old_hash or item.new_hash})
+    return {"target": path, "inputs": inputs, "old": item.old_hash, "new": item.new_hash}

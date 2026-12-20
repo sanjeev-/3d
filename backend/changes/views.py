@@ -13,6 +13,10 @@ from .services import decide
 def item_payload(i: ChangesetItem) -> dict:
     return {"id": i.id, "path": i.path, "summary": i.summary, "steps": i.steps, "state": i.state,
             "preview_before": i.preview_before, "preview_after": i.preview_after, "old_hash": i.old_hash,
+            "motion_before": i.motion_before, "motion_after": i.motion_after,
+            "motion_state": ("" if not i.motion_job else "ready" if i.motion_after else
+                             "failed" if i.motion_job.status == "failed" else
+                             "none" if i.motion_job.status == "done" else "rendering"),
             "new_hash": i.new_hash, "decided_by": i.decided_by.username if i.decided_by else None,
             "decided_at": i.decided_at, "applied_revision": i.applied_revision}
 

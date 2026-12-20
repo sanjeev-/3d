@@ -76,7 +76,9 @@ export type ProdList = {
 };
 export type ChangeItem = {
   id: number; path: string; summary: string; steps: string[]; state: "pending" | "approved" | "rejected" | "conflict";
-  preview_before: string; preview_after: string; decided_by: string | null; decided_at: string | null; applied_revision: number | null;
+  preview_before: string; preview_after: string;
+  motion_before: string; motion_after: string; motion_state: "" | "rendering" | "ready" | "none" | "failed";
+  decided_by: string | null; decided_at: string | null; applied_revision: number | null;
 };
 export type Changeset = { id: number; job: string | null; target: string; summary: string; status: "open" | "closed"; created: string; items: ChangeItem[] };
 export const blobUrl = (slug: string, h: string, as?: string) => `/api/projects/${slug}/blob/${h}/${as ? `?as=${as}` : ""}`;

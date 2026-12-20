@@ -146,6 +146,16 @@ def apply_scene(job_id: str, target: str, inputs: dict, edits: list, base_sheet:
                                  base_sheet=base_sheet)
 
 
+@app.function(image=blender, secrets=[AWS], gpu=["L4", "A10G", "L40S"], timeout=3600)
+def change_motion(job_id: str, target: str, inputs: dict, old: str, new: str):
+    """Before/after videos of a proposed change to an animated file (EEVEE on the GPU)."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.events import job
+    from dolly_worker.motion import run_change_motion
+    with job(job_id, target=target) as r:
+        r.result = run_change_motion(reporter=r, store=store_from_env(), target=target, inputs=inputs, old=old, new=new)
+
+
 @app.function(image=blender, secrets=[AWS], gpu="L4", timeout=900, scaledown_window=600)
 def look_frame(job_id: str, target: str, inputs: dict, edits: list, base_sheet: str, camera: str, frame: int):
     """The Look view: an EEVEE frame at the playhead through a camera, with pending edits on a throwaway copy."""

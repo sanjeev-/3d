@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, blobUrl, type Changeset } from "./api";
+import { useRef, useState } from "react";
+import { api, blobUrl, type Changeset, type ChangeItem } from "./api";
 import { ago } from "./time";
 
 const STATE: Record<string, string> = { pending: "Waiting for you", approved: "Approved", rejected: "Rejected", conflict: "Conflict" };
@@ -32,7 +33,7 @@ export default function Review({ slug, target, job, compact = false }: { slug: s
             <span className="mono">{ago(cs.created)}</span>
           </div>
           <p style={{ color: "var(--ink)", whiteSpace: "pre-wrap", margin: "10px 0 14px" }}>{it.summary || cs.summary}</p>
-          {(it.preview_before || it.preview_after) && (
+          {it.motion_state === "ready" ? <MotionCompare slug={slug} it={it} /> : (it.preview_before || it.preview_after) && (
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 14 }}>
               {[["Before", it.preview_before], ["After", it.preview_after]].map(([label, h]) => (
                 <figure key={label} style={{ margin: 0 }}>
@@ -43,6 +44,8 @@ export default function Review({ slug, target, job, compact = false }: { slug: s
               ))}
             </div>
           )}
+          {it.motion_state === "rendering" && <p className="muted" style={{ fontSize: 14, margin: "-6px 0 14px" }}>Rendering before/after videos of the motion (a few minutes)…</p>}
+          {it.motion_state === "failed" && <p className="muted" style={{ fontSize: 14, margin: "-6px 0 14px" }}>The before/after videos couldn't be rendered; the stills are above.</p>}
           {it.steps.length > 0 && (
             <details style={{ marginBottom: 14 }}><summary className="muted" style={{ cursor: "pointer", fontSize: 14 }}>{it.steps.length} step{it.steps.length === 1 ? "" : "s"}</summary>
               <ol style={{ margin: "8px 0 0", paddingLeft: 20, fontSize: 14 }}>{it.steps.map((s, i) => <li key={i}>{s}</li>)}</ol></details>
@@ -59,6 +62,55 @@ export default function Review({ slug, target, job, compact = false }: { slug: s
           {it.state === "conflict" && <p className="muted" style={{ fontSize: 14, marginBottom: 0 }}>The file changed in the project after this job started, so applying it would overwrite newer work. Run the update again.</p>}
         </section>
       )))}
+    </div>
+  );
+}
+
+/** Before and after videos, played together: one play/pause, one scrubber, frame steps, so the two motions line up. */
+function MotionCompare({ slug, it }: { slug: string; it: ChangeItem }) {
+  const refs = [useRef<HTMLVideoElement>(null), useRef<HTMLVideoElement>(null)];
+  const [playing, setPlaying] = useState(true);
+  const [t, setT] = useState(0);
+  const [dur, setDur] = useState(0);
+  const vids = () => refs.map((r) => r.current).filter((v): v is HTMLVideoElement => !!v);
+  const seek = (x: number) => { vids().forEach((v) => { v.currentTime = Math.min(x, v.duration || x); }); setT(x); };
+  const toggle = () => {
+    const next = !playing;
+    vids().forEach((v) => { if (next) void v.play(); else v.pause(); });
+    if (next) seek(vids()[0]?.currentTime ?? 0);
+    setPlaying(next);
+  };
+  const step = (n: number) => { vids().forEach((v) => v.pause()); setPlaying(false); seek(Math.max(0, Math.min(dur, t + n / 24))); };
+  const master = it.motion_after ? 1 : 0;              // the after video drives the clock
+  const sides: [string, string, string][] = [["Before", it.motion_before, it.preview_before], ["After", it.motion_after, it.preview_after]];
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        {sides.map(([label, h, poster], i) => (
+          <figure key={label} style={{ margin: 0 }}>
+            <span className="label">{label.toUpperCase()}</span>
+            {h ? <video ref={refs[i]} src={blobUrl(slug, h, "mp4")} poster={poster ? blobUrl(slug, poster) : undefined}
+                        autoPlay muted loop playsInline onClick={toggle}
+                        onLoadedMetadata={(e) => { if (i === master) setDur(e.currentTarget.duration); }}
+                        onTimeUpdate={(e) => {
+                          if (i !== master) return;
+                          const x = e.currentTarget.currentTime, other = refs[1 - i].current;
+                          setT(x);
+                          if (other && Math.abs(other.currentTime - x) > 0.1) other.currentTime = x;   // keep the two in step
+                        }}
+                        style={{ width: "100%", borderRadius: 12, border: "var(--hairline)", display: "block", background: "#1d1c1a", cursor: "pointer" }} />
+               : <div className="muted">{label === "Before" ? "new file" : "no video"}</div>}
+          </figure>
+        ))}
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8 }}>
+        <button className="btn btn-secondary" style={{ padding: "4px 12px" }} onClick={toggle}>{playing ? "Pause" : "Play"}</button>
+        <button className="btn btn-secondary" style={{ padding: "4px 10px" }} title="Back one frame" onClick={() => step(-1)}>‹</button>
+        <button className="btn btn-secondary" style={{ padding: "4px 10px" }} title="Forward one frame" onClick={() => step(1)}>›</button>
+        <input type="range" min={0} max={dur || 1} step={1 / 24} value={t} style={{ flex: 1 }}
+               onChange={(e) => { vids().forEach((v) => v.pause()); setPlaying(false); seek(Number(e.target.value)); }} />
+        <span className="mono" style={{ minWidth: 70, textAlign: "right" }}>frame {Math.floor(t * 24) + 1}</span>
+      </div>
     </div>
   );
 }
