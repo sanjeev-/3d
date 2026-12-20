@@ -4,6 +4,7 @@ import { useParams } from "react-router-dom";
 import { api, aspectLabel, type ProjectSettings, type Revision } from "../api";
 import { stamp } from "../time";
 import { useProject } from "./ProjectShell";
+import { usd, useBudget } from "../budget";
 
 export default function Meta() {
   const { slug = "" } = useParams();
@@ -61,6 +62,7 @@ function Settings({ slug }: { slug: string }) {
             version too, and the change shows each score before and after (a review costs about $0.15–0.25 on Modal).</span></span>
       </label>
       <Delivery s={s} saving={save.isPending} onSave={(patch) => save.mutate(patch)} />
+      <BudgetSettings slug={slug} s={s} saving={save.isPending} onSave={(patch) => save.mutate(patch)} />
       {(save.error as Error | null) && <p className="error">{(save.error as Error).message}</p>}
     </section>
   );
@@ -100,6 +102,52 @@ function Delivery({ s, saving, onSave }: { s: ProjectSettings; saving: boolean; 
         <span className="mono">{aspectLabel(s.resolution)}</span>
       </div>
       <p className="muted" style={{ fontSize: 14, margin: "6px 0 0" }}>Used when Dolly builds a new shot file. Shots that already have a file keep their own format; the shot workspace shows it.</p>
+    </div>
+  );
+}
+
+const RATE_FIELDS: [keyof ProjectSettings, string][] = [["budget_usd", "Monthly budget ($)"], ["gpu_usd_per_hour", "GPU $ / hour"], ["cpu_usd_per_core_hour", "CPU core $ / hour"]];
+
+/** This month's estimated Modal spend against the budget, and Claude plan usage (never counted as spend). */
+function BudgetSettings({ slug, s, saving, onSave }: { slug: string; s: ProjectSettings; saving: boolean; onSave: (p: Partial<ProjectSettings>) => void }) {
+  const qc = useQueryClient();
+  const b = useBudget(slug).data;
+  const [vals, setVals] = useState<Record<string, string>>({});
+  useEffect(() => setVals(Object.fromEntries(RATE_FIELDS.map(([k]) => [k, String(s[k])]))), [s.budget_usd, s.gpu_usd_per_hour, s.cpu_usd_per_core_hour]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const changed = RATE_FIELDS.some(([k]) => Number(vals[k]) !== s[k]);
+  const pct = b ? Math.min(100, Math.round(b.used * 100)) : 0;
+  return (
+    <div style={{ marginTop: 28, maxWidth: 720 }}>
+      <span style={{ color: "var(--ink)", fontWeight: 500 }}>Budget this month{b ? ` (${b.month})` : ""}</span>
+      {b && <>
+        <div className="budget-meter" role="meter" aria-valuemin={0} aria-valuemax={b.budget_usd} aria-valuenow={b.compute_usd} aria-label="Estimated Modal spend this month">
+          <span style={{ width: `${pct}%` }} />
+        </div>
+        <p style={{ margin: "6px 0 0" }}>
+          <span style={{ color: "var(--ink)", fontWeight: 600 }}>{usd(b.compute_usd)}</span> of {usd(b.budget_usd)} estimated Modal spend
+          {b.over && <span className="budget-over"><span className="dot" />over budget: Dolly asks before starting renders, reviews and agent jobs</span>}
+        </p>
+        <p className="muted" style={{ fontSize: 14, margin: "4px 0 0" }}>
+          {b.gpu_hours} GPU hours across {b.jobs} jobs. Claude use: {usd(b.plan_usd)} API-equivalent, billed to your Claude plan (not counted here).
+          Estimated from job times at the rates below; Modal's own bill is the real figure.</p>
+        {b.by_type.length > 0 && (
+          <table className="table" style={{ marginTop: 10 }}><tbody>
+            {b.by_type.slice(0, 8).map((t) => (
+              <tr key={t.type}><td className="mono" style={{ color: "var(--ink)" }}>{t.type}</td><td className="muted">{t.jobs} job{t.jobs === 1 ? "" : "s"}</td>
+                <td className="mono" style={{ textAlign: "right" }}>{usd(t.compute_usd)}</td>
+                <td className="mono muted" style={{ textAlign: "right" }}>{t.plan_usd ? `plan ${usd(t.plan_usd)}` : ""}</td></tr>
+            ))}
+          </tbody></table>
+        )}
+      </>}
+      <div style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap", marginTop: 12 }}>
+        {RATE_FIELDS.map(([k, label]) => (
+          <label key={k} className="field" style={{ margin: 0 }}><span>{label}</span>
+            <input className="input" style={{ width: 120 }} inputMode="decimal" value={vals[k] ?? ""} onChange={(e) => setVals({ ...vals, [k]: e.target.value })} /></label>
+        ))}
+        {changed && <button className="btn btn-secondary btn-small" disabled={saving || RATE_FIELDS.some(([k]) => !(Number(vals[k]) >= 0) || vals[k] === "")}
+          onClick={() => { onSave(Object.fromEntries(RATE_FIELDS.map(([k]) => [k, Number(vals[k])]))); setTimeout(() => qc.invalidateQueries({ queryKey: ["budget", slug] }), 300); }}>Save</button>}
+      </div>
     </div>
   );
 }

@@ -98,7 +98,8 @@ export const VERDICT: Record<Verdict, string> = { reads_as_human: "Reads as huma
 /** The page of a base model's or character's reviews (style/base/adult, characters/viktor), opened at one review. */
 export const reviewPage = (slug: string, target: string, id?: number) =>
   `/p/${slug}/${target.startsWith("style/base/") ? target : `${target}/review`}${id ? `?review=${id}` : ""}`;
-export type ProjectSettings = { review_proposals: boolean; resolution: [number, number]; fps: number };
+export type ProjectSettings = { review_proposals: boolean; resolution: [number, number]; fps: number;
+  budget_usd: number; gpu_usd_per_hour: number; cpu_usd_per_core_hour: number };
 /** "2.39:1" for 1920×804. */
 export const aspectLabel = ([w, h]: [number, number]) => `${(w / h).toFixed(2)}:1`;
 export type Changeset = { id: number; job: string | null; target: string; summary: string; status: "open" | "closed"; created: string; items: ChangeItem[] };

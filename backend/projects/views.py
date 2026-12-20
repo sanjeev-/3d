@@ -48,6 +48,12 @@ class ProjectViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(ps.resolved(project))
 
     @action(detail=True)
+    def budget(self, request, slug=None):
+        """This month's estimated Modal spend against the budget, and Claude plan usage (jobs.budget)."""
+        from jobs.budget import month
+        return Response(month(self.get_object()))
+
+    @action(detail=True)
     def revisions(self, request, slug=None):
         return Response(RevisionSerializer(self.get_object().revisions.all(), many=True).data)
 

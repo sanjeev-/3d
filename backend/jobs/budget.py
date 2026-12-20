@@ -1,0 +1,89 @@
+"""What the month's jobs cost, against the project's budget (VISION.md: about $100 a month for Modal and AI services).
+
+Real spend is Modal compute; Dolly doesn't get Modal's bill, so it estimates it from each job's running time and the
+machine it runs on (workers/app.py), at rates set in Meta (defaults near Modal's list prices). Claude use bills to the
+Claude subscription, so ``Job.cost_usd`` (the API-equivalent figure the agent reports) is shown as plan usage, not as
+spend. Everything here is an estimate and is labelled as one.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import math
+from decimal import Decimal
+
+from django.utils import timezone
+
+from .models import Job
+
+# job type -> (GPUs, CPU cores) of the Modal function it runs on (keep in step with workers/app.py)
+MACHINES = {
+    "derive.preview": (1, 0), "render.look": (1, 0), "review.render": (1, 0), "change.motion": (1, 0),
+    "derive.scene": (0, 4), "scene.apply_edits": (0, 4), "perf.apply": (0, 4), "perf.capture": (0, 4), "render.shot": (0, 4),
+    "agent.character": (0, 2), "agent.setting": (0, 2), "agent.shot": (0, 2), "agent.scene": (0, 2), "agent.style": (0, 2),
+    "character.rebase": (0, 2), "character.from_base": (0, 2), "perf.prepare": (0, 2),
+}
+SMALL = (0, 0.125)                      # Modal's default function: a fraction of a core (API calls, sleeps)
+MAX_CHUNKS = 8                          # render.shot's GPU chunks (workers/dolly_worker/render.py)
+
+
+def render_gpus(job: Job) -> int:
+    """render.shot fans out to GPU chunks of 24+ frames, at most 8, running for about as long as the shot job."""
+    p = job.params or {}
+    try:
+        n = int(p.get("last", 0)) - int(p.get("first", 0)) + 1
+    except (TypeError, ValueError):
+        return 1
+    return max(1, min(MAX_CHUNKS, math.ceil(n / 24)))
+
+
+def seconds(job: Job, now=None) -> float:
+    if not job.started:
+        return 0.0
+    end = job.finished or now or timezone.now()
+    return max(0.0, (end - job.started).total_seconds())
+
+
+def estimate(job: Job, rates: dict, now=None) -> float:
+    """Estimated Modal spend for one job, in dollars."""
+    gpus, cores = MACHINES.get(job.type, SMALL)
+    if job.type == "render.shot":
+        gpus = render_gpus(job)
+    s = seconds(job, now)
+    return s / 3600 * (gpus * rates["gpu_usd_per_hour"] + cores * rates["cpu_usd_per_core_hour"])
+
+
+def month_start(now=None) -> dt.datetime:
+    now = timezone.localtime(now or timezone.now())
+    return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+def month(project, now=None) -> dict:
+    from projects import settings as ps
+    now = now or timezone.now()
+    rates = {k: ps.get(project, k) for k in ("gpu_usd_per_hour", "cpu_usd_per_core_hour")}
+    budget = ps.get(project, "budget_usd")
+    start = month_start(now)
+    jobs = list(Job.objects.filter(project=project, created__gte=start))
+    by_type: dict[str, dict] = {}
+    compute, plan = 0.0, Decimal("0")
+    gpu_hours = 0.0
+    for j in jobs:
+        est = estimate(j, rates, now)
+        compute += est
+        plan += j.cost_usd or 0
+        gpus, _ = MACHINES.get(j.type, SMALL)
+        if j.type == "render.shot":
+            gpus = render_gpus(j)
+        gpu_hours += gpus * seconds(j, now) / 3600
+        t = by_type.setdefault(j.type, {"type": j.type, "jobs": 0, "compute_usd": 0.0, "plan_usd": Decimal("0")})
+        t["jobs"] += 1
+        t["compute_usd"] += est
+        t["plan_usd"] += j.cost_usd or 0
+    rows = sorted(by_type.values(), key=lambda t: -t["compute_usd"])
+    for t in rows:
+        t["compute_usd"] = round(t["compute_usd"], 2)
+        t["plan_usd"] = float(round(t["plan_usd"], 2))
+    return {"month": start.strftime("%Y-%m"), "since": start, "budget_usd": budget, "compute_usd": round(compute, 2),
+            "gpu_hours": round(gpu_hours, 2), "plan_usd": float(round(plan, 2)), "jobs": len(jobs),
+            "used": round(compute / budget, 3) if budget else 0.0, "over": bool(budget) and compute >= budget,
+            "rates": rates, "by_type": rows, "estimate": True}

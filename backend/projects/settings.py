@@ -8,6 +8,10 @@ DEFAULTS = {
     # delivery format for new shot files (VISION.md: 2.39:1 scope at 24 fps); existing files keep their own
     "resolution": [1920, 804],
     "fps": 24,
+    # the month's budget for Modal compute (jobs.budget estimates spend from job times at these rates)
+    "budget_usd": 100.0,
+    "gpu_usd_per_hour": 0.80,          # an L4 on Modal
+    "cpu_usd_per_core_hour": 0.05,     # a CPU core with its memory
 }
 FPS_CHOICES = (24, 25, 30, 48, 50, 60)       # whole numbers only: new shot files set Blender's fps directly
 
@@ -25,7 +29,13 @@ def _fps(v):
     return int(v)
 
 
-VALIDATE = {"resolution": _resolution, "fps": _fps}
+def _money(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 100000:
+        raise ValueError("amounts are dollars, 0 or more")
+    return float(v)
+
+
+VALIDATE = {"resolution": _resolution, "fps": _fps, "budget_usd": _money, "gpu_usd_per_hour": _money, "cpu_usd_per_core_hour": _money}
 
 
 def get(project, key: str):

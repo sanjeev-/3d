@@ -7,6 +7,7 @@ import OpenInBlender from "../OpenInBlender";
 import Versions from "../Versions";
 import Voice from "../Voice";
 import { useJobStream } from "../useJobStream";
+import { okToSpend, useBudget } from "../budget";
 
 type Area = "characters" | "sets";
 // Blender work runs through agent harnesses only
@@ -93,6 +94,7 @@ export function ProductionDetail({ area }: { area: Area }) {
   const qc = useQueryClient();
   const list = useProd(slug, area);
   useJobStream(true);
+  const budget = useBudget(slug).data;
   const it = list.data?.items.find((i) => i.slug === item);
   const fields = list.data?.spec_fields ?? [];
   const [spec, setSpec] = useState<Record<string, string>>({});
@@ -170,7 +172,7 @@ export function ProductionDetail({ area }: { area: Area }) {
             </label>
             {update.error && <p className="error">{(update.error as Error).message}</p>}
             <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
-              <button className="btn btn-primary" disabled={!it.blend || !instructions.trim() || update.isPending} onClick={() => update.mutate()}>{w.update}</button>
+              <button className="btn btn-primary" disabled={!it.blend || !instructions.trim() || update.isPending} onClick={() => okToSpend(budget, "an agent job") && update.mutate()}>{w.update}</button>
               {!it.blend && <span className="muted" style={{ fontSize: 14 }}>Needs a .blend file first.</span>}
               {working.length > 0 && <Link to="../../jobs" relative="path" className="chip mist">{working.length} agent job{working.length === 1 ? "" : "s"} running</Link>}
             </div>

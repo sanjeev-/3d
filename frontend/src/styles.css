@@ -315,3 +315,8 @@ a.changes-body:hover .changes-main { text-decoration: underline; text-decoration
 .changes-renders { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 18px; }
 .changes-render { display: flex; flex-direction: column; gap: 4px; color: inherit; text-decoration: none; }
 .section-head + .changes-row { border-top: 0; }
+
+/* budget meter (Meta): ink fill on a chalk track; over budget adds a dot and words, never colour alone */
+.budget-meter { height: 6px; border-radius: 3px; background: var(--mist); margin-top: 10px; overflow: hidden; }
+.budget-meter span { display: block; height: 100%; background: var(--ink); border-radius: 3px; }
+.budget-over { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; color: var(--marigold-700); font-size: 14px; }

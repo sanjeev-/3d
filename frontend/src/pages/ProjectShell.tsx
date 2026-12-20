@@ -5,6 +5,7 @@ import { LoopRow, TakeCircle } from "../doodles";
 import DollyLogo from "../PixelSheep";
 import { useJobStream } from "../useJobStream";
 import { UserMenu } from "./Projects";
+import { usd, useBudget } from "../budget";
 
 // The script is the source of truth: it comes first, and scenes, characters and sets are read against it.
 const RAIL: { to: string; label: string }[][] = [
@@ -29,6 +30,7 @@ export default function ProjectShell() {
   useJobStream(true);
   const running = jobs.data?.filter((j) => j.status === "running" || j.status === "queued").length ?? 0;
   const stuck = jobs.data?.filter((j) => j.status === "stuck").length ?? 0;
+  const budget = useBudget(slug).data;
 
   return (
     <div className="shell">
@@ -38,6 +40,7 @@ export default function ProjectShell() {
           <Link to="meta" className="project-name" title="Project details">{project.data?.title ?? slug}</Link>
         </div>
         <div className="right">
+          {budget && budget.used >= 0.8 && <Link to="meta" className="chip" title="Estimated Modal spend this month">{budget.over && <span className="dot" />}Budget {Math.round(budget.used * 100)}% · {usd(budget.compute_usd)}</Link>}
           {stuck > 0 && <Link to="jobs" className="chip"><span className="dot" />{stuck} stuck</Link>}
           {running > 0 && <Link to="jobs" className="chip mist"><LoopRow label="Jobs running" />{running} running</Link>}
           <Link to="/" className="btn btn-text">All projects</Link>

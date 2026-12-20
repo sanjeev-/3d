@@ -6,6 +6,7 @@ import OpenInBlender from "../OpenInBlender";
 import Review from "../Review";
 import Versions from "../Versions";
 import { useJobStream } from "../useJobStream";
+import { okToSpend, useBudget } from "../budget";
 
 type Issue = { aspect: string; severity: "high" | "medium" | "low"; where: string; what: string; fix: string };
 type ReviewRow = {
@@ -35,6 +36,7 @@ export default function CharacterReview() {
   const [params] = useSearchParams();
   const [sel, setSel] = useState<number | null>(params.get("review") ? Number(params.get("review")) : null);
   const [cmp, setCmp] = useState<number | null>(null);
+  const budget = useBudget(slug).data;
   const d = q.data;
   if (!d) return null;
   const r = d.reviews.find((x) => x.id === sel) ?? d.reviews[0];
@@ -55,7 +57,7 @@ export default function CharacterReview() {
       <section className="panel" style={{ padding: 16, marginBottom: 20, display: "grid", gridTemplateColumns: "1fr auto", gap: 12, alignItems: "center" }}>
         <textarea className="notes" style={{ minHeight: 44, margin: 0 }} placeholder="Notes for the reviewer (optional), e.g. “check the hands and the walk's foot contact”"
           value={notes} onChange={(e) => setNotes(e.target.value)} />
-        <button className="btn btn-primary" disabled={start.isPending || d.reviews.some((x) => x.current && BUSY.includes(x.state))} onClick={() => start.mutate()}>
+        <button className="btn btn-primary" disabled={start.isPending || d.reviews.some((x) => x.current && BUSY.includes(x.state))} onClick={() => okToSpend(budget, "a review (renders on a GPU)") && start.mutate()}>
           Review this version</button>
         {(start.error as Error | null) && <p className="error" style={{ gridColumn: "1 / 3", margin: 0 }}>{(start.error as Error).message}</p>}
         <span className="muted" style={{ fontSize: 13, gridColumn: "1 / 3" }}>Turntable, expressions, a walk and a talking close-up are rendered in EEVEE (about 10 minutes,

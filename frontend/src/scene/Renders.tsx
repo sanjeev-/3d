@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, blobUrl } from "../api";
 import { ensurePaired, helper } from "../helperClient";
 import { SyncedVideos } from "../Review";
+import { okToSpend, useBudget } from "../budget";
 
 export type RenderRow = { id: number; shot: string; quality: "preview" | "final"; first: number; last: number; fps: number;
   status: string; progress: number | null; message: string; error: string; stale: boolean; created: string; on_twos: boolean;
@@ -20,6 +21,7 @@ export default function Renders({ slug, shot }: { slug: string; shot: string }) 
   useEffect(() => setOnTwos(styleTwos), [styleTwos]);
   const go = useMutation({ mutationFn: (quality: string) => api<RenderRow[]>(`/projects/${slug}/shots/${shot}/renders/`, { json: { quality, on_twos: onTwos } }),
     onSuccess: (d) => { qc.setQueryData(["renders", slug, shot], d); qc.invalidateQueries({ queryKey: ["scenes", slug] }); } });
+  const budget = useBudget(slug).data;
   const rows = q.data ?? [];
   const latest = rows.find((r) => r.outputs.mp4);
   const running = rows.filter((r) => RUN.includes(r.status));
@@ -50,8 +52,8 @@ export default function Renders({ slug, shot }: { slug: string; shot: string }) 
       </div>
       <div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button className="btn" disabled={go.isPending} onClick={() => go.mutate("preview")} title="Half size, 16 samples: for checking motion and timing">Render preview</button>
-          <button className="btn btn-primary" disabled={go.isPending} onClick={() => go.mutate("final")} title="The shot's full resolution and samples">Render final</button>
+          <button className="btn" disabled={go.isPending} onClick={() => okToSpend(budget, "a preview render") && go.mutate("preview")} title="Half size, 16 samples: for checking motion and timing">Render preview</button>
+          <button className="btn btn-primary" disabled={go.isPending} onClick={() => okToSpend(budget, "a final render") && go.mutate("final")} title="The shot's full resolution and samples">Render final</button>
         </div>
         <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14, marginTop: 10 }}>
           <input type="checkbox" checked={onTwos} onChange={(e) => setOnTwos(e.target.checked)} />
