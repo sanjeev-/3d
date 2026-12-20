@@ -15,6 +15,19 @@ VISION.md: Dolly proposes, the filmmaker approves; nothing is created automatica
 
 ## Ready (top first)
 
+1. **Realism issues across versions.** On a base model's or character's Review page, match the AI reviewer's issues
+   between consecutive reviewed versions (same aspect and where, similar wording) and show each as *fixed*,
+   *still there* or *new*, so an agent's "fixed" claim is checked against the next review, not its own report. Also
+   on the change card's "Review of this version" (from 2026-12-20). From existing Review rows; no model calls.
+   Backend + frontend + tests.
+2. **Dialogue by character, with its voice.** A Dialogue page (or a tab on each character): every line the script
+   gives the character, in script order, with the shot it falls in, the voice it would use (`character.json` voice
+   and its readiness) and any recorded take already uploaded for that shot (performance.json audio items). Nothing
+   is generated: it shows what is ready and what is missing. Backend endpoint + page + tests.
+3. **Shot notes and approvals.** VISION.md's "shot-level notes and approvals, so nothing slips": notes on a shot
+   (who, when, open or resolved), shown in the shot workspace and counted on the Board, and an explicit "approve this
+   shot" that records who approved which version (cleared when the shot file changes). Backend + frontend + tests.
+
 ## Not overnight (needs the Mac, Modal, Blender or a decision)
 
 - Realism work that needs Blender or renders (VISION.md gap 1): body mocap retargeting onto the rig, AI motion
