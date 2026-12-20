@@ -1,4 +1,6 @@
 # The built browser app, plus /api, /admin and /static proxied to the backend (same origin, as in development).
+# A template: nginx fills in ${DOLLY_BACKEND} from the environment at start (backend:8000 in docker compose,
+# 127.0.0.1:8000 on ECS, where the backend runs in the same task).
 server {
     listen 80;
     server_name _;
@@ -11,7 +13,7 @@ server {
 
     # server-sent events: no buffering, long reads
     location /api/stream/ {
-        proxy_pass http://backend:8000;
+        proxy_pass http://${DOLLY_BACKEND};
         proxy_http_version 1.1;
         proxy_set_header Connection "";
         proxy_set_header Host $host;
@@ -21,7 +23,7 @@ server {
         proxy_read_timeout 1h;
     }
     location ~ ^/(api|admin|static)/ {
-        proxy_pass http://backend:8000;
+        proxy_pass http://${DOLLY_BACKEND};
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

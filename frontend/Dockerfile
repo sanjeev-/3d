@@ -8,7 +8,8 @@ COPY frontend ./
 RUN npx tsc -b --noEmit && npx vite build
 
 FROM nginx:1.27-alpine
-COPY frontend/deploy/nginx.conf /etc/nginx/conf.d/default.conf
+COPY frontend/deploy/default.conf.template /etc/nginx/templates/default.conf.template
+ENV DOLLY_BACKEND=backend:8000
 COPY --from=build /app/frontend/dist /usr/share/nginx/html
 EXPOSE 80
 HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1/ >/dev/null || exit 1

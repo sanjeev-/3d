@@ -13,9 +13,11 @@ load balancer, S3 and SQS) is Terraform, written separately and applied only by 
 
 Workers stay on Modal (`modal deploy workers/app.py`); they never talk to the backend directly.
 
-On AWS (DOLLY.md section 10) `backend` and `consumer` are ECS Fargate services from the same image, the frontend's
-`dist/` can go to S3 + CloudFront instead of the `web` container (the routing is the same: `/api/*` to the backend),
-and the load balancer ends TLS and calls `/api/health/` over plain HTTP.
+On AWS (DOLLY.md section 10, [infra/terraform](../infra/terraform/README.md)) the `web` and `backend` containers run
+in one Fargate task, where nginx reaches the backend on localhost (`DOLLY_BACKEND=127.0.0.1:8000`; in docker compose
+it's `backend:8000`), the consumer is a second service from the backend image, and the load balancer ends TLS and
+calls `/api/health/` over plain HTTP. The Terraform is written and validated but only the owner applies it; it costs
+about $75 a month (see its README).
 
 ## Try it on one machine
 
@@ -62,7 +64,5 @@ warnings for function views, which nothing depends on, and `security.W021`, HSTS
 
 ## Not yet
 
-- Terraform for ECS, RDS, the load balancer, S3 policy and the queues (Phase 10, part 2; written, never applied by an
-  agent).
 - CI that runs the tests and builds the images (Phase 10, part 3).
 - Who may log in stays `manage.py adduser`; there is no sign-up (DOLLY.md section 3).

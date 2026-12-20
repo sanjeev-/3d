@@ -91,3 +91,9 @@ projects/*/.closed
 # Local experiments; never pushed
 scratch/
 .env.prod
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
