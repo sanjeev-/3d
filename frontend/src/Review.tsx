@@ -68,8 +68,19 @@ export default function Review({ slug, target, job, compact = false }: { slug: s
   );
 }
 
-/** Before and after videos, played together: one play/pause, one scrubber, frame steps, so the two motions line up. */
+/** Before and after videos of a change, played together. */
 function MotionCompare({ slug, it }: { slug: string; it: ChangeItem }) {
+  return <SyncedVideos slug={slug} sides={[
+    { label: "Before", mp4: it.motion_before, poster: it.preview_before, empty: "new file" },
+    { label: "After", mp4: it.motion_after, poster: it.preview_after, empty: "no video" },
+  ]} />;
+}
+
+export type VideoSide = { label: string; mp4: string; poster?: string | null; empty?: string };
+
+/** Two videos played together: one play/pause, one scrubber, frame steps, so the two motions line up. The second
+ *  video drives the clock (when it exists). */
+export function SyncedVideos({ slug, sides, fps = 24 }: { slug: string; sides: [VideoSide, VideoSide]; fps?: number }) {
   const refs = [useRef<HTMLVideoElement>(null), useRef<HTMLVideoElement>(null)];
   const [playing, setPlaying] = useState(true);
   const [t, setT] = useState(0);
@@ -82,14 +93,13 @@ function MotionCompare({ slug, it }: { slug: string; it: ChangeItem }) {
     if (next) seek(vids()[0]?.currentTime ?? 0);
     setPlaying(next);
   };
-  const step = (n: number) => { vids().forEach((v) => v.pause()); setPlaying(false); seek(Math.max(0, Math.min(dur, t + n / 24))); };
-  const master = it.motion_after ? 1 : 0;              // the after video drives the clock
-  const sides: [string, string, string][] = [["Before", it.motion_before, it.preview_before], ["After", it.motion_after, it.preview_after]];
+  const step = (n: number) => { vids().forEach((v) => v.pause()); setPlaying(false); seek(Math.max(0, Math.min(dur, t + n / fps))); };
+  const master = sides[1].mp4 ? 1 : 0;
   return (
     <div style={{ marginBottom: 14 }}>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-        {sides.map(([label, h, poster], i) => (
-          <figure key={label} style={{ margin: 0 }}>
+        {sides.map(({ label, mp4: h, poster, empty }, i) => (
+          <figure key={i} style={{ margin: 0 }}>
             <span className="label">{label.toUpperCase()}</span>
             {h ? <video ref={refs[i]} src={blobUrl(slug, h, "mp4")} poster={poster ? blobUrl(slug, poster) : undefined}
                         autoPlay muted loop playsInline onClick={toggle}
@@ -101,7 +111,7 @@ function MotionCompare({ slug, it }: { slug: string; it: ChangeItem }) {
                           if (other && Math.abs(other.currentTime - x) > 0.1) other.currentTime = x;   // keep the two in step
                         }}
                         style={{ width: "100%", borderRadius: 12, border: "var(--hairline)", display: "block", background: "#1d1c1a", cursor: "pointer" }} />
-               : <div className="muted">{label === "Before" ? "new file" : "no video"}</div>}
+               : <div className="muted">{empty ?? "no video"}</div>}
           </figure>
         ))}
       </div>
@@ -109,9 +119,9 @@ function MotionCompare({ slug, it }: { slug: string; it: ChangeItem }) {
         <button className="btn btn-secondary" style={{ padding: "4px 12px" }} onClick={toggle}>{playing ? "Pause" : "Play"}</button>
         <button className="btn btn-secondary" style={{ padding: "4px 10px" }} title="Back one frame" onClick={() => step(-1)}>‹</button>
         <button className="btn btn-secondary" style={{ padding: "4px 10px" }} title="Forward one frame" onClick={() => step(1)}>›</button>
-        <input type="range" min={0} max={dur || 1} step={1 / 24} value={t} style={{ flex: 1 }}
+        <input type="range" min={0} max={dur || 1} step={1 / fps} value={t} style={{ flex: 1 }}
                onChange={(e) => { vids().forEach((v) => v.pause()); setPlaying(false); seek(Number(e.target.value)); }} />
-        <span className="mono" style={{ minWidth: 70, textAlign: "right" }}>frame {Math.floor(t * 24) + 1}</span>
+        <span className="mono" style={{ minWidth: 70, textAlign: "right" }}>frame {Math.floor(t * fps) + 1}</span>
       </div>
     </div>
   );

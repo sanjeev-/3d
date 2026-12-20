@@ -1123,3 +1123,17 @@ def review_board(request, slug):
     pending approvals. Filter on the page; this returns everything."""
     from .board import board
     return Response(board(project_for(request, slug)))
+
+
+@api_view(["GET"])
+def activity(request, slug):
+    """What changed in the last ?hours=24 (1 to 720): revisions, approvals, renders, agent and review work, script
+    imports."""
+    import datetime as dt
+    from django.utils import timezone
+    from .activity import since
+    try:
+        hours = max(1, min(720, int(request.query_params.get("hours", 24))))
+    except ValueError:
+        return Response({"detail": "hours is a whole number"}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(dict(since(project_for(request, slug), timezone.now() - dt.timedelta(hours=hours)), hours=hours))

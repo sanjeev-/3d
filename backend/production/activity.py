@@ -1,0 +1,55 @@
+"""What changed since a moment (VISION.md, "what changed since yesterday"): revisions, approvals, renders, agent
+and review work, and script imports, from data Dolly already keeps. Read-only."""
+from __future__ import annotations
+
+import datetime as dt
+
+from django.utils import timezone
+
+from changes.models import ChangesetItem
+from jobs.models import Job
+from screenplay.models import ScreenplayImport, ScriptFix
+
+from .models import Render, Review
+
+WORK = ("agent.", "review.", "character.", "script.")          # jobs that do work for you (not previews or plumbing)
+LABEL = {"agent.character": "Agent: character", "agent.setting": "Agent: set", "agent.shot": "Agent: shot",
+         "agent.scene": "Agent: scene", "review.render": "Review renders", "review.ai": "AI review",
+         "character.from_base": "Create from base", "character.rebase": "Rebase", "script.shots": "Shot breakdown"}
+
+
+def since(p, start: dt.datetime, end: dt.datetime | None = None) -> dict:
+    end = end or timezone.now()
+    rng = {"gte": start, "lte": end}
+    revisions = [{"number": r.number, "message": r.message, "author": r.author, "at": r.created, "files": r.file_count,
+                  "by_agent": bool((r.meta or {}).get("job")) or r.author == "dolly"}
+                 for r in p.revisions.filter(created__gte=start, created__lte=end).order_by("-number")]
+    approvals = []
+    for it in ChangesetItem.objects.filter(changeset__project=p, decided_at__gte=start, decided_at__lte=end).select_related("changeset", "decided_by"):
+        approvals.append({"kind": "change", "what": (it.summary.splitlines() or [it.path])[0][:200], "target": it.changeset.target,
+                          "state": it.state, "by": it.decided_by.username if it.decided_by else None, "at": it.decided_at})
+    for r in Review.objects.filter(project=p, approved_at__gte=start, approved_at__lte=end).select_related("approved_by"):
+        approvals.append({"kind": "look", "what": f"Approved the look of {r.target}", "target": r.target, "state": "approved",
+                          "by": r.approved_by.username if r.approved_by else None, "at": r.approved_at})
+    for f in ScriptFix.objects.filter(project=p, approved_at__gte=start, approved_at__lte=end).select_related("approved_by"):
+        approvals.append({"kind": "script_fix", "what": f.message or f"{f.before_type} → {f.after_type}: {f.after_text[:80]}",
+                          "target": "screenplay", "state": "approved", "by": f.approved_by.username if f.approved_by else None,
+                          "at": f.approved_at})
+    approvals.sort(key=lambda a: a["at"], reverse=True)
+    renders = [{"id": r.id, "shot": r.shot, "quality": r.quality, "at": r.created, "poster": r.outputs.get("poster"),
+                "status": "done" if r.outputs.get("mp4") else (r.job.status if r.job else "failed")}
+               for r in Render.objects.filter(project=p, created__gte=start, created__lte=end).select_related("job").order_by("-created")]
+    work = []
+    for j in Job.objects.filter(project=p, finished__gte=start, finished__lte=end).order_by("-finished"):
+        if j.type.startswith(WORK):
+            work.append({"id": j.id, "type": j.type, "label": LABEL.get(j.type, j.type), "target": j.target, "status": j.status,
+                         "at": j.finished, "message": j.last_message, "error": j.error[:300], "cost_usd": str(j.cost_usd or "0"),
+                         "waiting": j.status == Job.Status.WAITING_APPROVAL})
+    waiting = Job.objects.filter(project=p, status=Job.Status.WAITING_APPROVAL).count()
+    imports = [{"id": i.id, "source": i.source, "at": i.created, "summary": i.summary,
+                "by": i.created_by.username if i.created_by else None}
+               for i in ScreenplayImport.objects.filter(project=p, created__gte=start, created__lte=end).select_related("created_by")]
+    return {"since": start, "until": end, "revisions": revisions, "approvals": approvals, "renders": renders,
+            "work": work, "imports": imports, "waiting_approval": waiting,
+            "counts": {"revisions": len(revisions), "approvals": len(approvals), "renders": len(renders), "work": len(work),
+                       "imports": len(imports)}}

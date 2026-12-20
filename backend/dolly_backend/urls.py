@@ -57,6 +57,7 @@ urlpatterns = [
     path("api/projects/<slug:slug>/versions/restore/", prod.file_restore),
     path("api/projects/<slug:slug>/versions/preview/", prod.version_preview),
     path("api/projects/<slug:slug>/board/", prod.review_board),
+    path("api/projects/<slug:slug>/activity/", prod.activity),
     path("api/projects/<slug:slug>/reviews/", prod.reviews),
     path("api/projects/<slug:slug>/reviews/<int:review_id>/approve/", prod.review_approve),
     path("api/projects/<slug:slug>/reviews/<int:review_id>/fix/", prod.review_fix),

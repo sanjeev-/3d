@@ -1,0 +1,112 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { api, blobUrl } from "../api";
+import { TakeCircle } from "../doodles";
+import { stamp } from "../time";
+
+type At = { at: string };
+type Activity = {
+  hours: number; since: string; until: string; waiting_approval: number;
+  counts: { revisions: number; approvals: number; renders: number; work: number; imports: number };
+  revisions: (At & { number: number; message: string; author: string; files: number; by_agent: boolean })[];
+  approvals: (At & { kind: "change" | "look" | "script_fix"; what: string; target: string; state: string; by: string | null })[];
+  renders: (At & { id: number; shot: string; quality: string; poster: string | null; status: string })[];
+  work: (At & { id: string; type: string; label: string; target: string; status: string; message: string; error: string; cost_usd: string; waiting: boolean })[];
+  imports: (At & { id: number; source: string; summary: Record<string, number>; by: string | null })[];
+};
+const WINDOWS: [number, string][] = [[24, "Since yesterday"], [72, "3 days"], [168, "7 days"]];
+const STATE: Record<string, string> = { approved: "Approved", rejected: "Rejected", conflict: "Conflict" };
+const COUNT_WORDS: [keyof Activity["counts"], string][] = [
+  ["revisions", "revision"], ["approvals", "decision"], ["renders", "render"], ["work", "agent or review job"], ["imports", "script import"],
+];
+
+function targetLink(t: string): string {
+  if (t.startsWith("characters/") || t.startsWith("scenes/")) return `../${t}`;
+  if (t.startsWith("settings/")) return `../sets/${t.split("/")[1]}`;
+  if (t.startsWith("style/")) return "../style";
+  if (t === "screenplay") return "../script";
+  return "";
+}
+
+/** What changed in the project lately: revisions, approvals, renders, agent and review work, script imports. */
+export default function Changes() {
+  const { slug = "" } = useParams();
+  const [params, setParams] = useSearchParams();
+  const hours = Number(params.get("hours") ?? 24);
+  const q = useQuery({ queryKey: ["activity", slug, hours], queryFn: () => api<Activity>(`/projects/${slug}/activity/?hours=${hours}`), refetchInterval: 60_000 });
+  const d = q.data;
+  const summary = d ? COUNT_WORDS.filter(([k]) => d.counts[k]).map(([k, w]) => `${d.counts[k]} ${w}${d.counts[k] === 1 ? "" : "s"}`).join(" · ") : "";
+  return (
+    <div style={{ maxWidth: 1100 }}>
+      <div className="section-head">
+        <div style={{ display: "flex", alignItems: "baseline", gap: 28, flexWrap: "wrap" }}>
+          <h2>What changed</h2>
+          <div className="tabs" role="tablist" aria-label="Window">
+            {WINDOWS.map(([h, label]) => (
+              <button key={h} role="tab" aria-selected={hours === h} className={hours === h ? "on" : ""}
+                onClick={() => setParams(h === 24 ? {} : { hours: String(h) }, { replace: true })}>
+                {hours === h && <TakeCircle />}<span style={{ position: "relative" }}>{label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        {d && <span className="mono">since {stamp(d.since)}</span>}
+      </div>
+      {q.isError && <p className="error">{(q.error as Error).message}</p>}
+      {d && <>
+        <p style={{ marginTop: 0 }}>
+          {summary || <span className="muted">Nothing changed in this window.</span>}
+          {d.waiting_approval > 0 && <> · <Link to="../jobs">{d.waiting_approval} job{d.waiting_approval === 1 ? "" : "s"} waiting for your approval</Link></>}
+        </p>
+        {d.imports.length > 0 && <Section title="Script imports">
+          {d.imports.map((i) => {
+            const parts = (["added", "changed", "removed"] as const).filter((k) => i.summary[k]).map((k) => `${i.summary[k]} ${k}`);
+            return <Row key={i.id} at={i.at} main={`Imported ${i.source}`} to="../script" sub={parts.join(", ") || "no scene changes"} />;
+          })}
+        </Section>}
+        {d.approvals.length > 0 && <Section title="Decisions">
+          {d.approvals.map((a, i) => <Row key={i} at={a.at} main={a.what} to={targetLink(a.target)}
+            sub={`${STATE[a.state] ?? a.state}${a.by ? ` by ${a.by}` : ""} · ${a.target}`} />)}
+        </Section>}
+        {d.work.length > 0 && <Section title="Agent and review work">
+          {d.work.map((w) => <Row key={w.id} at={w.at} main={`${w.label} · ${w.target}`} to={targetLink(w.target)} mark={w.waiting}
+            sub={`${w.waiting ? "Waiting for your approval" : w.status}${w.error ? `: ${w.error}` : w.message ? ` · ${w.message}` : ""}${Number(w.cost_usd) ? ` · $${Number(w.cost_usd).toFixed(2)}` : ""}`} />)}
+        </Section>}
+        {d.renders.length > 0 && <Section title="Renders">
+          <div className="changes-renders">
+            {d.renders.map((r) => (
+              <Link key={r.id} to={`../scenes/${r.shot}`} className="changes-render">
+                <div className="board-frame">{r.poster ? <img src={blobUrl(slug, r.poster, "png")} alt={`${r.shot} render`} />
+                  : <span className="muted" style={{ fontSize: 12 }}>{r.status}</span>}</div>
+                <span className="mono" style={{ color: "var(--ink)" }}>{r.shot}</span>
+                <span className="muted" style={{ fontSize: 12 }}>{r.quality} · {stamp(r.at)}</span>
+              </Link>
+            ))}
+          </div>
+        </Section>}
+        {d.revisions.length > 0 && <Section title="Revisions">
+          <table className="table"><tbody>
+            {d.revisions.map((r) => (
+              <tr key={r.number}><td className="mono" style={{ color: "var(--ink)", width: 60 }}>{r.number}</td><td>{r.message}</td>
+                <td className="muted">{r.author}</td><td className="muted" style={{ whiteSpace: "nowrap" }}>{stamp(r.at)}</td></tr>
+            ))}
+          </tbody></table>
+        </Section>}
+      </>}
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return <section style={{ marginTop: 40 }}><div className="section-head" style={{ marginBottom: 8 }}><h3>{title}</h3></div>{children}</section>;
+}
+
+function Row({ at, main, sub, to, mark = false }: { at: string; main: string; sub: string; to: string; mark?: boolean }) {
+  const body = <><span className="changes-main">{mark && <span className="dot" />}{main}</span><span className="muted" style={{ fontSize: 13 }}>{sub}</span></>;
+  return (
+    <div className="changes-row">
+      <span className="mono changes-at">{stamp(at)}</span>
+      {to ? <Link to={to} className="changes-body">{body}</Link> : <span className="changes-body">{body}</span>}
+    </div>
+  );
+}
