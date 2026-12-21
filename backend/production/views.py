@@ -166,6 +166,54 @@ def proposal_dismiss(request, slug, area, key):
     return Response({"key": key}, status=status.HTTP_201_CREATED)
 
 
+# ---------- shot notes and approvals ----------
+
+@api_view(["GET", "POST"])
+def shot_notes(request, slug, shot):
+    """GET: the shot's notes (open first) and its approval. POST {"text"}: add a note."""
+    from .models import ShotNote
+    from .shotnotes import payload
+    p = project_for(request, slug)
+    if request.method == "POST":
+        text = str(request.data.get("text", "")).strip()
+        if not text:
+            return Response({"detail": "Write the note first."}, status=status.HTTP_400_BAD_REQUEST)
+        ShotNote.objects.create(project=p, shot=shot, text=text[:4000], author=request.user)
+        return Response(payload(p, shot), status=status.HTTP_201_CREATED)
+    return Response(payload(p, shot))
+
+
+@api_view(["POST"])
+def shot_note_resolve(request, slug, shot, note_id):
+    """{"resolved": true|false}: resolve a note, or reopen it."""
+    from django.utils import timezone as tz
+    from .models import ShotNote
+    from .shotnotes import payload
+    p = project_for(request, slug)
+    n = get_object_or_404(ShotNote, project=p, shot=shot, pk=note_id)
+    if request.data.get("resolved", True):
+        n.resolved_by, n.resolved_at = request.user, tz.now()
+    else:
+        n.resolved_by, n.resolved_at = None, None
+    n.save(update_fields=["resolved_by", "resolved_at"])
+    return Response(payload(p, shot))
+
+
+@api_view(["POST", "DELETE"])
+def shot_approve(request, slug, shot):
+    """POST: approve the shot as its file is now (cleared when the file changes). DELETE: withdraw the approval."""
+    from .shotnotes import approve, payload, withdraw
+    p = project_for(request, slug)
+    if request.method == "DELETE":
+        withdraw(p, shot)
+        return Response(payload(p, shot))
+    try:
+        approve(p, shot, request.user)
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(payload(p, shot))
+
+
 # ---------- a character's dialogue (lines, shots, voice, recorded takes) ----------
 @api_view(["GET"])
 def dialogue(request, slug, item):

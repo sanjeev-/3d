@@ -347,3 +347,11 @@ a.changes-body:hover .changes-main { text-decoration: underline; text-decoration
 .dialogue-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 8px 0; border-top: var(--hairline); font-size: 14px; }
 .dialogue-meta { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 720px) { .dialogue-line { grid-template-columns: 1fr; } .dialogue-meta { justify-content: flex-start; } }
+/* shot notes and approval (scene workspace), and their flags on the Board */
+.shot-notes { padding: 12px 16px; margin-bottom: 20px; }
+.shot-notes-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.shot-note { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: baseline; padding: 6px 0; border-top: var(--hairline); font-size: 14px; }
+.shot-note.resolved span:first-child { text-decoration: line-through; text-decoration-color: var(--chalk); }
+.shot-notes-add { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-top: 8px; }
+.board-flags { display: flex; gap: 6px; flex-wrap: wrap; }
+@media (max-width: 720px) { .shot-note { grid-template-columns: 1fr; } }

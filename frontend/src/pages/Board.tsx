@@ -8,12 +8,13 @@ type Status = "no_file" | "needs_review" | "ready" | "rendered";
 type BoardShot = {
   slug: string; scene: string; scene_order: number; order: number; title: string; size: string; characters: string[]; frames: number;
   approved: boolean; has_file: boolean; script_changed: boolean; thumb: string | null; rendering: boolean; pending: number; status: Status;
+  notes_open: number; signed_off: { by: string | null; at: string } | null;
   render: { id: number; quality: "preview" | "final"; poster: string | null; mp4: string | null; stale: boolean; created: string } | null;
 };
 type Issue = { kind: "wardrobe" | "missing" | "gap" | "time_of_day"; severity: "warning" | "note"; character: string | null; shots: string[]; message: string };
 type Continuity = { scenes: { id: string; issues: Issue[]; unchecked: { shot: string; why: string }[] }[]; issues: number };
 type BoardData = { script_imported: boolean; scenes: { id: string; order: number; heading: string; shots: number }[]; shots: BoardShot[];
-  counts: Record<Status, number> };
+  counts: Record<Status, number> & { notes_open?: number; signed_off?: number } };
 const STATUS: [Status | "all", string][] = [["all", "All"], ["needs_review", "Needs review"], ["ready", "Ready to render"], ["rendered", "Rendered"], ["no_file", "No file"]];
 const LABEL: Record<Status, string> = { no_file: "No file", needs_review: "Needs review", ready: "Ready", rendered: "Rendered" };
 
@@ -40,6 +41,7 @@ export default function Board() {
       <div className="section-head">
         <h2>Review board</h2>
         <span className="mono">{d.shots.length} shots · {d.counts.rendered} rendered · {d.counts.needs_review} need review
+          {d.counts.signed_off ? ` · ${d.counts.signed_off} approved` : ""}{d.counts.notes_open ? ` · ${d.counts.notes_open} open note${d.counts.notes_open === 1 ? "" : "s"}` : ""}
           {cont.data ? ` · ${cont.data.issues} continuity note${cont.data.issues === 1 ? "" : "s"}` : ""}</span>
       </div>
       {!d.script_imported ? <p className="muted">Import the screenplay (Script → Import from Scrivener) and split its scenes into shots to see them here.</p> : <>
@@ -84,6 +86,9 @@ function ShotCard({ slug, s }: { slug: string; s: BoardShot }) {
         <span className={`chip${s.status === "rendered" ? "" : " mist"}`}>{s.status === "needs_review" && <span className="dot" />}
           {s.status === "rendered" && <span className="dot ink" />}{LABEL[s.status]}{s.pending > 1 ? ` · ${s.pending}` : ""}</span>
       </div>
+      {(s.signed_off || s.notes_open > 0) && <span className="board-flags">
+        {s.signed_off && <span className="issue-tag still" title={`Approved by ${s.signed_off.by ?? "someone"}, ${new Date(s.signed_off.at).toLocaleString()}`}>approved</span>}
+        {s.notes_open > 0 && <span className="issue-tag">{s.notes_open} open note{s.notes_open === 1 ? "" : "s"}</span>}</span>}
       {s.title && <span className="board-title">{s.title}</span>}
       <span className="muted" style={{ fontSize: 13 }}>
         {[s.size, s.characters.join(", ")].filter(Boolean).join(" · ") || "\u00a0"}

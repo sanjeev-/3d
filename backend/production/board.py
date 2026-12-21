@@ -37,6 +37,8 @@ def board(p) -> dict:
     renders: dict[str, list] = {}
     for r in Render.objects.filter(project=p).select_related("job").order_by("-created"):
         renders.setdefault(r.shot, []).append(r)
+    from .shotnotes import current_approvals, open_notes
+    approvals, notes = current_approvals(p, files), open_notes(p)
     by_scene: dict[str, list] = {}
     for sh in shots:
         by_scene.setdefault(str(sh.scene_id), []).append(sh)
@@ -65,6 +67,11 @@ def board(p) -> dict:
                 "script_changed": not in_range or range_hash(els, sh.start, sh.end) != sh.text_hash,
                 "thumb": thumbs.get(src) if src else None, "render": render, "rendering": bool(running),
                 "pending": n, "status": _status(has_file, n, render),
+                "notes_open": notes.get(sh.slug, 0),
+                "signed_off": ({"by": a.approved_by.username if a.approved_by else None, "at": a.approved_at}
+                               if (a := approvals.get(sh.slug)) else None),
             })
     counts = {s: sum(1 for r in rows if r["status"] == s) for s in STATUSES}
+    counts["notes_open"] = sum(r["notes_open"] for r in rows)
+    counts["signed_off"] = sum(1 for r in rows if r["signed_off"])
     return {"script_imported": True, "scenes": scenes, "shots": rows, "counts": counts}

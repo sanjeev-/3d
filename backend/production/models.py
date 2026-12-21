@@ -141,3 +141,33 @@ class StyleComparison(models.Model):
 
     class Meta:
         ordering = ["-created"]
+
+
+class ShotNote(models.Model):
+    """A note on a shot (VISION.md: shot-level notes and approvals, so nothing slips): who wrote it, when, and whether
+    it's resolved. Notes are about the shot, not a file version, so they stay through changes until resolved."""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="shot_notes")
+    shot = models.SlugField(max_length=80, db_index=True)
+    text = models.TextField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created = models.DateTimeField(auto_now_add=True)
+    resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["created", "id"]
+
+
+class ShotApproval(models.Model):
+    """'Approve this shot': who approved which version of the shot file. It holds only while the file is that version
+    (a change to the shot file clears it); earlier approvals stay as history."""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="shot_approvals")
+    shot = models.SlugField(max_length=80, db_index=True)
+    blend_hash = models.CharField(max_length=64)
+    revision = models.PositiveIntegerField(null=True, blank=True)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    approved_at = models.DateTimeField(auto_now_add=True)
+    withdrawn_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-approved_at", "-id"]

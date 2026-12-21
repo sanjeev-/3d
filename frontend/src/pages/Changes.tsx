@@ -9,13 +9,13 @@ type Activity = {
   hours: number; since: string; until: string; waiting_approval: number;
   counts: { revisions: number; approvals: number; renders: number; work: number; imports: number };
   revisions: (At & { number: number; message: string; author: string; files: number; by_agent: boolean })[];
-  approvals: (At & { kind: "change" | "look" | "script_fix"; what: string; target: string; state: string; by: string | null })[];
+  approvals: (At & { kind: "change" | "look" | "script_fix" | "shot" | "note"; what: string; target: string; state: string; by: string | null })[];
   renders: (At & { id: number; shot: string; quality: string; poster: string | null; status: string })[];
   work: (At & { id: string; type: string; label: string; target: string; status: string; message: string; error: string; cost_usd: string; waiting: boolean })[];
   imports: (At & { id: number; source: string; summary: Record<string, number>; by: string | null })[];
 };
 const WINDOWS: [number, string][] = [[24, "Since yesterday"], [72, "3 days"], [168, "7 days"]];
-const STATE: Record<string, string> = { approved: "Approved", rejected: "Rejected", conflict: "Conflict" };
+const STATE: Record<string, string> = { approved: "Approved", rejected: "Rejected", conflict: "Conflict", withdrawn: "Approved, then withdrawn", open: "Open", resolved: "Resolved" };
 const COUNT_WORDS: [keyof Activity["counts"], string][] = [
   ["revisions", "revision"], ["approvals", "decision"], ["renders", "render"], ["work", "agent or review job"], ["imports", "script import"],
 ];

@@ -9,6 +9,7 @@ import { EMPTY_PENDING, toEdits, type Pending } from "../scene/edits";
 import OpenInBlender from "../OpenInBlender";
 import Versions from "../Versions";
 import Renders from "../scene/Renders";
+import ShotNotes from "../scene/ShotNotes";
 import Performance, { bodyClips, dialogueTracks, faceClips, usePerformance } from "../scene/Performance";
 import type { SceneDetail, SceneItem, SceneSheet, ScriptRow } from "../scene/types";
 import { SceneShots, useOpenScenes } from "./Shots";
@@ -184,6 +185,7 @@ export function SceneWorkspace() {
           {d.blend && <OpenInBlender slug={slug} path={d.blend} />}
         </div>
       </div>
+      {d.blend && <ShotNotes slug={slug} shot={item} />}
       {!sheet ? <p className="muted">{d.preparing ? "Preparing the scene (scene sheet, Draft and thumbnail). This takes about two minutes the first time." : "This scene isn't prepared yet."}</p> : (
         <>
           <div className="panel" style={{ padding: "10px 16px", marginBottom: 20, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>

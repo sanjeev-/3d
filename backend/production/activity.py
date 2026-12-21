@@ -10,12 +10,13 @@ from changes.models import ChangesetItem
 from jobs.models import Job
 from screenplay.models import ScreenplayImport, ScriptFix
 
-from .models import Render, Review
+from .models import Render, Review, ShotApproval, ShotNote
 
 WORK = ("agent.", "review.", "character.", "script.")          # jobs that do work for you (not previews or plumbing)
 LABEL = {"agent.character": "Agent: character", "agent.setting": "Agent: set", "agent.shot": "Agent: shot",
          "agent.scene": "Agent: scene", "review.render": "Review renders", "review.ai": "AI review",
-         "character.from_base": "Create from base", "character.rebase": "Rebase", "script.shots": "Shot breakdown"}
+         "character.from_base": "Create from base", "character.rebase": "Rebase", "script.shots": "Shot breakdown",
+         "character.rounds": "Fix rounds"}
 
 
 def since(p, start: dt.datetime, end: dt.datetime | None = None) -> dict:
@@ -35,6 +36,13 @@ def since(p, start: dt.datetime, end: dt.datetime | None = None) -> dict:
         approvals.append({"kind": "script_fix", "what": f.message or f"{f.before_type} → {f.after_type}: {f.after_text[:80]}",
                           "target": "screenplay", "state": "approved", "by": f.approved_by.username if f.approved_by else None,
                           "at": f.approved_at})
+    for a in ShotApproval.objects.filter(project=p, approved_at__gte=start, approved_at__lte=end).select_related("approved_by"):
+        approvals.append({"kind": "shot", "what": f"Approved {a.shot}" + (f" (revision {a.revision})" if a.revision else ""),
+                          "target": f"scenes/{a.shot}", "state": "withdrawn" if a.withdrawn_at else "approved",
+                          "by": a.approved_by.username if a.approved_by else None, "at": a.approved_at})
+    for n in ShotNote.objects.filter(project=p, created__gte=start, created__lte=end).select_related("author"):
+        approvals.append({"kind": "note", "what": f"Note on {n.shot}: {n.text[:160]}", "target": f"scenes/{n.shot}",
+                          "state": "resolved" if n.resolved_at else "open", "by": n.author.username if n.author else None, "at": n.created})
     approvals.sort(key=lambda a: a["at"], reverse=True)
     renders = [{"id": r.id, "shot": r.shot, "quality": r.quality, "at": r.created, "poster": r.outputs.get("poster"),
                 "status": "done" if r.outputs.get("mp4") else (r.job.status if r.job else "failed")}
