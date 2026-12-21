@@ -184,7 +184,7 @@ function LookSettings({ slug, settings, onSaved }: { slug: string; settings: Sty
           </label>
         ))}
       </div>
-      <p className="muted" style={{ fontSize: 13, marginBottom: 0 }}>Not yet applied in renders or the cel shader: both are recorded now and take effect when the Blender side lands.</p>
+      <p className="muted" style={{ fontSize: 13, marginBottom: 0 }}>Animate on twos applies to shot renders (every other frame is rendered and held for two; the sound is untouched). Variable line thickness is recorded and agents read it, but the cel outlines don't use it yet: how much the lines should vary is a look decision still to make.</p>
       {(m.error as Error | null) && <p className="error">{(m.error as Error).message}</p>}
     </section>
   );

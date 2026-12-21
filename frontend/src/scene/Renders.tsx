@@ -57,7 +57,7 @@ export default function Renders({ slug, shot }: { slug: string; shot: string }) 
         </div>
         <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14, marginTop: 10 }}>
           <input type="checkbox" checked={onTwos} onChange={(e) => setOnTwos(e.target.checked)} />
-          <span>Animate on twos <span className="muted">({styleTwos ? "on" : "off"} in Style · not applied in renders yet)</span></span>
+          <span>Animate on twos <span className="muted">({styleTwos ? "on" : "off"} in Style · every other frame is rendered and held for two)</span></span>
         </label>
         {(go.error as Error | null) && <p className="error" style={{ fontSize: 13 }}>{(go.error as Error).message}</p>}
         <p className="muted" style={{ fontSize: 13 }}>EEVEE on Modal GPUs, in chunks: about 2 minutes to start, then a few seconds a frame.

@@ -265,23 +265,23 @@ def perf_capture(job_id: str, video: str, inputs: dict):
 
 # ---------- rendering (EEVEE on GPUs, in chunks) ----------
 @app.function(image=blender, secrets=[AWS], gpu=["L4", "A10G", "L40S"], timeout=3600, max_containers=8)
-def render_frames(target: str, inputs: dict, first: int, last: int, quality: str) -> dict:
-    """One contiguous chunk of a shot's frames (one shader compile per container)."""
+def render_frames(target: str, inputs: dict, first: int, last: int, quality: str, step: int = 1) -> dict:
+    """One contiguous chunk of a shot's frames (one shader compile per container); step 2 = every other frame."""
     from dolly_core.config import store_from_env
     from dolly_worker.render import run_chunk
-    return run_chunk(store=store_from_env(), target=target, inputs=inputs, first=first, last=last, quality=quality)
+    return run_chunk(store=store_from_env(), target=target, inputs=inputs, first=first, last=last, quality=quality, step=step)
 
 
 @app.function(image=blender, secrets=[AWS], cpu=4.0, memory=8192, timeout=7200)
 def render_shot(job_id: str, target: str, inputs: dict, first: int, last: int, fps: float, quality: str, on_twos: bool = False):
     """Render a shot: chunks in parallel on GPUs, then the audio mixdown, an MP4 for Dolly and a ProRes .mov for Resolve.
-    on_twos (Style / the Render checkbox) is accepted but not applied yet: see run_shot."""
+    on_twos (Style / the Render checkbox): every other frame rendered and held for two (see run_shot)."""
     from dolly_core.config import store_from_env
     from dolly_worker.events import job
     from dolly_worker.render import run_shot
     with job(job_id, target=target) as r:
-        def chunks(spans):
-            return render_frames.starmap([(target, inputs, a, b, quality) for a, b in spans], order_outputs=False)
+        def chunks(spans, step=1):
+            return render_frames.starmap([(target, inputs, a, b, quality, step) for a, b in spans], order_outputs=False)
         r.result = run_shot(reporter=r, store=store_from_env(), target=target, inputs=inputs, first=first, last=last,
                             fps=fps, quality=quality, render_chunks=chunks, on_twos=on_twos)
 

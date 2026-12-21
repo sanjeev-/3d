@@ -17,19 +17,32 @@ from .performance import _ffmpeg
 MAX_CHUNKS = 8                      # the account allows 10 GPUs; leave room for the warm Look/preview function
 
 
-def chunks(first: int, last: int, min_size: int = 24) -> list[tuple[int, int]]:
+def chunks(first: int, last: int, min_size: int = 24, step: int = 1) -> list[tuple[int, int]]:
+    """Contiguous spans for the GPU containers. With step 2 (on twos) every span is an even number of frames, so each
+    one starts on a drawing (first, first + 2, ...)."""
     n = last - first + 1
     size = max(min_size, math.ceil(n / MAX_CHUNKS))
+    size += (size % step) if step > 1 else 0
     return [(a, min(last, a + size - 1)) for a in range(first, last + 1, size)]
 
 
-def run_chunk(*, store, target: str, inputs: dict, first: int, last: int, quality: str) -> dict:
+def drawings(first: int, last: int, step: int = 1) -> list[int]:
+    """The frames that are rendered: all of them, or on twos every other one from the shot's first frame."""
+    return list(range(first, last + 1, max(1, step)))
+
+
+def held(first: int, last: int, step: int = 1) -> dict[int, int]:
+    """Each frame of the shot -> the drawing it shows (itself, or on twos the drawing before it)."""
+    return {f: first + (f - first) // step * step for f in range(first, last + 1)}
+
+
+def run_chunk(*, store, target: str, inputs: dict, first: int, last: int, quality: str, step: int = 1) -> dict:
     with tempfile.TemporaryDirectory() as td:
         root = Path(td) / "project"
         store.materialize(inputs, root)
         out = Path(td) / "frames"
         out.mkdir()
-        log = run(root / target, SCRIPTS / "render_frames.py", str(out), str(first), str(last), quality, timeout=3600)
+        log = run(root / target, SCRIPTS / "render_frames.py", str(out), str(first), str(last), quality, str(step), timeout=3600)
         try:                                                 # Blender's gpu module isn't there in background mode
             import subprocess
             gpu = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True,
@@ -39,28 +52,29 @@ def run_chunk(*, store, target: str, inputs: dict, first: int, last: int, qualit
         frames = {}
         for f in sorted(out.glob("frame_*.png")):
             frames[int(f.stem.split("_")[1])] = store.put_file(f)[0]
-        if len(frames) != last - first + 1:
+        if sorted(frames) != drawings(first, last, step):
             raise BlenderError(f"chunk {first}-{last} wrote {len(frames)} frames\n{log[-2000:]}")
         return {"first": first, "last": last, "frames": frames, "gpu": gpu}
 
 
 def run_shot(*, reporter, store, target: str, inputs: dict, first: int, last: int, fps: float, quality: str,
              render_chunks, on_twos: bool = False) -> dict:
-    """``render_chunks(list of (first, last)) -> iterator of chunk results`` (in any order): on Modal, the GPU
+    """``render_chunks(list of (first, last)[, step]) -> iterator of chunk results`` (in any order): on Modal, the GPU
     function's starmap; in tests, local calls.
 
-    TODO(daytime, needs Blender): ``on_twos`` should hold every other frame (render the odd frames, reuse each for
-    the frame after it, keeping the audio untouched), verified on sh010. Until then it is ignored and the result
-    says so (``on_twos_applied: False``), so nothing renders differently by accident."""
-    if on_twos:
-        reporter.heartbeat("Animate on twos isn't applied in renders yet; rendering every frame", progress=0.01)
-    spans = chunks(first, last)
-    reporter.heartbeat(f"Rendering {last - first + 1} frames in {len(spans)} chunk(s)", progress=0.03)
+    ``on_twos`` (Style's "animate on twos", or the Render checkbox): only every other frame is rendered (the shot's
+    first frame, then every second one), and each is held for two frames, so a 48-frame shot is 24 drawings. The
+    frame rate, the length and the sound stay as they are (the audio is mixed at the shot's own rate)."""
+    step = 2 if on_twos else 1
+    spans = chunks(first, last, step=step)
+    todo = len(drawings(first, last, step))
+    reporter.heartbeat(f"Rendering {todo} {'drawings (on twos)' if on_twos else 'frames'} in {len(spans)} chunk(s)", progress=0.03)
     frames, gpus = {}, set()
-    for k, res in enumerate(render_chunks(spans), 1):
+    for k, res in enumerate(render_chunks(spans, step) if on_twos else render_chunks(spans), 1):
         frames.update({int(f): h for f, h in res["frames"].items()})
         gpus.add(res["gpu"])
-        reporter.heartbeat(f"Rendered {len(frames)} of {last - first + 1} frames", progress=0.05 + 0.75 * k / len(spans))
+        reporter.heartbeat(f"Rendered {len(frames)} of {todo} {'drawings' if on_twos else 'frames'}", progress=0.05 + 0.75 * k / len(spans))
+    shows = held(first, last, step)
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         root = td / "project"
@@ -68,7 +82,7 @@ def run_shot(*, reporter, store, target: str, inputs: dict, first: int, last: in
         seq = td / "seq"
         seq.mkdir()
         for i, f in enumerate(range(first, last + 1)):
-            store.get_file(frames[f], seq / f"{i:05d}.png")
+            store.get_file(frames[shows[f]], seq / f"{i:05d}.png")
         reporter.heartbeat("Mixing the audio", progress=0.82)
         wav = td / "audio.wav"
         mix = run(root / target, SCRIPTS / "mixdown.py", str(wav), str(first), str(last))
@@ -88,6 +102,6 @@ def run_shot(*, reporter, store, target: str, inputs: dict, first: int, last: in
         out = {"mp4": store.put_file(mp4)[0], "mov": store.put_file(mov)[0], "wav": store.put_file(wav)[0] if has_audio else None,
                "poster": store.put_file(poster)[0], "frames": last - first + 1, "first": first, "last": last, "fps": fps,
                "quality": quality, "gpus": sorted(gpus), "mov_bytes": mov.stat().st_size, "width": width, "height": height,
-               "on_twos_applied": False}
+               "on_twos_applied": on_twos, "drawings": len(frames)}
         shutil.rmtree(seq, ignore_errors=True)
         return out
