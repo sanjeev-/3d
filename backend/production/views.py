@@ -166,6 +166,16 @@ def proposal_dismiss(request, slug, area, key):
     return Response({"key": key}, status=status.HTTP_201_CREATED)
 
 
+# ---------- a character's dialogue (lines, shots, voice, recorded takes) ----------
+@api_view(["GET"])
+def dialogue(request, slug, item):
+    from .dialogue import character_dialogue
+    d = character_dialogue(project_for(request, slug), item)
+    if d is None:
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    return Response(d)
+
+
 # ---------- character voices (dolly_core.voices) ----------
 def _voice_commit(p, item, spec, store, user, message, put=None, remove=()):
     import json as _json

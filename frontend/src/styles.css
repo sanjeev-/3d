@@ -342,3 +342,8 @@ a.changes-body:hover .changes-main { text-decoration: underline; text-decoration
 .issue-tag.still { border-color: var(--ink); color: var(--ink); }
 .issue-changes { margin-top: 8px; font-size: 13px; }
 .issue-changes ul, .fixed-issues { list-style: none; padding: 0; margin: 4px 0; display: grid; gap: 4px; font-size: 13px; }
+/* a character's dialogue: each line, its shot and its recorded takes */
+.dialogue-scene { margin-top: 14px; }
+.dialogue-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 8px 0; border-top: var(--hairline); font-size: 14px; }
+.dialogue-meta { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 720px) { .dialogue-line { grid-template-columns: 1fr; } .dialogue-meta { justify-content: flex-start; } }

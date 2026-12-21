@@ -6,6 +6,7 @@ import Review from "../Review";
 import OpenInBlender from "../OpenInBlender";
 import Versions from "../Versions";
 import Voice from "../Voice";
+import Dialogue from "../Dialogue";
 import { useJobStream } from "../useJobStream";
 import { okToSpend, useBudget } from "../budget";
 
@@ -179,6 +180,7 @@ export function ProductionDetail({ area }: { area: Area }) {
           </div>
           <Review slug={slug} target={it.target} compact />
           {area === "characters" && <Voice slug={slug} item={it.slug} />}
+          {area === "characters" && <Dialogue slug={slug} item={it.slug} />}
           <div style={{ marginTop: 32 }}>
             <div className="section-head" style={{ marginBottom: 16 }}><h3>Spec</h3>
               <button className="btn btn-secondary btn-small" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>Save spec</button></div>
