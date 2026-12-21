@@ -336,3 +336,9 @@ a.changes-body:hover .changes-main { text-decoration: underline; text-decoration
 .status-cell { max-width: 240px; }
 .status-short { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle;
   font-size: 13px; cursor: help; }
+/* realism issues across versions: still there, new, fixed (matched against the previous review) */
+.issue-tag { display: inline-block; font-family: var(--font-mono); font-size: 11px; line-height: 16px; padding: 0 6px;
+  border-radius: var(--radius-pill); border: var(--hairline); color: var(--lead); }
+.issue-tag.still { border-color: var(--ink); color: var(--ink); }
+.issue-changes { margin-top: 8px; font-size: 13px; }
+.issue-changes ul, .fixed-issues { list-style: none; padding: 0; margin: 4px 0; display: grid; gap: 4px; font-size: 13px; }

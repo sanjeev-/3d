@@ -92,7 +92,18 @@ export type ProposalReview = {
   id: number; state: "rendering" | "reviewing" | "reviewed" | "approved" | "failed"; message: string; error: string;
   fix_of: number | null; target: string; verdict_before?: Verdict | null; verdict_after?: Verdict | null;
   scores: { aspect: string; before: number | null; after: number | null }[];
+  issues?: IssueChanges | null;
 };
+export type ReviewIssue = { aspect: string; severity: "high" | "medium" | "low"; where: string; what: string; fix: string };
+/** A review's issues against the previous review (the one it fixes, else the previous version's), matched by aspect
+ *  and wording: each issue is still there or new, and the earlier issues it no longer finds are fixed. */
+export type IssueChanges = {
+  against: number; against_created: string; status: ("still" | "new")[];
+  still: { before: ReviewIssue; after: number; similarity: number }[]; fixed: ReviewIssue[];
+  counts: { fixed: number; still: number; new: number };
+};
+export const issueCounts = (c: IssueChanges) =>
+  [c.counts.fixed && `${c.counts.fixed} fixed`, c.counts.still && `${c.counts.still} still there`, c.counts.new && `${c.counts.new} new`].filter(Boolean).join(" · ") || "no issues either time";
 export type Verdict = "reads_as_human" | "close" | "not_yet";
 export const VERDICT: Record<Verdict, string> = { reads_as_human: "Reads as human", close: "Close", not_yet: "Not yet" };
 /** The page of a base model's or character's reviews (style/base/adult, characters/viktor), opened at one review. */

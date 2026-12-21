@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { api, blobUrl, VERDICT, type Verdict } from "../api";
+import { api, blobUrl, issueCounts, VERDICT, type IssueChanges, type Verdict } from "../api";
 import OpenInBlender from "../OpenInBlender";
 import Review from "../Review";
 import Versions from "../Versions";
@@ -13,6 +13,7 @@ type ReviewRow = {
   id: number; target: string; blend_hash: string; notes: string; state: "rendering" | "reviewing" | "reviewed" | "approved" | "failed";
   current: boolean; created: string; approved_by: string | null; error: string; message: string; progress: number | null;
   item: number | null; fix_of: number | null;      // a review of an agent's proposed version (change item), and the review it fixes
+  issue_changes?: IssueChanges | null;              // its issues against the previous review: still there, new, fixed
   renders: { videos?: Record<string, string>; stills?: Record<string, string[]>; expressions?: Record<string, string>; report?: { skipped?: Record<string, string>; height_m?: number }; talk_line?: string };
   ai: { verdict?: "reads_as_human" | "close" | "not_yet"; summary?: string; scores?: Record<string, number>; issues?: Issue[]; strengths?: string[] };
 };
@@ -160,9 +161,11 @@ function Issues({ slug, r, target, onDone }: { slug: string; r: ReviewRow; targe
     onSuccess: () => { setPicked([]); onDone(); } });
   const issues = r.ai.issues ?? [];
   const order = { high: 0, medium: 1, low: 2 };
+  const ch = r.issue_changes;
+  const earlier = (i: number) => ch?.still.find((x) => x.after === i)?.before;
   return (
     <section className="panel" style={{ padding: 16, marginBottom: 20 }}>
-      <span className="label">ISSUES · {issues.length}</span>
+      <span className="label">ISSUES · {issues.length}{ch ? ` · against the review of ${new Date(ch.against_created).toLocaleString()}: ${issueCounts(ch)}` : ""}</span>
       {issues.length === 0 && <p className="muted">None found.</p>}
       <table className="table"><tbody>
         {issues.map((it, i) => ({ it, i })).sort((a, b) => order[a.it.severity] - order[b.it.severity]).map(({ it, i }) => (
@@ -172,12 +175,21 @@ function Issues({ slug, r, target, onDone }: { slug: string; r: ReviewRow; targe
             <td style={{ width: 90, verticalAlign: "top" }}><span className="chip"><span className={`dot ${it.severity === "high" ? "" : it.severity === "medium" ? "pencil" : "ink"}`} />{it.severity}</span></td>
             <td style={{ whiteSpace: "normal" }}>
               <div style={{ color: "var(--ink)" }}>{it.what}</div>
-              <div className="muted" style={{ fontSize: 13 }}>{it.aspect.replace(/_/g, " ")} · {it.where}</div>
+              <div className="muted" style={{ fontSize: 13 }}>{it.aspect.replace(/_/g, " ")} · {it.where}
+                {ch && <> · <span className={`issue-tag${ch.status[i] === "still" ? " still" : ""}`} title={earlier(i) ? `Earlier: “${earlier(i)!.what}”` : "Not in the previous review"}>
+                  {ch.status[i] === "still" ? "still there" : "new"}</span></>}</div>
               <div style={{ fontSize: 13, marginTop: 4 }}>Fix: {it.fix}</div>
             </td>
           </tr>
         ))}
       </tbody></table>
+      {ch && ch.fixed.length > 0 && (
+        <div style={{ marginTop: 10 }}>
+          <span className="mono" style={{ fontSize: 12 }}>FIXED SINCE THE PREVIOUS REVIEW · {ch.fixed.length}</span>
+          <ul className="fixed-issues">{ch.fixed.map((x, k) => <li key={k}><span className="issue-tag">fixed</span> {x.what} <span className="muted">· {x.aspect.replace(/_/g, " ")} · {x.where}</span></li>)}</ul>
+          <p className="muted" style={{ fontSize: 12, margin: 0 }}>Matched by aspect and wording, not by what the agent reported.</p>
+        </div>
+      )}
       {issues.length > 0 && (
         <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 10, marginTop: 10 }}>
           <input className="input" value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="Anything to add for the agent (optional)" />

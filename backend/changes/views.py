@@ -23,14 +23,14 @@ def item_payload(i: ChangesetItem) -> dict:
 
 def _item_review(i: ChangesetItem):
     """The automatic review of this proposed version (production.review.start_proposal_review), if any."""
-    from production.review import compare
+    from production.review import compare, issue_changes
     from production.views import review_dict
     r = next(iter(sorted(i.reviews.all(), key=lambda r: r.created, reverse=True)), None)
     if r is None:
         return None
     d = review_dict(r)
     return {"id": r.id, "state": d["state"], "message": d["message"], "error": d["error"], "fix_of": r.fix_of_id,
-            "target": r.target, **compare(r)}
+            "target": r.target, "issues": issue_changes(r), **compare(r)}
 
 
 def changeset_payload(cs: Changeset) -> dict:

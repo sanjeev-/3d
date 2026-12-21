@@ -202,3 +202,38 @@ def test_fix_rounds_overnight_each_round_a_reviewed_change(setup, spawned, store
     # the budget counts the rounds' GPU time
     from jobs.budget import extra_gpu_hours
     assert extra_gpu_hours(job) == 1200 / 3600
+
+
+def test_issues_across_versions_fixed_still_there_or_new(setup, spawned, store):
+    c, p, _ = setup
+    rid = _reviewed_base(c, store, spawned, {"motion": 3})              # v1: "knees stay bent"
+    v1 = Review.objects.get(pk=rid)
+    v1.ai["issues"].append({"aspect": "feet_contact", "severity": "medium", "where": "walk 40%", "what": "left foot slides at heel strike", "fix": "lock it"})
+    v1.save()
+    row = c.get("/api/projects/poc/reviews/?target=style/base/adult").json()["reviews"][0]
+    assert row["issue_changes"] is None                                  # nothing earlier to compare with
+    # v2 of the base, reviewed: the knee issue is rephrased (still there), the foot is gone (fixed), the eyes are new
+    c.post("/api/projects/poc/style/base/", {"type": "adult", "file": SimpleUploadedFile("b.blend", b"BLENDER base v2")})
+    c.post("/api/projects/poc/reviews/", {"target": "style/base/adult"}, format="json")
+    apply_event(ev(Job.objects.filter(type="review.render").latest("created"), 1, "done", stills={"turntable": [store.put_bytes(b"t")]}, expressions={}))
+    ai = Job.objects.filter(type="review.ai").latest("created")
+    apply_event(ev(ai, 1, "done", verdict="close", summary="Better.", scores={"motion": 5}, strengths=[], issues=[
+        {"aspect": "eyes", "severity": "low", "where": "talk", "what": "eyes don't follow the head turn", "fix": "x"},
+        {"aspect": "motion", "severity": "high", "where": "walk", "what": "the knee is still bent in the stride", "fix": "x"}]))
+    row = c.get("/api/projects/poc/reviews/?target=style/base/adult").json()["reviews"][0]
+    ch = row["issue_changes"]
+    assert ch["against"] == rid and ch["status"] == ["new", "still"]
+    assert ch["counts"] == {"fixed": 1, "still": 1, "new": 1} and ch["fixed"][0]["what"] == "left foot slides at heel strike"
+    assert ch["still"][0]["before"]["what"] == "knees stay bent" and ch["still"][0]["after"] == 1
+    # a proposed fix's card compares with the review it was asked to fix
+    fix = Job.objects.get(pk=c.post(f"/api/projects/poc/reviews/{row['id']}/fix/", {"issues": [1]}, format="json").json()["id"])
+    p.refresh_from_db()
+    old = files_at(p)["style/base/adult.blend"]
+    apply_event(ev(fix, 1, "proposal", summary="Straighter", items=[{"path": "style/base/adult.blend", "old": old, "new": store.put_bytes(b"v3")}]))
+    auto = Review.objects.get(item__isnull=False)
+    apply_event(ev(auto.render_job, 1, "done", stills={"turntable": [store.put_bytes(b"t3")]}, expressions={}))
+    apply_event(ev(Job.objects.filter(type="review.ai").latest("created"), 1, "done", verdict="close", summary="", scores={"motion": 7},
+                   strengths=[], issues=[{"aspect": "eyes", "severity": "low", "where": "talk", "what": "the eyes don't follow the head", "fix": "x"}]))
+    card = c.get("/api/projects/poc/changesets/?target=style/base/adult").json()[0]["items"][0]["review"]
+    assert card["issues"]["against"] == row["id"] and card["issues"]["counts"] == {"fixed": 1, "still": 1, "new": 0}
+    assert card["issues"]["fixed"][0]["what"] == "the knee is still bent in the stride"

@@ -93,6 +93,40 @@ def _versions(project, target):
     return [r for r in qs if r.item is None or r.item.state == "approved"]
 
 
+def previous_review(review: Review) -> Review | None:
+    """The review to compare issues with: the one a proposed version was asked to fix, else the latest finished review
+    of the version before this one."""
+    if review.fix_of_id and (review.fix_of.ai or {}).get("verdict"):
+        return review.fix_of
+    prev = None
+    for r in _versions(review.project, review.target):
+        if (r.created, r.id) >= (review.created, review.id):
+            break
+        if r.blend_hash != review.blend_hash and (r.ai or {}).get("verdict"):
+            prev = r
+    return prev
+
+
+def issue_changes(review: Review) -> dict | None:
+    """Each issue against the previous review (dolly_core.issues): still there or new, and which earlier issues are
+    gone (fixed). None when there's nothing to compare."""
+    from dolly_core.issues import match
+    if not (review.ai or {}).get("verdict"):
+        return None
+    prev = previous_review(review)
+    if prev is None:
+        return None
+    before, after = prev.ai.get("issues") or [], review.ai.get("issues") or []
+    m = match(before, after)
+    status = ["new"] * len(after)
+    for _, j, _ in m["still"]:
+        status[j] = "still"
+    return {"against": prev.id, "against_created": prev.created, "status": status,
+            "still": [{"before": before[i], "after": j, "similarity": s} for i, j, s in m["still"]],
+            "fixed": [before[i] for i in m["fixed"]],
+            "counts": {"fixed": len(m["fixed"]), "still": len(m["still"]), "new": len(m["new"])}}
+
+
 def history(project, target, current: str | None) -> list[dict]:
     """One point per reviewed version, oldest first: the latest finished review of each version."""
     by_hash: dict[str, Review] = {}

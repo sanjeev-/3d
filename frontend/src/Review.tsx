@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, blobUrl, reviewPage, VERDICT, type Changeset, type ChangeItem, type ProposalReview } from "./api";
+import { api, blobUrl, issueCounts, reviewPage, VERDICT, type Changeset, type ChangeItem, type ProposalReview } from "./api";
 import { ago } from "./time";
 
 const STATE: Record<string, string> = { pending: "Waiting for you", approved: "Approved", rejected: "Rejected", conflict: "Conflict" };
@@ -142,6 +142,13 @@ function ProposalCheck({ slug, r }: { slug: string; r: ProposalReview }) {
           : <span className="muted" style={{ fontSize: 14 }}>The review couldn't run{r.error ? `: ${r.error}` : ""}.</span>}
         <Link to={reviewPage(slug, r.target, r.id)} className="btn btn-text" style={{ marginLeft: "auto", minHeight: 0 }}>Full review</Link>
       </div>
+      {r.issues && (r.state === "reviewed" || r.state === "approved") && (
+        <div className="issue-changes">
+          <span className="mono" style={{ fontSize: 12 }}>ISSUES · {issueCounts(r.issues)}</span>
+          {r.issues.fixed.length > 0 && <ul>{r.issues.fixed.map((x, i) => <li key={`f${i}`}><span className="issue-tag">fixed</span> {x.what}</li>)}</ul>}
+          {r.issues.still.length > 0 && <ul>{r.issues.still.map((x, i) => <li key={`s${i}`}><span className="issue-tag still">still there</span> {x.before.what}</li>)}</ul>}
+        </div>
+      )}
       {r.scores.some((x) => x.after != null) && (
         <ul className="score-deltas">
           {r.scores.map((x) => {
