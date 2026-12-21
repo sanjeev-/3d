@@ -10,7 +10,7 @@ requires-python = ">=3.12"
 dependencies = ["boto3>=1.35.60", "click>=8.1"]
 
 [project.optional-dependencies]
-images = ["numpy>=1.26"]    # style checks: dolly_core.png, dolly_core.stylecheck
+images = ["numpy>=1.26"]    # style checks (dolly_core.png, dolly_core.stylecheck) and body retargeting (dolly_core.retarget)
 dev = ["pytest>=8", "moto[s3]>=5.0", "numpy>=1.26"]
 
 [project.scripts]
@@ -20,7 +20,7 @@ dolly = "dolly_core.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-dolly_core = ["blender/*.py"]
+dolly_core = ["blender/*.py", "rigs/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

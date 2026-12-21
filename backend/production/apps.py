@@ -15,6 +15,7 @@ class ProductionConfig(AppConfig):
                          "script.shots": builders.shot_breakdown, "agent.shot": builders.shot_file,
                          "character.from_base": builders.from_base, "perf.transcribe": builders.perf_transcribe,
                          "perf.prepare": builders.perf_prepare, "perf.capture": builders.perf_capture,
-                         "perf.apply": builders.perf_apply, "render.shot": builders.render_shot,
+                         "perf.apply": builders.perf_apply, "perf.retarget": builders.perf_retarget,
+                         "render.shot": builders.render_shot,
                          "review.render": builders.review_render, "review.ai": builders.review_ai,
                          "change.motion": builders.change_motion})

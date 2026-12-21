@@ -1,0 +1,840 @@
+"""Body capture onto the rig: MediaPipe landmarks (capture.json) -> per-frame values for the rig's animation controls.
+
+    plan = retarget(capture, rig_skeleton(), fps=24)
+
+The capture (marionette/mocap.py) gives, per video frame, MediaPipe's 33 ``world_pose`` landmarks in hip-relative
+metres (x right, y down, z away from the camera) with a visibility score. The result drives the same controls the base
+models' walk keys (``keyed_by_walk`` in rigs/zen_base.json): ``C Hips 1`` location and rotation, ``C Spine 2/3``,
+``C Neck 1`` and ``C Head 1`` rotations, and the four IK targets and poles. It is in the rig's armature space and in
+the rig's proportions: each limb keeps the performer's directions, never their lengths.
+
+Steps: landmarks below the visibility threshold are filled from neighbouring frames; a limb (or the head) the capture
+never sees isn't keyed at all, and without both legs the hips' location isn't either (it comes from the feet), so the
+file keeps its own pose there (a seated, waist-up take drives only the upper body);
+the motion is resampled to the shot's frame rate and smoothed (heavily where it is slow, lightly where it is fast, so
+accents survive); feet that are flat on the ground are found, and each stays locked where it landed until it lifts;
+the root moves by what the planted feet push (the capture itself has no travel); the hips drop where a leg would
+otherwise overreach. Nothing is invented: what isn't in the capture stays at the rig's rest pose.
+
+``synthetic_capture`` builds a capture from known motion on this skeleton (forward kinematics), for tests and for
+checking the Blender side.
+"""
+from __future__ import annotations
+
+import json
+import math
+from importlib import resources
+
+import numpy as np
+
+HIPS, SPINE1, SPINE2, SPINE3, NECK, HEAD = "C Hips 1", "C Spine 1", "C Spine 2", "C Spine 3", "C Neck 1", "C Head 1"
+SIDES = ("L", "R")
+
+
+def foot_target(s):
+    return f"cont_ik_fk_{s} Thigh 1.003"
+
+
+def leg_pole(s):
+    return f"cont_ik_fk_{s} Thigh 1.004"
+
+
+def hand_target(s):
+    return f"cont_ik_fk_{s} UpperArm 1.003"
+
+
+def arm_pole(s):
+    return f"cont_ik_fk_{s} UpperArm 1.004"
+
+
+CONTROLS = [HIPS, SPINE2, SPINE3, NECK, HEAD] + [f(s) for s in SIDES for f in (foot_target, leg_pole, hand_target, arm_pole)]
+# rest geometry the retarget measures (bone heads/tails), besides the controls and their parents
+_GEOMETRY = [SPINE1] + [f"{s} {b}" for s in SIDES for b in ("Thigh 1", "Calf 1", "Foot 1", "Toe 1", "Foot End", "Shoulder 1",
+                                                             "UpperArm 1", "Forearm 1", "Hand 1", "FingerB 1", "FingerE 1")]
+
+# MediaPipe pose landmarks
+LANDMARKS = ["nose", "left_eye_inner", "left_eye", "left_eye_outer", "right_eye_inner", "right_eye", "right_eye_outer",
+             "left_ear", "right_ear", "mouth_left", "mouth_right", "left_shoulder", "right_shoulder", "left_elbow",
+             "right_elbow", "left_wrist", "right_wrist", "left_pinky", "right_pinky", "left_index", "right_index",
+             "left_thumb", "right_thumb", "left_hip", "right_hip", "left_knee", "right_knee", "left_ankle", "right_ankle",
+             "left_heel", "right_heel", "left_foot_index", "right_foot_index"]
+LM = {n: i for i, n in enumerate(LANDMARKS)}
+_SIDE = {"L": "left", "R": "right"}
+
+# MediaPipe world axes (x right, y down, z away from the camera) -> the rig's armature axes (X to the character's left,
+# Y backwards, Z up). A performer facing the camera faces the rig's front (-Y).
+_MP_TO_RIG = np.array([[1.0, 0, 0], [0, 0, 1.0], [0, -1.0, 0]])
+
+# Head points relative to the head bone's head (the top of the neck), rest pose, armature space: the body skeleton has
+# no face bones, so the head's turn is measured from where ears, eyes and nose sit on an average head.
+_HEAD_POINTS = {"nose": (0, -0.105, 0.06), "left_ear": (0.075, 0.01, 0.075), "right_ear": (-0.075, 0.01, 0.075),
+                "left_eye": (0.032, -0.085, 0.085), "right_eye": (-0.032, -0.085, 0.085),
+                "left_eye_inner": (0.015, -0.09, 0.085), "right_eye_inner": (-0.015, -0.09, 0.085),
+                "left_eye_outer": (0.048, -0.075, 0.085), "right_eye_outer": (-0.048, -0.075, 0.085),
+                "mouth_left": (0.022, -0.095, 0.02), "right_mouth": (-0.022, -0.095, 0.02)}
+_HEAD_POINTS["mouth_right"] = _HEAD_POINTS.pop("right_mouth")
+
+DEFAULTS = {
+    "visibility": 0.5,          # landmarks below this are treated as missing and filled
+    "smooth_slow": 2.0,         # smoothing (gaussian sigma, frames at 24 fps) where the motion is slow ...
+    "smooth_fast": 0.5,         # ... and where it is fast (accents and contacts stay sharp)
+    "fast_speed": 1.5,          # m/s at which smoothing is lightest
+    "contact_enter": 0.015,     # m: a foot this close to the lowest foot, and flat, is planted ...
+    "contact_exit": 0.025,      # ... until it rises above this
+    "contact_speed": 0.35,      # m/s: and it isn't moving up or down faster than this
+    "min_contact": 3,           # frames
+    "blend": 3,                 # frames to ease into and out of a lock
+    "reach": 0.995,             # a limb never stretches past this share of its length
+}
+
+
+# ---------- the rig ----------
+def rig_skeleton(name: str = "zen") -> dict:
+    """What the retarget needs from a rig export (rigs/<name>_base.json): the controls, the bones it measures and
+    their parents, as {bone: {"parent", "matrix_local"}}."""
+    data = json.loads(resources.files("dolly_core").joinpath(f"rigs/{name}_base.json").read_text())
+    return skeleton_from_export(data)
+
+
+def skeleton_from_export(data: dict) -> dict:
+    bones = {b["name"]: b for b in data["bones"]}
+    need, out = list(CONTROLS + _GEOMETRY), {}
+    while need:
+        n = need.pop()
+        if n in out:
+            continue
+        if n not in bones:
+            raise ValueError(f"the rig has no bone {n!r}")
+        b = bones[n]
+        out[n] = {"parent": b["parent"], "matrix_local": b["matrix_local"], "head": b["head"], "tail": b["tail"]}
+        if b["parent"]:
+            need.append(b["parent"])
+    return {"armature": data.get("armature", ""), "bones": out}
+
+
+class _Rig:
+    def __init__(self, sk: dict):
+        self.bones = sk["bones"]
+        self.rest = {n: np.array(b["matrix_local"], float) for n, b in self.bones.items()}
+        self.head = {n: np.array(b["head"], float) for n, b in self.bones.items()}
+        self.tail = {n: np.array(b["tail"], float) for n, b in self.bones.items()}
+        h = self.head
+        self.len = {}
+        for s in SIDES:
+            self.len[s, "thigh"] = np.linalg.norm(h[f"{s} Calf 1"] - h[f"{s} Thigh 1"])
+            self.len[s, "shin"] = np.linalg.norm(h[f"{s} Foot 1"] - h[f"{s} Calf 1"])
+            self.len[s, "upper"] = np.linalg.norm(h[f"{s} Forearm 1"] - h[f"{s} UpperArm 1"])
+            self.len[s, "fore"] = np.linalg.norm(h[f"{s} Hand 1"] - h[f"{s} Forearm 1"])
+
+    def rest_points(self) -> dict:
+        """The rest pose as named landmark points (armature space)."""
+        h, t = self.head, self.tail
+        p = {}
+        for s in SIDES:
+            n = _SIDE[s]
+            p[f"{n}_hip"], p[f"{n}_knee"], p[f"{n}_ankle"] = h[f"{s} Thigh 1"], h[f"{s} Calf 1"], h[f"{s} Foot 1"]
+            p[f"{n}_heel"], p[f"{n}_foot_index"] = h[f"{s} Foot End"], h[f"{s} Toe 1"]
+            p[f"{n}_shoulder"], p[f"{n}_elbow"], p[f"{n}_wrist"] = h[f"{s} UpperArm 1"], h[f"{s} Forearm 1"], h[f"{s} Hand 1"]
+            p[f"{n}_index"], p[f"{n}_pinky"] = t[f"{s} FingerB 1"], t[f"{s} FingerE 1"]
+            p[f"{n}_thumb"] = h[f"{s} Hand 1"] + 0.6 * (t[f"{s} FingerB 1"] - h[f"{s} Hand 1"]) + np.array([0, -0.03, -0.01])
+        for k, v in _HEAD_POINTS.items():
+            p[k] = h[HEAD] + np.array(v)
+        return p
+
+    def parent_rest_chain(self, name: str) -> np.ndarray:
+        """parent's rest^-1 @ rest (identity-free relative rest transform)."""
+        par = self.bones[name]["parent"]
+        if not par:
+            return self.rest[name]
+        return np.linalg.inv(self.rest[par]) @ self.rest[name]
+
+
+# ---------- small rotation helpers ----------
+def _unit(v):
+    n = np.linalg.norm(v, axis=-1, keepdims=True)
+    return v / np.where(n < 1e-12, 1, n)
+
+
+def _frame(x, up):
+    """Right-handed basis (columns) with its X along x and its Z towards up."""
+    x = _unit(x)
+    z = _unit(up - np.dot(up, x) * x)
+    return np.column_stack([x, np.cross(z, x), z])
+
+
+def _from_frames(x, up, x0, up0):
+    """The rotation that turns the rest frame (x0, up0) into (x, up)."""
+    return _frame(x, up) @ _frame(x0, up0).T
+
+
+def quat_from_matrix(m):
+    m = np.asarray(m, float)[:3, :3]
+    tr = m[0, 0] + m[1, 1] + m[2, 2]
+    if tr > 0:
+        s = math.sqrt(tr + 1.0) * 2
+        q = [0.25 * s, (m[2, 1] - m[1, 2]) / s, (m[0, 2] - m[2, 0]) / s, (m[1, 0] - m[0, 1]) / s]
+    elif m[0, 0] > m[1, 1] and m[0, 0] > m[2, 2]:
+        s = math.sqrt(1.0 + m[0, 0] - m[1, 1] - m[2, 2]) * 2
+        q = [(m[2, 1] - m[1, 2]) / s, 0.25 * s, (m[0, 1] + m[1, 0]) / s, (m[0, 2] + m[2, 0]) / s]
+    elif m[1, 1] > m[2, 2]:
+        s = math.sqrt(1.0 + m[1, 1] - m[0, 0] - m[2, 2]) * 2
+        q = [(m[0, 2] - m[2, 0]) / s, (m[0, 1] + m[1, 0]) / s, 0.25 * s, (m[1, 2] + m[2, 1]) / s]
+    else:
+        s = math.sqrt(1.0 + m[2, 2] - m[0, 0] - m[1, 1]) * 2
+        q = [(m[1, 0] - m[0, 1]) / s, (m[0, 2] + m[2, 0]) / s, (m[1, 2] + m[2, 1]) / s, 0.25 * s]
+    q = np.array(q)
+    return q / np.linalg.norm(q)
+
+
+def matrix_from_quat(q):
+    w, x, y, z = np.asarray(q, float) / np.linalg.norm(q)
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def _slerp_m(a, b, t):
+    qa, qb = quat_from_matrix(a), quat_from_matrix(b)
+    if np.dot(qa, qb) < 0:
+        qb = -qb
+    d = min(1.0, float(np.dot(qa, qb)))
+    th = math.acos(d)
+    if th < 1e-6:
+        q = qa
+    else:
+        q = (math.sin((1 - t) * th) * qa + math.sin(t * th) * qb) / math.sin(th)
+    return matrix_from_quat(q)
+
+
+def rot_axis(axis, angle):
+    axis = _unit(np.asarray(axis, float))
+    return matrix_from_quat([math.cos(angle / 2), *(math.sin(angle / 2) * axis)])
+
+
+def _m4(r, t):
+    m = np.eye(4)
+    m[:3, :3], m[:3, 3] = r, t
+    return m
+
+
+def _pt(m, p):
+    return m[:3, :3] @ p + m[:3, 3]
+
+
+# ---------- the capture ----------
+def _load(capture: dict, threshold: float):
+    frames = capture.get("frames") or []
+    if not frames:
+        raise ValueError("The capture has no frames.")
+    times = np.array([float(f.get("time", i / float(capture.get("fps") or 30))) for i, f in enumerate(frames)])
+    pts = np.zeros((len(frames), 33, 3))
+    vis = np.zeros((len(frames), 33))
+    for i, f in enumerate(frames):
+        wp = f.get("world_pose") or []
+        if len(wp) != 33:
+            continue
+        a = np.array([[p["x"], p["y"], p["z"]] for p in wp], float)
+        pts[i] = a @ _MP_TO_RIG.T
+        vis[i] = [min(float(p.get("visibility", 1)), float(p.get("presence", 1))) for p in wp]
+    good = vis >= threshold
+    if not good.any():
+        raise ValueError("No frame of the capture has a visible body.")
+    return times, pts, good
+
+
+def _fill(times, pts, good, rest_rel):
+    """Missing landmarks from neighbouring frames (linear, held at the ends); one never seen sits at the rig's rest
+    pose (and what it drives isn't keyed)."""
+    out = pts.copy()
+    filled = np.zeros(33, int)
+    never = []
+    for j in range(33):
+        g = good[:, j]
+        filled[j] = int((~g).sum())
+        if g.all():
+            continue
+        if g.any():
+            for c in range(3):
+                out[~g, j, c] = np.interp(times[~g], times[g], pts[g, j, c])
+    for j in range(33):
+        if not good[:, j].any():
+            out[:, j] = rest_rel[j]
+            never.append(LANDMARKS[j])
+    return out, filled, never
+
+
+def _resample(times, pts, fps):
+    t0, t1 = times[0], times[-1]
+    n = int(math.floor((t1 - t0) * fps + 1e-3)) + 1
+    tt = t0 + np.arange(n) / fps
+    out = np.empty((n, 33, 3))
+    for j in range(33):
+        for c in range(3):
+            out[:, j, c] = np.interp(tt, times, pts[:, j, c])
+    return out
+
+
+def _gauss_var(x, sigma):
+    """Zero-phase gaussian smoothing with a per-frame sigma (x: (n, ...))."""
+    n = len(x)
+    out = np.empty_like(x)
+    idx = np.arange(n)
+    for i in range(n):
+        s = max(float(sigma[i]), 1e-3)
+        r = int(math.ceil(3 * s))
+        lo, hi = max(0, i - r), min(n, i + r + 1)
+        w = np.exp(-0.5 * ((idx[lo:hi] - i) / s) ** 2)
+        out[i] = np.tensordot(w / w.sum(), x[lo:hi], axes=(0, 0))
+    return out
+
+
+def _smooth(pts, fps, o):
+    """Heavier where a landmark is slow (removes jitter), lighter where it is fast (keeps accents)."""
+    scale = fps / 24.0
+    out = np.empty_like(pts)
+    for j in range(pts.shape[1]):
+        p = pts[:, j]
+        pre = _gauss_var(p, np.full(len(p), 1.0 * scale))
+        v = np.zeros(len(p))
+        if len(p) > 1:
+            v[1:] = np.linalg.norm(np.diff(pre, axis=0), axis=1) * fps
+            v[0] = v[1]
+        r = int(math.ceil(2 * o["smooth_slow"] * scale))          # light near any fast moment, so a heavy kernel
+        v = np.array([v[max(0, i - r):i + r + 1].max() for i in range(len(v))])   # never blurs a start or a stop
+        k = np.clip(v / o["fast_speed"], 0, 1)
+        sig = (o["smooth_slow"] + (o["smooth_fast"] - o["smooth_slow"]) * k) * scale
+        out[:, j] = _gauss_var(p, sig)
+    return out
+
+
+def _gauss(x, sigma):
+    return _gauss_var(x, np.full(len(x), sigma)) if sigma > 0 and len(x) > 1 else x
+
+
+# ---------- one frame: the rig's pose from the landmarks (hip-relative, root at rest) ----------
+class _Solver:
+    def __init__(self, rig: _Rig):
+        self.rig = rig
+        rp = rig.rest_points()
+        self.rp = rp
+        mid = lambda a, b: (rp[a] + rp[b]) / 2
+        self.hip_mid_rest = mid("left_hip", "right_hip")
+        self.up_rest = _unit(mid("left_shoulder", "right_shoulder") - self.hip_mid_rest)
+        self.hipx_rest = rp["left_hip"] - rp["right_hip"]
+        self.shx_rest = rp["left_shoulder"] - rp["right_shoulder"]
+        self.head_pair = "ear"                      # the head's turn from the ears, or the eyes when an ear is hidden
+        self._head_rest()
+        self.foot_rest, self.hand_rest = {}, {}
+        for s in SIDES:
+            n = _SIDE[s]
+            fwd = rp[f"{n}_foot_index"] - rp[f"{n}_heel"]
+            self.foot_rest[s] = (fwd, rp[f"{n}_ankle"] - rp[f"{n}_heel"])
+            w = rp[f"{n}_wrist"]
+            hf = (rp[f"{n}_index"] + rp[f"{n}_pinky"]) / 2 - w
+            self.hand_rest[s] = (hf, np.cross(rp[f"{n}_index"] - w, rp[f"{n}_pinky"] - w))
+
+    def _head_rest(self):
+        rp = self.rp
+        a, b = f"left_{self.head_pair}", f"right_{self.head_pair}"
+        self.earx_rest = rp[a] - rp[b]
+        self.head_up_rest = np.cross(rp["nose"] - (rp[a] + rp[b]) / 2, self.earx_rest)
+
+    def solve(self, q: dict) -> dict:
+        """q: landmark name -> armature-space point, hip-relative (the hip midpoint at the origin)."""
+        rig, R = self.rig, self.rig.rest
+        mid = lambda a, b: (q[a] + q[b]) / 2
+        hip_mid = mid("left_hip", "right_hip")
+        up = mid("left_shoulder", "right_shoulder") - hip_mid
+        hipx = q["left_hip"] - q["right_hip"]
+        full = _from_frames(hipx, up, self.hipx_rest, self.up_rest)
+        level = _from_frames(hipx, np.array([0, 0, 1.0]), self.hipx_rest, np.array([0, 0, 1.0]))
+        r_pelvis = _slerp_m(level, full, 0.5)
+        r_chest = _from_frames(q["left_shoulder"] - q["right_shoulder"], up, self.shx_rest, self.up_rest)
+        a, b = f"left_{self.head_pair}", f"right_{self.head_pair}"
+        earx = q[a] - q[b]
+        r_head = _from_frames(earx, np.cross(q["nose"] - mid(a, b), earx), self.earx_rest, self.head_up_rest)
+        world_rot = {HIPS: r_pelvis, SPINE2: _slerp_m(r_pelvis, r_chest, 0.5), SPINE3: r_chest,
+                     NECK: _slerp_m(r_chest, r_head, 0.5), HEAD: r_head}
+        M = {}
+        M[HIPS] = _m4(r_pelvis @ R[HIPS][:3, :3], R[HIPS][:3, 3])
+        M[SPINE1] = M[HIPS] @ rig.parent_rest_chain(SPINE1)
+        for b in (SPINE2, SPINE3, NECK, HEAD):
+            par = rig.bones[b]["parent"]
+            at = M[par] @ rig.parent_rest_chain(b)
+            M[b] = _m4(world_rot[b] @ R[b][:3, :3], at[:3, 3])
+        out = {"M": M, "rot": world_rot}
+        hips_inv = M[HIPS] @ np.linalg.inv(R[HIPS])
+        chest_inv = M[SPINE3] @ np.linalg.inv(R[SPINE3])
+        for s in SIDES:
+            n = _SIDE[s]
+            hip = _pt(hips_inv, rig.head[f"{s} Thigh 1"])
+            knee = hip + rig.len[s, "thigh"] * _unit(q[f"{n}_knee"] - q[f"{n}_hip"])
+            ankle = knee + rig.len[s, "shin"] * _unit(q[f"{n}_ankle"] - q[f"{n}_knee"])
+            f0, u0 = self.foot_rest[s]
+            r_foot = _from_frames(q[f"{n}_foot_index"] - q[f"{n}_heel"], q[f"{n}_ankle"] - q[f"{n}_heel"], f0, u0)
+            a_rest = rig.head[f"{s} Foot 1"]
+            heel = ankle + r_foot @ (rig.head[f"{s} Foot End"] - a_rest)
+            ball = ankle + r_foot @ (rig.head[f"{s} Toe 1"] - a_rest)
+            sh = _pt(chest_inv, rig.head[f"{s} UpperArm 1"])
+            elbow = sh + rig.len[s, "upper"] * _unit(q[f"{n}_elbow"] - q[f"{n}_shoulder"])
+            wrist = elbow + rig.len[s, "fore"] * _unit(q[f"{n}_wrist"] - q[f"{n}_elbow"])
+            w = q[f"{n}_wrist"]
+            h0, n0 = self.hand_rest[s]
+            r_hand = _from_frames((q[f"{n}_index"] + q[f"{n}_pinky"]) / 2 - w,
+                                  np.cross(q[f"{n}_index"] - w, q[f"{n}_pinky"] - w), h0, n0)
+            out[s] = {"hip": hip, "knee": knee, "ankle": ankle, "r_foot": r_foot, "heel": heel, "ball": ball,
+                      "shoulder": sh, "elbow": elbow, "wrist": wrist, "r_hand": r_hand}
+        return out
+
+
+# ---------- contacts ----------
+def _runs(mask):
+    out, start = [], None
+    for i, m in enumerate(list(mask) + [False]):
+        if m and start is None:
+            start = i
+        elif not m and start is not None:
+            out.append([start, i - 1])
+            start = None
+    return out
+
+
+def _contacts(heel_h, ball_h, ankle_z, fps, o):
+    """Planted frames per side: the foot is flat, at (or near) the lowest foot's height, and not moving up or down."""
+    flat = {s: np.maximum(heel_h[s], ball_h[s]) for s in SIDES}
+    low = {s: np.minimum(heel_h[s], ball_h[s]) for s in SIDES}
+    ground = np.minimum(low["L"], low["R"])
+    floor = float(np.percentile(ground, 10))
+    out = {}
+    for s in SIDES:
+        rel = flat[s] - ground
+        vz = np.gradient(ankle_z[s] - ground) * fps if len(ground) > 1 else np.zeros(1)
+        m = np.zeros(len(rel), bool)
+        on = False
+        for i in range(len(rel)):
+            near_floor = low[s][i] < floor + 0.08
+            still = abs(vz[i]) < o["contact_speed"]
+            on = (rel[i] < (o["contact_exit"] if on else o["contact_enter"])) and near_floor and still
+            m[i] = on
+        for a, b in _runs(~m):                     # brief gaps inside a contact are tracking noise
+            if a > 0 and b < len(m) - 1 and b - a + 1 <= 2:
+                m[a:b + 1] = True
+        for a, b in _runs(m):
+            if b - a + 1 < o["min_contact"]:
+                m[a:b + 1] = False
+        out[s] = m
+    return out, low
+
+
+# ---------- the whole clip ----------
+def retarget(capture: dict, skeleton: dict, fps: float = 24.0, **options) -> dict:
+    """capture.json (as a dict) + rig_skeleton() -> the plan apply_body.py keys (see the module docstring)."""
+    o = dict(DEFAULTS, **{k: v for k, v in options.items() if v is not None})
+    rig = _Rig(skeleton)
+    solver = _Solver(rig)
+    rest_pts = rig.rest_points()
+    rest_rel = np.array([rest_pts[n] - solver.hip_mid_rest for n in LANDMARKS])
+    times, pts, good = _load(capture, o["visibility"])
+    pts, filled, never = _fill(times, pts, good, rest_rel)
+    seen = lambda *names: not any(n in never for n in names)
+    cover = {"torso": seen("left_hip", "right_hip", "left_shoulder", "right_shoulder")}
+    if not cover["torso"]:
+        raise ValueError("The capture never sees the performer's hips and shoulders, so there is no body to follow.")
+    for s in SIDES:
+        n_ = _SIDE[s]
+        cover[s, "leg"] = seen(*(f"{n_}_{k}" for k in ("knee", "ankle", "heel", "foot_index")))
+        cover[s, "arm"] = seen(*(f"{n_}_{k}" for k in ("elbow", "wrist")))
+        # the hand's turn comes from the index and pinky knuckles, which MediaPipe often loses: only when mostly seen
+        cover[s, "hand"] = min(good[:, LM[f"{n_}_index"]].mean(), good[:, LM[f"{n_}_pinky"]].mean()) >= 0.7
+    if seen("nose", "left_ear", "right_ear"):
+        cover["head"] = True
+    elif seen("nose", "left_eye", "right_eye"):
+        solver.head_pair, cover["head"] = "eye", True
+        solver._head_rest()
+    else:
+        cover["head"] = False
+    legs = cover["L", "leg"] and cover["R", "leg"]
+    pts = pts - ((pts[:, LM["left_hip"]] + pts[:, LM["right_hip"]]) / 2)[:, None, :]
+    pts = _resample(times, pts, fps)
+    n = len(pts)
+    base = solver.hip_mid_rest
+    solve = lambda p: [solver.solve({name: base + p[i, j] for j, name in enumerate(LANDMARKS)}) for i in range(n)]
+    # contacts are found on lightly smoothed feet (heavy smoothing would blur when a foot lands and lifts)
+    light = solve(_gauss(pts, 0.7 * fps / 24))
+    sol = solve(_smooth(pts, fps, o))
+
+    def heights(sl):
+        arr = lambda s, k: np.array([f[s][k] for f in sl])
+        heel = {s: arr(s, "heel")[:, 2] - rig.head[f"{s} Foot End"][2] for s in SIDES}
+        ball = {s: arr(s, "ball")[:, 2] - rig.head[f"{s} Toe 1"][2] for s in SIDES}
+        return heel, ball, {s: arr(s, "ankle") for s in SIDES}
+
+    lh, lb, la = heights(light)
+    planted, _ = _contacts(lh, lb, {s: la[s][:, 2] for s in SIDES}, fps, o)
+    if not legs:                                    # no feet, no contacts and no travel (the hips keep their place)
+        planted = {s: np.zeros(n, bool) for s in SIDES}
+    heel_h, ball_h, ankle = heights(sol)
+    low = {s: np.minimum(heel_h[s], ball_h[s]) for s in SIDES}
+
+    # root motion: the planted feet stay put, so the body travels by what they push. Each planted foot's speed comes
+    # from a straight-line fit inside its own contact (raw landmarks, never smoothed across a landing or a lift).
+    raw = heights(solve(pts))[2]
+    push = {s: np.full((n, 2), np.nan) for s in SIDES}
+    for s in SIDES:
+        for a, b in _runs(planted[s]):
+            for i in range(a, b + 1):
+                lo, hi = max(a, i - 3), min(b, i + 3)
+                if hi - lo < 1:
+                    continue
+                tt = np.arange(lo, hi + 1)
+                push[s][i] = -np.polyfit(tt, raw[s][lo:hi + 1, :2], 1)[0]
+    root = np.zeros((n, 3))
+    vel = np.zeros(2)
+    since = 0
+    for i in range(1, n):
+        both = [s for s in SIDES if not np.isnan(push[s][i, 0])]
+        if both:
+            d = np.mean([push[s][i] for s in both], axis=0)
+            vel, since = d, 0
+        else:
+            since += 1
+            d = vel * (1.0 if since <= fps / 2 else max(0.0, 1 - (since - fps / 2) / (fps / 2)))
+        root[i, :2] = root[i - 1, :2] + d
+    any_c = planted["L"] | planted["R"]
+    if any_c.any():
+        zs = np.array([-np.mean([low[s][i] for s in SIDES if planted[s][i]]) if any_c[i] else np.nan for i in range(n)])
+        idx = np.arange(n)
+        root[:, 2] = np.interp(idx, idx[any_c], zs[any_c])
+    else:
+        root[:, 2] = -np.minimum(low["L"], low["R"])
+    root[:, 2] = _gauss(root[:, 2], 1.0 * fps / 24)
+
+    # feet: locked where they land, eased in and out of the lock
+    tgt = {s: ankle[s] + root for s in SIDES}
+    frot = {s: [f[s]["r_foot"] for f in sol] for s in SIDES}
+    segs = {s: _runs(planted[s]) for s in SIDES}
+    k = max(1, int(round(o["blend"] * fps / 24)))
+    for s in SIDES:
+        free_p, free_r = tgt[s].copy(), list(frot[s])
+        for a, b in segs[s]:
+            lock_p, lock_r = (raw[s][a:b + 1] + root[a:b + 1]).mean(axis=0), free_r[a]
+            tgt[s][a:b + 1] = lock_p
+            for i in range(a, b + 1):
+                frot[s][i] = lock_r
+            for j in range(1, k + 1):
+                w = 1 - j / (k + 1)
+                w = w * w * (3 - 2 * w)
+                for i in (a - j, b + j):
+                    if 0 <= i < n and not planted[s][i]:
+                        tgt[s][i] = free_p[i] + (lock_p - free_p[i]) * w
+                        frot[s][i] = _slerp_m(free_r[i], lock_r, w)
+
+    # the hips drop where a leg would overreach (no straight-leg pops)
+    drop = np.zeros(n)
+    for i in range(n):
+        for s in SIDES if legs else ():
+            v = tgt[s][i] - (sol[i][s]["hip"] + root[i])
+            mx = o["reach"] * (rig.len[s, "thigh"] + rig.len[s, "shin"])
+            if np.linalg.norm(v) > mx:
+                rhs = mx * mx - v[0] ** 2 - v[1] ** 2
+                dz = v[2] + math.sqrt(rhs) if rhs > 0 else v[2]
+                drop[i] = min(drop[i], dz)
+    clamped = int((drop < -1e-4).sum())
+    if clamped:
+        r = max(1, int(round(2 * fps / 24)))
+        eroded = np.array([drop[max(0, i - r):i + r + 1].min() for i in range(n)])
+        drop = np.minimum(drop, _gauss(eroded, 1.0 * fps / 24))
+    root[:, 2] += drop
+
+    # controls
+    R = rig.rest
+    ctl = {c: {"location": [], "rotation_quaternion": []} for c in CONTROLS}
+    targets = {f"{s} {k}": [] for s in SIDES for k in ("foot", "hand", "knee", "elbow")} | {"hips": []}
+    pole_pos = {(s, limb): [] for s in SIDES for limb in ("leg", "arm")}
+    for i in range(n):
+        f, r = sol[i], root[i]
+        for s in SIDES:
+            hip, knee = f[s]["hip"] + r, f[s]["knee"] + r
+            sh, elbow = f[s]["shoulder"] + r, f[s]["elbow"] + r
+            wrist = f[s]["wrist"] + r
+            v = wrist - sh
+            mx = o["reach"] * (rig.len[s, "upper"] + rig.len[s, "fore"])
+            if np.linalg.norm(v) > mx:
+                wrist = sh + v * (mx / np.linalg.norm(v))
+            f[s]["wrist_w"] = wrist
+            pole_pos[s, "leg"].append(_pole(hip, knee, tgt[s][i], frot[s][i] @ (R[leg_pole(s)][:3, 3] - rig.head[f"{s} Calf 1"])))
+            pole_pos[s, "arm"].append(_pole(sh, elbow, wrist, f[s]["r_hand"] @ (R[arm_pole(s)][:3, 3] - rig.head[f"{s} Forearm 1"])))
+            f[s]["knee_w"], f[s]["elbow_w"] = knee, elbow
+    for key in pole_pos:
+        pole_pos[key] = _gauss(np.array(pole_pos[key]), 1.0 * fps / 24)
+
+    prev = {}
+    for i in range(n):
+        f, r = sol[i], root[i]
+        M = dict(f["M"])
+        M[HIPS] = M[HIPS].copy()
+        M[HIPS][:3, 3] += r
+        want = {HIPS: M[HIPS]}
+        for b in (SPINE2, SPINE3, NECK, HEAD):
+            want[b] = M[b]
+        for s in SIDES:
+            want[foot_target(s)] = _m4(frot[s][i] @ R[foot_target(s)][:3, :3], tgt[s][i])
+            want[leg_pole(s)] = _m4(R[leg_pole(s)][:3, :3], pole_pos[s, "leg"][i])
+            want[hand_target(s)] = _m4(f[s]["r_hand"] @ R[hand_target(s)][:3, :3], f[s]["wrist_w"])
+            want[arm_pole(s)] = _m4(R[arm_pole(s)][:3, :3], pole_pos[s, "arm"][i])
+        posed = {}
+        for b in CONTROLS:
+            par = rig.bones[b]["parent"]
+            if par is None:
+                parent = np.eye(4)
+            else:
+                parent = _posed(rig, par, posed, want)
+            basis = np.linalg.inv(parent @ rig.parent_rest_chain(b)) @ want[b]
+            posed[b] = want[b]
+            qt = quat_from_matrix(basis)
+            if b in prev and np.dot(prev[b], qt) < 0:
+                qt = -qt
+            prev[b] = qt
+            ctl[b]["location"].append([round(float(x), 5) for x in basis[:3, 3]])
+            ctl[b]["rotation_quaternion"].append([round(float(x), 5) for x in qt])
+        for s in SIDES:
+            targets[f"{s} foot"].append([round(float(x), 5) for x in tgt[s][i]])
+            targets[f"{s} hand"].append([round(float(x), 5) for x in f[s]["wrist_w"]])
+            targets[f"{s} knee"].append([round(float(x), 5) for x in f[s]["knee_w"]])
+            targets[f"{s} elbow"].append([round(float(x), 5) for x in f[s]["elbow_w"]])
+        targets["hips"].append([round(float(x), 5) for x in M[HIPS][:3, 3]])
+
+    slide = 0.0
+    for s in SIDES:
+        for a, b in segs[s]:
+            seg = np.array(targets[f"{s} foot"][a:b + 1])
+            slide = max(slide, float(np.abs(seg - seg[0]).max()))
+    dropped = {LANDMARKS[j]: int(filled[j]) for j in range(33) if filled[j]}
+    travel = root[-1, :2] - root[0, :2]
+    report = {
+        "frames": n, "fps": fps, "source_frames": len(times), "source_fps": round((len(times) - 1) / max(times[-1] - times[0], 1e-9), 3),
+        "dropped_landmarks": dropped, "never_seen": never,
+        "contacts": {s: len(segs[s]) for s in SIDES}, "planted_frames": {s: int(planted[s].sum()) for s in SIDES},
+        "airborne_frames": int((~any_c).sum()), "hips_lowered_frames": clamped,
+        "travel_m": round(float(np.linalg.norm(travel)), 3), "max_planted_slide_m": round(slide, 5),
+    }
+    # only what the capture covers is keyed: an unseen limb keeps the file's own animation
+    skip = {}
+    for s in SIDES:
+        if not cover[s, "leg"]:
+            skip.update({foot_target(s): f"the {_SIDE[s]} leg isn't in the capture", leg_pole(s): f"the {_SIDE[s]} leg isn't in the capture"})
+        if not cover[s, "arm"]:
+            skip.update({hand_target(s): f"the {_SIDE[s]} arm isn't in the capture", arm_pole(s): f"the {_SIDE[s]} arm isn't in the capture"})
+        elif not cover[s, "hand"]:
+            ctl[hand_target(s)].pop("rotation_quaternion")
+            skip[hand_target(s) + " rotation"] = f"the {_SIDE[s]} hand's fingers are mostly hidden, so it keeps its own turn"
+    if not cover["head"]:
+        skip.update({NECK: "the head isn't in the capture", HEAD: "the head isn't in the capture"})
+    for b in skip:
+        ctl.pop(b, None)
+    if not legs:
+        ctl[HIPS].pop("location")
+        skip[HIPS + " location"] = "the feet aren't in the capture, so the hips keep their place"
+    report["not_keyed"] = skip
+    if not legs:
+        for s in SIDES:
+            targets.pop(f"{s} foot"), targets.pop(f"{s} knee")
+    # without the hips' travel, IK targets (which live in armature space) follow the file's own hips (apply_body.py)
+    return {"kind": "body", "version": 1, "rig": skeleton.get("armature", ""), "fps": fps, "frames": n,
+            "hips_from": "capture" if legs else "file", "controls": ctl, "targets": targets,
+            "contacts": {s: segs[s] for s in SIDES}, "report": report}
+
+
+def _posed(rig, name, posed, want):
+    """A bone's posed armature matrix, for parents that aren't controls (rest relative to their own parents)."""
+    if name in posed:
+        return posed[name]
+    if name in want:
+        return want[name]
+    par = rig.bones[name]["parent"]
+    m = rig.rest[name] if par is None else _posed(rig, par, posed, want) @ rig.parent_rest_chain(name)
+    posed[name] = m
+    return m
+
+
+def _pole(root, mid, end, fallback):
+    """Where a pole goes: out from the joint in the direction it bends; for a (nearly) straight limb, the end's own
+    orientation decides (fallback: the rest pole's offset from the joint, turned with the foot or hand), so a straight
+    leg keeps its knee over its toes."""
+    a = _unit(end - root)
+    bend = (mid - root) - np.dot(mid - root, a) * a
+    fb = fallback - np.dot(fallback, a) * a
+    bl = np.linalg.norm(bend)
+    w = min(1.0, max(0.0, (bl - 0.01) / 0.03))
+    if bl < 1e-9 or np.dot(bend, fb) < 0:
+        w = 0.0
+    bent = mid + _unit(bend) * np.linalg.norm(fallback) if bl > 1e-9 else mid + fallback
+    return (1 - w) * (mid + fallback) + w * bent
+
+
+def summary(plan: dict) -> str:
+    r = plan["report"]
+    c = r["contacts"]
+    skip = r.get("not_keyed") or {}
+    out = f"{r['frames']} frames at {r['fps']:g} fps from {r['source_frames']} captured; "
+    if HIPS + " location" in skip:
+        out += "no feet in the capture, so the hips stay where they are"
+    else:
+        out += f"{c['L'] + c['R']} foot contacts (left {c['L']}, right {c['R']}), travel {r['travel_m']:.2f} m"
+    limbs = sorted({v.split(" isn't")[0].removeprefix("the ") for k, v in skip.items() if " isn't" in v})
+    if limbs:
+        out += "; not keyed (not in the capture): " + ", ".join(limbs)
+    hands = [s_ for s_ in SIDES if hand_target(s_) + " rotation" in skip]
+    if hands:
+        out += "; " + " and ".join(_SIDE[s_] for s_ in hands) + (" hands keep" if len(hands) > 1 else " hand keeps") + " their own turn (fingers mostly hidden)"
+    if r["dropped_landmarks"]:
+        out += f"; {len(r['dropped_landmarks'])} landmarks filled where hidden"
+    return out
+
+
+# ---------- synthetic captures (tests and checks) ----------
+def synthetic_capture(skeleton: dict, kind: str = "walk", seconds: float = 4.0, fps: float = 30.0, noise: float = 0.0,
+                      scale: dict | None = None, seed: int = 0, hide: dict | None = None) -> tuple[dict, dict]:
+    """A capture.json made by forward kinematics from known motion on this skeleton, and the truth it came from
+    (armature space, per captured frame: ankles, wrists, hips, planted flags).
+
+    kind: "tpose" (the rest pose, still) or "walk" (forward along -Y, planted feet, arm swing, a little head turn).
+    scale: the performer's proportions relative to the rig {"leg", "arm", "torso", "all"} (directions are kept).
+    hide: {landmark: (first, last)} frames reported with low visibility (and garbage positions)."""
+    rig = _Rig(skeleton)
+    rp = rig.rest_points()
+    rng = np.random.default_rng(seed)
+    sc = dict({"leg": 1.0, "arm": 1.0, "torso": 1.0, "all": 1.0}, **(scale or {}))
+    n = int(round(seconds * fps))
+    frames, truth = [], {"ankle": {s: [] for s in SIDES}, "wrist": {s: [] for s in SIDES}, "hips": [],
+                         "knee": {s: [] for s in SIDES}, "hip": {s: [] for s in SIDES},
+                         "planted": {s: [] for s in SIDES}, "fps": fps}
+    R = rig.rest
+    T, stance, v, step_h = 1.1, 0.62, 0.7, 0.09
+    for i in range(n):
+        t = i / fps
+        if kind == "tpose":
+            pts = dict(rp)
+            hips_pos = R[HIPS][:3, 3].copy()
+            planted = {"L": True, "R": True}
+            for s in SIDES:
+                for k in ("ankle", "wrist", "knee", "hip"):
+                    truth[k][s].append(rp[f"{_SIDE[s]}_{k}"])
+        else:
+            ph = 2 * math.pi * t / T
+            hips_pos = np.array([0.012 * math.sin(ph), -v * t, 0.79 + 0.015 * math.cos(2 * ph)])
+            r_p = rot_axis([0, 0, 1], math.radians(5) * math.sin(ph)) @ rot_axis([0, 1, 0], math.radians(3) * math.sin(ph))
+            r_c = rot_axis([0, 0, 1], -math.radians(4) * math.sin(ph)) @ r_p
+            r_h = rot_axis([1, 0, 0], math.radians(6) * math.sin(0.5 * ph)) @ rot_axis([0, 0, 1], math.radians(10) * math.sin(0.3 * ph))
+            M = {HIPS: _m4(r_p @ R[HIPS][:3, :3], hips_pos)}
+            M[SPINE1] = M[HIPS] @ rig.parent_rest_chain(SPINE1)
+            wr = {SPINE2: _slerp_m(r_p, r_c, 0.5), SPINE3: r_c, NECK: _slerp_m(r_c, r_h, 0.5), HEAD: r_h}
+            for b in (SPINE2, SPINE3, NECK, HEAD):
+                at = M[rig.bones[b]["parent"]] @ rig.parent_rest_chain(b)
+                M[b] = _m4(wr[b] @ R[b][:3, :3], at[:3, 3])
+            hips_inv, chest_inv = M[HIPS] @ np.linalg.inv(R[HIPS]), M[SPINE3] @ np.linalg.inv(R[SPINE3])
+            head_inv = M[HEAD] @ np.linalg.inv(R[HEAD])
+            pts = {k: _pt(head_inv, rp[k]) for k in _HEAD_POINTS}
+            planted = {}
+            for s, off in (("L", 0.0), ("R", 0.5)):
+                nm = _SIDE[s]
+                u = ((t / T) + off) % 1.0                    # 0..stance: on the ground; stance..1: swinging
+                k = math.floor((t / T) + off)
+                x = (0.1 if s == "L" else -0.1)
+                if u < stance:
+                    tm = (k + stance / 2 - off) * T          # time at mid-stance (hips over the foot)
+                    ank = np.array([x, -v * tm, rp[f"{nm}_ankle"][2]])
+                    pitch = 0.0
+                    planted[s] = True
+                else:
+                    w = (u - stance) / (1 - stance)
+                    a0 = -v * (k + stance / 2 - off) * T
+                    a1 = -v * (k + 1 + stance / 2 - off) * T
+                    e = w * w * (3 - 2 * w)
+                    ank = np.array([x, a0 + (a1 - a0) * e, rp[f"{nm}_ankle"][2] + step_h * math.sin(math.pi * w)])
+                    pitch = math.radians(15) * math.sin(2 * math.pi * w)
+                    planted[s] = False
+                r_f = rot_axis([1, 0, 0], pitch)
+                hip = _pt(hips_inv, rig.head[f"{s} Thigh 1"])
+                l1, l2 = rig.len[s, "thigh"], rig.len[s, "shin"]
+                d = ank - hip
+                dl = min(np.linalg.norm(d), 0.999 * (l1 + l2))
+                ua = _unit(d)
+                ank = hip + ua * dl
+                fwd = r_f @ np.array([0, -1.0, 0])
+                b = _unit(fwd - np.dot(fwd, ua) * ua)
+                aa = (l1 * l1 - l2 * l2 + dl * dl) / (2 * dl)
+                knee = hip + ua * aa + b * math.sqrt(max(l1 * l1 - aa * aa, 0))
+                a_rest = rig.head[f"{s} Foot 1"]
+                pts.update({f"{nm}_hip": hip, f"{nm}_knee": knee, f"{nm}_ankle": ank,
+                            f"{nm}_heel": ank + r_f @ (rig.head[f"{s} Foot End"] - a_rest),
+                            f"{nm}_foot_index": ank + r_f @ (rig.head[f"{s} Toe 1"] - a_rest)})
+                sh = _pt(chest_inv, rig.head[f"{s} UpperArm 1"])
+                swing = math.radians(18) * math.sin(ph + (math.pi if s == "L" else 0))
+                abd = math.radians(8) * (1 if s == "L" else -1)
+                d1 = rot_axis([1, 0, 0], swing) @ rot_axis([0, 1, 0], -abd) @ np.array([0, 0, -1.0])
+                d2 = rot_axis([1, 0, 0], swing + math.radians(25 + 10 * math.sin(ph))) @ np.array([0, 0, -1.0])
+                elbow = sh + rig.len[s, "upper"] * d1
+                wrist = elbow + rig.len[s, "fore"] * d2
+                fore_rest = rig.head[f"{s} Hand 1"] - rig.head[f"{s} Forearm 1"]
+                r_hand = _rot_between(fore_rest, d2)
+                w_rest = rig.head[f"{s} Hand 1"]
+                pts.update({f"{nm}_shoulder": sh, f"{nm}_elbow": elbow, f"{nm}_wrist": wrist,
+                            **{f"{nm}_{p}": wrist + r_hand @ (rp[f"{nm}_{p}"] - w_rest) for p in ("index", "pinky", "thumb")}})
+                truth["ankle"][s].append(ank)
+                truth["wrist"][s].append(wrist)
+                truth["knee"][s].append(knee)
+                truth["hip"][s].append(hip)
+        for s in SIDES:
+            truth["planted"][s].append(planted[s])
+        hm = (pts["left_hip"] + pts["right_hip"]) / 2
+        truth["hips"].append(hips_pos)
+        rel = {k: p - hm for k, p in pts.items()}
+        # the performer's own proportions: each chain scaled from its root, directions kept
+        perf = {}
+        for k, p in rel.items():
+            perf[k] = p * sc["torso"]
+        for s in SIDES:
+            nm = _SIDE[s]
+            for chain, names in (("leg", ["hip", "knee", "ankle"]), ("arm", ["shoulder", "elbow", "wrist"])):
+                prev_src, prev_dst = rel[f"{nm}_{names[0]}"], perf[f"{nm}_{names[0]}"]
+                for nmj in names[1:]:
+                    src = rel[f"{nm}_{nmj}"]
+                    dst = prev_dst + (src - prev_src) * sc[chain]
+                    perf[f"{nm}_{nmj}"] = dst
+                    prev_src, prev_dst = src, dst
+                end = names[-1]
+                kids = ["heel", "foot_index"] if chain == "leg" else ["index", "pinky", "thumb"]
+                for kd in kids:
+                    perf[f"{nm}_{kd}"] = perf[f"{nm}_{end}"] + (rel[f"{nm}_{kd}"] - rel[f"{nm}_{end}"]) * sc[chain]
+        wp = []
+        for j, name in enumerate(LANDMARKS):
+            p = perf[name] * sc["all"]
+            if noise:
+                p = p + rng.normal(0, noise, 3)
+            vis = 0.99
+            if hide and name in hide and hide[name][0] <= i <= hide[name][1]:
+                vis, p = 0.05, p + rng.normal(0, 0.3, 3)
+            mp = _MP_TO_RIG.T @ p
+            wp.append({"x": float(mp[0]), "y": float(mp[1]), "z": float(mp[2]), "visibility": vis, "presence": 0.99})
+        frames.append({"time": round(i / fps, 6), "pose": [{"x": 0.5, "y": 0.5, "z": 0.0, "visibility": w["visibility"],
+                                                            "presence": 0.99} for w in wp],
+                       "world_pose": wp, "face": {}})
+    for k in ("hips",):
+        truth[k] = np.array(truth[k])
+    for s in SIDES:
+        for k in ("ankle", "wrist", "knee", "hip", "planted"):
+            truth[k][s] = np.array(truth[k][s])
+    cap = {"schema_version": 1, "source": f"synthetic {kind}", "fps": fps, "backend": "synthetic", "metadata": {},
+           "frames": frames}
+    return cap, truth
+
+
+def _rot_between(a, b):
+    a, b = _unit(np.asarray(a, float)), _unit(np.asarray(b, float))
+    v, c = np.cross(a, b), float(np.dot(a, b))
+    if c < -0.999999:
+        axis = _unit(np.cross(a, [1.0, 0, 0]) if abs(a[0]) < 0.9 else np.cross(a, [0, 1.0, 0]))
+        return rot_axis(axis, math.pi)
+    vx = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + vx + vx @ vx / (1 + c)

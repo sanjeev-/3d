@@ -4,10 +4,12 @@
     scenes/<shot>/performance/<kind>/<id>/<file>   the uploads and what Dolly made from them
 
 Item: {"id", "kind": "audio" | "face" | "reference", "name", "character" (its CHAR collection), "character_name",
-       "start_frame", "files": {"source", "csv", "take", "video", "web", "audio", "capture", "overlay"},
+       "start_frame", "files": {"source", "csv", "take", "video", "web", "audio", "capture", "overlay", "keys"},
        "transcript": {"words", "lines", "duration"} | null, "info": {...}}
-Uploads start jobs (transcribe, prepare video, capture); applying lip sync or a face take is a job whose result is a
-change to the shot you review. Nothing is invented: it's the recorded performance, transferred.
+Uploads start jobs (transcribe, prepare video, capture). A body capture becomes keyframes on request (perf.retarget:
+keys.json, the rig controls' values per frame, with info.retarget its report). Applying lip sync, a face take or body
+keyframes is a job whose result is a change to the shot you review. Nothing is invented: it's the recorded
+performance, transferred.
 """
 from __future__ import annotations
 
@@ -121,6 +123,11 @@ def on_done(job, data: dict) -> None:
         it["applied"] = [a for a in it["applied"] if a.get("job") != job.id] + [
             {"job": job.id, "start_frame": start, "frames": frames, "head": bool(data.get("head"))}]
         msg = f"Applied {it['name']} at frames {start}-{start + frames - 1} (waiting for approval)"
+    elif job.type == "perf.retarget":
+        put[f"{base}/keys.json"] = data["plan"]
+        it["files"]["keys"] = f"{base}/keys.json"
+        it.setdefault("info", {}).update(retarget=data.get("report") or {}, retarget_summary=data.get("summary") or "")
+        msg = f"Keyframes from {it['name']}"
     elif job.type == "perf.capture":
         put[f"{base}/capture.json"], put[f"{base}/overlay.mp4"] = data["capture"], data["overlay"]
         it["files"].update(capture=f"{base}/capture.json", overlay=f"{base}/overlay.mp4")

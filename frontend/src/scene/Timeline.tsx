@@ -11,10 +11,11 @@ type Props = {
   extra?: { name: string; clips: { a: number; b: number; text: string }[] }[];
   /** clips shown under a character's lane, keyed by its CHAR collection (applied face takes) */
   faces?: Record<string, { a: number; b: number; text: string; waiting: boolean }[]>;
+  bodies?: Record<string, { a: number; b: number; text: string; waiting: boolean }[]>;
   edits?: TimelineEdits; onEdit?: (key: string, e: TimelineEdits) => void; editable?: boolean;
 };
 
-export default function Timeline({ sheet, frame, setFrame, extra = [], faces = {}, edits = NO_TIMELINE_EDITS, onEdit, editable = false }: Props) {
+export default function Timeline({ sheet, frame, setFrame, extra = [], faces = {}, bodies = {}, edits = NO_TIMELINE_EDITS, onEdit, editable = false }: Props) {
   const [S0, S1] = sheet.frame_range;
   const range: [number, number] = edits.range ?? [S0, S1];
   // show the shot plus room around it, so the in/out can grow and clips can move past the ends
@@ -84,6 +85,9 @@ export default function Timeline({ sheet, frame, setFrame, extra = [], faces = {
     }, ...(faces[ch.collection]?.length ? [{
       name: `${ch.name} · face`,
       body: faces[ch.collection].map((f, i) => clip(f.a, f.b, `${f.text}${f.waiting ? " · to review" : ""}`, `face${ch.name}${i}`, { dim: f.waiting })),
+    }] : []), ...(bodies[ch.collection]?.length ? [{
+      name: `${ch.name} · body`,
+      body: bodies[ch.collection].map((f, i) => clip(f.a, f.b, `${f.text}${f.waiting ? " · to review" : ""}`, `body${ch.name}${i}`, { dim: f.waiting })),
     }] : [])]),
     ...extra.map((t, k) => ({ name: t.name, body: t.clips.map((c, i) => clip(c.a, c.b, c.text, `x${k}-${i}`)) })),
     { name: "Sound", body: sheet.sound.map((s, i) => clip(s.start, s.end, s.name, `snd${i}`)) },

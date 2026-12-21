@@ -9,7 +9,7 @@ import { EMPTY_PENDING, toEdits, type Pending } from "../scene/edits";
 import OpenInBlender from "../OpenInBlender";
 import Versions from "../Versions";
 import Renders from "../scene/Renders";
-import Performance, { dialogueTracks, faceClips, usePerformance } from "../scene/Performance";
+import Performance, { bodyClips, dialogueTracks, faceClips, usePerformance } from "../scene/Performance";
 import type { SceneDetail, SceneItem, SceneSheet, ScriptRow } from "../scene/types";
 import { SceneShots, useOpenScenes } from "./Shots";
 import { useJobStream } from "../useJobStream";
@@ -276,7 +276,7 @@ export function SceneWorkspace() {
           </div>
           <section className="panel" style={{ padding: 16, marginTop: 24 }}>
             <span className="label">TIMELINE</span>
-            <Timeline sheet={sheet} frame={frame} setFrame={setFrame} extra={dialogueTracks(perf.data)} faces={faceClips(perf.data)} editable={!applying}
+            <Timeline sheet={sheet} frame={frame} setFrame={setFrame} extra={dialogueTracks(perf.data)} faces={faceClips(perf.data)} bodies={bodyClips(perf.data)} editable={!applying}
               edits={pending.timeline} onEdit={(key, t) => change(key, (p) => ({ ...p, timeline: t }))} />
           </section>
         </>

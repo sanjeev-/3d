@@ -100,3 +100,47 @@ def test_an_applied_face_take_is_on_the_timeline(setup, spawned, store):
     assert face["applied"][0]["state"] == "approved"
     apply_event(ev(job, 3, "done", frames=96))                      # a repeated event changes nothing
     assert len(c.get("/api/projects/poc/shots/sh010/performance/").json()["items"][0]["applied"]) == 1
+
+
+def test_body_reference_makes_keyframes_then_applies_them_as_a_reviewed_change(setup, spawned, store):
+    c, p, _ = setup
+    prepared(c, store)
+    r = c.post("/api/projects/poc/shots/sh010/performance/reference/upload/", {"files": [SimpleUploadedFile("walk.mp4", b"vid")],
+                                                                             "character": CHAR, "start_frame": 9})
+    ref = r.json()["items"][-1]
+    assert ref["start_frame"] == 9
+    # nothing to make keyframes from until the capture is in
+    assert c.post(f"/api/projects/poc/shots/sh010/performance/{ref['id']}/retarget/").status_code == 400
+    assert c.post(f"/api/projects/poc/shots/sh010/performance/{ref['id']}/apply/", {}, format="json").status_code == 400
+    cap = Job.objects.get(type="perf.capture")
+    apply_event(ev(cap, 1, "done", capture=store.put_bytes(b'{"fps": 30, "frames": []}'), overlay=store.put_bytes(b"mp4"), frames=120))
+    r = c.post(f"/api/projects/poc/shots/sh010/performance/{ref['id']}/retarget/")
+    assert r.status_code == 201, r.json()
+    call = spawned[-1]
+    assert call["fn"] == "perf_retarget" and call["fps"] == 24 and call["capture"].endswith("/capture.json")
+    assert set(call["inputs"]) == {call["capture"]}
+    assert "cont_ik_fk_L Thigh 1.003" in call["rig"]["bones"]              # the rig travels with the job
+    assert c.post(f"/api/projects/poc/shots/sh010/performance/{ref['id']}/apply/", {}, format="json").status_code == 400
+    job = Job.objects.get(type="perf.retarget")
+    plan = store.put_bytes(json.dumps({"kind": "body", "frames": 96, "controls": {}}).encode())
+    apply_event(ev(job, 1, "done", plan=plan, summary="96 frames at 24 fps from 120 captured; 7 foot contacts",
+                   report={"frames": 96, "contacts": {"L": 4, "R": 3}}))
+    d = c.get("/api/projects/poc/shots/sh010/performance/").json()
+    it = next(x for x in d["items"] if x["id"] == ref["id"])
+    assert it["files"]["keys"].endswith(f"/{ref['id']}/keys.json") and it["blobs"]["keys"] == plan
+    assert it["info"]["retarget"]["contacts"] == {"L": 4, "R": 3} and it["info"]["retarget_summary"].startswith("96 frames")
+    p.refresh_from_db()
+    assert "scenes/sh010/performance.json" not in scene_inputs(files_at(p), "sh010")
+    r = c.post(f"/api/projects/poc/shots/sh010/performance/{ref['id']}/apply/", {"start_frame": 30}, format="json")
+    assert r.status_code == 201, r.json()
+    call = spawned[-1]
+    assert call["fn"] == "perf_apply" and call["kind"] == "body" and call["plan"] == it["files"]["keys"]
+    assert call["start_frame"] == 30 and call["character"] == CHAR and call["inputs"][call["plan"]] == plan
+    apply_job = Job.objects.get(type="perf.apply")
+    blend = files_at(p)["scenes/sh010/sh010.blend"]
+    apply_event(ev(apply_job, 1, "proposal", summary="Body", items=[{"path": "scenes/sh010/sh010.blend", "old": blend, "new": store.put_bytes(b"keyed")}]))
+    apply_event(ev(apply_job, 2, "done", summary="Body", frames=96))
+    apply_job.refresh_from_db()
+    assert apply_job.status == "waiting_approval"                       # nothing lands until it's approved
+    it = next(x for x in c.get("/api/projects/poc/shots/sh010/performance/").json()["items"] if x["id"] == ref["id"])
+    assert it["applied"] == [{"job": apply_job.id, "start_frame": 30, "frames": 96, "head": False, "state": "pending"}]

@@ -16,7 +16,7 @@ export type PerfData = { items: PerfItem[]; characters: { collection: string; na
 
 const RUN = ["queued", "running", "stuck"];
 const LABEL: Record<string, string> = { "perf.transcribe": "Transcribing", "perf.prepare": "Preparing the video",
-  "perf.capture": "Tracking the performer", "perf.apply": "Applying" };
+  "perf.capture": "Tracking the performer", "perf.retarget": "Making keyframes", "perf.apply": "Applying" };
 
 export function usePerformance(slug: string, shot: string) {
   return useQuery({ queryKey: ["perf", slug, shot], queryFn: () => api<PerfData>(`/projects/${slug}/shots/${shot}/performance/`),
@@ -40,19 +40,22 @@ export function dialogueTracks(d: PerfData | undefined) {
   });
 }
 
-/** Applied Live Link Face takes as clips under their character's lane: where the take's keys landed (start frame and
- * length), marked while the change waits for approval. Rejected or conflicting applies aren't shown. */
-export function faceClips(d: PerfData | undefined) {
+/** Applied Live Link Face takes (or body keyframes) as clips under their character's lane: where the keys landed
+ * (start frame and length), marked while the change waits for approval. Rejected or conflicting applies aren't shown. */
+function appliedClips(d: PerfData | undefined, kind: "face" | "reference", label: string) {
   const out: Record<string, { a: number; b: number; text: string; waiting: boolean }[]> = {};
   for (const i of d?.items ?? []) {
-    if (i.kind !== "face") continue;
+    if (i.kind !== kind) continue;
     for (const a of i.applied ?? []) {
       if (a.state !== "approved" && a.state !== "pending") continue;
-      (out[i.character] ??= []).push({ a: a.start_frame, b: a.start_frame + a.frames - 1, text: `Face · ${i.name.replace(/\.csv$/i, "")}`, waiting: a.state === "pending" });
+      (out[i.character] ??= []).push({ a: a.start_frame, b: a.start_frame + a.frames - 1, text: `${label} · ${i.name.replace(/\.[a-z0-9]+$/i, "")}`, waiting: a.state === "pending" });
     }
   }
   return out;
 }
+
+export const faceClips = (d: PerfData | undefined) => appliedClips(d, "face", "Face");
+export const bodyClips = (d: PerfData | undefined) => appliedClips(d, "reference", "Body");
 
 /** A shot's performance: dialogue audio (transcript + lip sync), Live Link Face takes, and body reference videos. */
 export default function Performance({ slug, shot }: { slug: string; shot: string }) {
@@ -71,7 +74,7 @@ export default function Performance({ slug, shot }: { slug: string; shot: string
           hint="From Live Link Face: the take's .csv (the face data), plus its .mov to watch it here and take.json for its frame rate. Applying keys all 52 face shapes, the head if it was tracked, and the take's audio."
           items={of("face")} />
         <Section slug={slug} shot={shot} d={d} kind="reference" title="Body reference" accept="video/*,.mov,.mp4"
-          hint="Any video of the performance. Dolly tracks the body and face and makes a capture file and a skeleton overlay to watch beside the shot. (Reference only for now; it isn't keyed onto the rig.)"
+          hint="Any video of the performance. Dolly tracks the body and makes a capture and a skeleton overlay to watch beside the shot. Make keyframes fits it to the rig's controls (hips, spine, head, hands and feet; planted feet stay put); Apply puts them on the character as a change you review."
           items={of("reference")} />
       </div>
       <div style={{ marginTop: 16 }}><Review slug={slug} target={`scenes/${shot}`} /></div>
@@ -104,8 +107,8 @@ function Section({ slug, shot, d, kind, title, hint, accept, items, multiple = f
         <select className="select" value={character} onChange={(e) => setCharacter(e.target.value)} aria-label={`${title}: character`}>
           {d.characters.map((c) => <option key={c.collection} value={c.collection}>{c.name}</option>)}
         </select>
-        {kind !== "reference" && <label className="mono" style={{ display: "flex", gap: 6, alignItems: "center" }}>from frame
-          <input className="input" type="number" min={1} value={start} onChange={(e) => setStart(+e.target.value || 1)} style={{ width: 80 }} aria-label={`${title}: start frame`} /></label>}
+        <label className="mono" style={{ display: "flex", gap: 6, alignItems: "center" }}>from frame
+          <input className="input" type="number" min={1} value={start} onChange={(e) => setStart(+e.target.value || 1)} style={{ width: 80 }} aria-label={`${title}: start frame`} /></label>
         <input ref={file} type="file" accept={accept} multiple={multiple} hidden onChange={(e) => e.target.files?.length && up.mutate(e.target.files)} />
         <button className="btn" disabled={up.isPending} onClick={() => file.current?.click()}>{up.isPending ? "Uploading…" : "Upload…"}</button>
       </div>
@@ -121,6 +124,8 @@ function Row({ slug, shot, i, fps }: { slug: string; shot: string; i: PerfItem; 
   const refresh = () => qc.invalidateQueries({ queryKey: ["perf", slug, shot] });
   const apply = useMutation({ mutationFn: () => api(`/projects/${slug}/shots/${shot}/performance/${i.id}/apply/`, { json: { head, include_audio: withAudio } }),
     onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: ["changesets"] }); } });
+  const keys = useMutation({ mutationFn: () => api(`/projects/${slug}/shots/${shot}/performance/${i.id}/retarget/`, { method: "POST" }),
+    onSuccess: refresh });
   const remove = useMutation({ mutationFn: () => api(`/projects/${slug}/shots/${shot}/performance/${i.id}/`, { method: "DELETE" }), onSuccess: refresh });
   const running = i.jobs.filter((j) => RUN.includes(j.status));
   const failed = i.jobs.filter((j) => j.status === "failed").slice(-1)[0];
@@ -129,7 +134,7 @@ function Row({ slug, shot, i, fps }: { slug: string; shot: string; i: PerfItem; 
     <div className="perf-row">
       <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
         <span style={{ color: "var(--ink)", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis" }}>{i.name}</span>
-        <span className="mono" style={{ fontSize: 12, whiteSpace: "nowrap" }}>{i.character_name}{i.kind !== "reference" ? ` · frame ${i.start_frame}` : ""}</span>
+        <span className="mono" style={{ fontSize: 12, whiteSpace: "nowrap" }}>{i.character_name} · frame {i.start_frame}</span>
       </div>
       {running.map((j) => <span key={j.id} className="chip" style={{ marginTop: 6 }}><span className="dot ink pulse" />{LABEL[j.type] ?? j.type}{j.message ? ` · ${j.message}` : ""}</span>)}
       {failed && !running.length && !(failed.type === "perf.transcribe" && t) && <p className="error" style={{ fontSize: 13, margin: "6px 0 0" }}>{failed.error || "Failed"}</p>}
@@ -140,6 +145,8 @@ function Row({ slug, shot, i, fps }: { slug: string; shot: string; i: PerfItem; 
           {i.blobs.overlay && <video controls preload="metadata" src={blobUrl(slug, i.blobs.overlay, "mp4")} style={{ width: "100%", borderRadius: 8, background: "#000" }} />}
         </div>
       )}
+      {i.kind === "reference" && typeof i.info.retarget_summary === "string" && i.info.retarget_summary &&
+        <p style={{ fontSize: 13, margin: "8px 0 0" }}><span className="mono" style={{ fontSize: 11 }}>KEYFRAMES </span>{i.info.retarget_summary}</p>}
       {t && (
         <div style={{ marginTop: 8 }}>
           <span className="mono" style={{ fontSize: 12 }}>{t.words.length} words · {t.duration.toFixed(1)} s</span>
@@ -155,13 +162,16 @@ function Row({ slug, shot, i, fps }: { slug: string; shot: string; i: PerfItem; 
       <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
         {i.kind === "face" && <label style={{ fontSize: 13, display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" checked={head} onChange={(e) => setHead(e.target.checked)} />head</label>}
         {i.kind !== "reference" && <label style={{ fontSize: 13, display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" checked={withAudio} onChange={(e) => setWithAudio(e.target.checked)} />audio</label>}
-        {i.kind !== "reference" && <button className="btn btn-text" disabled={apply.isPending || !!running.length || (i.kind === "audio" && !t)} onClick={() => apply.mutate()}>
+        {i.kind === "reference" && i.files.capture && <button className="btn btn-text" disabled={keys.isPending || !!running.length} onClick={() => keys.mutate()}>
+          {i.files.keys ? "Make keyframes again" : "Make keyframes"}</button>}
+        {(i.kind !== "reference" || i.files.keys) && <button className="btn btn-text" disabled={apply.isPending || !!running.length || (i.kind === "audio" && !t)} onClick={() => apply.mutate()}>
           {i.kind === "audio" ? `Lip sync ${i.character_name}` : `Apply to ${i.character_name}`}</button>}
         {i.files.capture && i.blobs.capture && <a className="btn btn-text" href={blobUrl(slug, i.blobs.capture, "json")} download>Capture file</a>}
         <span style={{ flex: 1 }} />
         <button className="btn btn-text" onClick={() => window.confirm(`Remove ${i.name}? Keys already applied to the shot stay.`) && remove.mutate()}>Remove</button>
       </div>
       {(apply.error as Error | null) && <p className="error" style={{ fontSize: 13 }}>{(apply.error as Error).message}</p>}
+      {(keys.error as Error | null) && <p className="error" style={{ fontSize: 13 }}>{(keys.error as Error).message}</p>}
     </div>
   );
 }

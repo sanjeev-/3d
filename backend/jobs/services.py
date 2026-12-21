@@ -30,6 +30,7 @@ JOB_TYPES: Dict[str, tuple[str, str]] = {
     "perf.prepare": ("dolly-workers", "perf_prepare"),
     "perf.capture": ("dolly-workers", "perf_capture"),
     "perf.apply": ("dolly-workers", "perf_apply"),
+    "perf.retarget": ("dolly-workers", "perf_retarget"),
     "render.shot": ("dolly-workers", "render_shot"),
     "review.render": ("dolly-workers", "review_render"),
     "review.ai": ("dolly-workers", "review_ai"),
@@ -130,7 +131,7 @@ def apply_event(ev: dict) -> bool:
         if job.type == "render.shot":
             from production.models import Render
             Render.objects.filter(job=job).update(outputs={k: data.get(k) for k in ("mp4", "mov", "wav", "poster", "gpus", "mov_bytes", "frames", "width", "height", "on_twos_applied")})
-        if job.type in ("perf.transcribe", "perf.prepare", "perf.capture", "perf.apply"):
+        if job.type in ("perf.transcribe", "perf.prepare", "perf.capture", "perf.apply", "perf.retarget"):
             from production.performance import on_done
             on_done(job, data)
         if job.type == "character.from_base":

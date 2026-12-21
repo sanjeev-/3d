@@ -1,5 +1,6 @@
-"""Performance jobs for a shot: transcribe dialogue audio, prepare a face take or reference video, apply lip sync or a
-face take to a character, and capture body motion from a reference video. All mechanical: nothing is invented."""
+"""Performance jobs for a shot: transcribe dialogue audio, prepare a face take or reference video, capture body motion
+from a reference video and make it into keyframes for the rig, and apply lip sync, a face take or body keyframes to a
+character. All mechanical: nothing is invented."""
 from __future__ import annotations
 
 import json
@@ -84,15 +85,79 @@ def run_capture(*, reporter, store, video: str, inputs: dict, models: str) -> di
                 "frames": len(getattr(clip, "frames", []) or []), "report": rep if isinstance(rep, dict) else {}}
 
 
+def run_retarget(*, reporter, store, capture: str, inputs: dict, fps: float, rig: dict) -> dict:
+    """Make keyframes: the capture's landmarks -> the rig controls' values per frame (dolly_core.retarget), stored as
+    a blob (keys.json). Nothing touches the shot until those keys are applied (run_apply kind="body")."""
+    from dolly_core import retarget
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        store.materialize(inputs, root)
+        reporter.heartbeat("Reading the capture", progress=0.1)
+        cap = json.loads((root / capture).read_text())
+        reporter.heartbeat("Fitting the capture to the rig", progress=0.3)
+        try:
+            plan = retarget.retarget(cap, rig, fps=float(fps))
+        except ValueError as err:
+            raise BlenderError(str(err)) from None
+        out = root / "keys.json"
+        out.write_text(json.dumps(plan, separators=(",", ":")))
+        return {"plan": store.put_file(out)[0], "report": plan["report"], "summary": retarget.summary(plan),
+                "frames": plan["frames"]}
+
+
+def _apply_body(*, reporter, store, root: Path, target: str, inputs: dict, character: str, character_name: str,
+                start_frame: int, plan: str, label: str, td: str) -> dict:
+    """Body keyframes (keys.json from run_retarget) onto the character's rig controls; a change to review."""
+    keys = json.loads((root / plan).read_text())
+    n = int(keys["frames"])
+    summary = (f"Body capture {label} on {character_name}: {len(keys['controls'])} rig controls, "
+               f"frames {start_frame}–{start_frame + n - 1}.")
+    remote = None
+    if os.environ.get("DOLLY_REMOTE_RENDER"):
+        from .remote_render import make_remote_renderer
+        remote = make_remote_renderer(store, inputs, target)
+    ws = Workspace(root, target, remote_render=remote)
+    try:
+        mid = start_frame + n // 2
+        reporter.heartbeat("Rendering the before frame", progress=0.3)
+        before = ws.preview("before", view="camera", size=(960, 540), frame=mid)
+        pj = Path(td) / "keys.json"
+        pj.write_text(json.dumps(keys))
+        reporter.heartbeat(f"Keying {character_name}", progress=0.5)
+        out = run(ws.blend, SCRIPTS / "apply_body.py", str(pj), character, str(start_frame), timeout=1800)
+        line = next((l for l in out.splitlines() if l.startswith("DOLLY_BODY ")), None)
+        if not line:
+            raise BlenderError(out[-3000:])
+        rep = json.loads(line.split(" ", 1)[1])
+        reporter.heartbeat("Rendering the after frame", progress=0.8)
+        after = ws.preview("after", view="camera", size=(960, 540), frame=mid)
+        new, _ = store.put_file(ws.blend)
+        skipped = keys.get("report", {}).get("not_keyed") or {}
+        item = {"path": target, "old": inputs[target], "new": new, "summary": summary,
+                "steps": [f"keyed {rep['channels']} channels on {rep['rig']} ({', '.join(rep['controls'])})",
+                          *([f"not keyed: {', '.join(sorted(skipped))}"] if skipped else []),
+                          *(["IK targets follow the file's own hips (no feet in the capture)"] if rep.get("hips_from") == "file" else [])],
+                "preview_before": store.put_file(before)[0], "preview_after": store.put_file(after)[0]}
+        reporter.emit("proposal", items=[item], summary=summary, message="Ready for review")
+        return {"summary": summary, "frames": n, **rep}
+    finally:
+        ws.cleanup()
+
+
 def run_apply(*, reporter, store, target: str, inputs: dict, kind: str, character: str, character_name: str, start_frame: int,
               fps: float, words: list | None = None, audio: str | None = None, csv: str | None = None,
-              take_fps: float = 60.0, gains: dict | None = None, head: bool = True, label: str = "") -> dict:
-    """Lip sync (kind="lipsync": words -> mouth keys, plus the audio on the sequencer) or a face take (kind="face":
-    all 52 face channels, the head if it was tracked, plus the take's audio). The result is a change to review."""
+              take_fps: float = 60.0, gains: dict | None = None, head: bool = True, label: str = "",
+              plan: str | None = None) -> dict:
+    """Lip sync (kind="lipsync": words -> mouth keys, plus the audio on the sequencer), a face take (kind="face":
+    all 52 face channels, the head if it was tracked, plus the take's audio) or body keyframes (kind="body": the
+    rig's controls from a capture's keys.json). The result is a change to review."""
     with tempfile.TemporaryDirectory() as td:
         root = Path(td) / "project"
         store.materialize(inputs, root)
         rel = lambda p: "//" + os.path.relpath(root / p, (root / target).parent)
+        if kind == "body":
+            return _apply_body(reporter=reporter, store=store, root=root, target=target, inputs=inputs, character=character,
+                               character_name=character_name, start_frame=start_frame, plan=plan, label=label, td=td)
         if kind == "lipsync":
             reporter.heartbeat("Working out mouth shapes from the words", progress=0.15)
             frames, ch = perf.lipsync_channels(words or [], fps)

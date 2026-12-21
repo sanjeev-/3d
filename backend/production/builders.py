@@ -202,22 +202,41 @@ def perf_capture(project, target, params):
     return {"video": v, "inputs": {v: files[v]}}
 
 
-def perf_apply(project, target, params):
-    """Lip sync (an audio item with a transcript) or a face take onto its character in the shot."""
+def _shot_fps(project, shot, files):
+    """(the shot file's catalog entry, its inputs, its frame rate from the Scene sheet, else 24)."""
     import json as _json
     from .models import DerivedFile
     from .services import catalog, scene_inputs, scene_source
-    _, it = _perf_item(project, params)
-    shot = params["shot"]
-    files = files_at(project)
     entry = next((e for e in catalog(project, "scene", None, files) if e["slug"] == shot), None)
     if not entry or not entry["blend"]:
         raise ValueError(f"{shot} has no shot file yet.")
     inputs = scene_inputs(files, shot)
     sheet = DerivedFile.objects.filter(project=project, source_hash=scene_source(inputs), kind="sheet").first()
-    fps = 24
-    if sheet:
-        fps = _json.loads(store_from_env().get_bytes(sheet.blob)).get("fps", 24)
+    fps = _json.loads(store_from_env().get_bytes(sheet.blob)).get("fps", 24) if sheet else 24
+    return entry, inputs, fps
+
+
+def perf_retarget(project, target, params):
+    """Make keyframes: a body reference's capture -> per-frame values for the rig's controls (dolly_core.retarget), at
+    the shot's frame rate. The rig skeleton travels with the job (workers ship code only)."""
+    from dolly_core.retarget import rig_skeleton
+    _, it = _perf_item(project, params)
+    if it["kind"] != "reference" or not it["files"].get("capture"):
+        raise ValueError("Only a body reference with a capture can be made into keyframes (the capture runs on upload).")
+    files = files_at(project)
+    cap = it["files"]["capture"]
+    if cap not in files:
+        raise ValueError("The capture file is missing; upload the video again.")
+    _, _, fps = _shot_fps(project, params["shot"], files)
+    return {"capture": cap, "inputs": {cap: files[cap]}, "fps": fps, "rig": rig_skeleton()}
+
+
+def perf_apply(project, target, params):
+    """Lip sync (an audio item with a transcript), a face take, or a body reference's keyframes onto its character."""
+    _, it = _perf_item(project, params)
+    shot = params["shot"]
+    files = files_at(project)
+    entry, inputs, fps = _shot_fps(project, shot, files)
     params["base_revision"] = project.head_revision
     kw = {"target": entry["blend"], "character": it["character"], "character_name": it["character_name"],
           "start_frame": int(params.get("start_frame") or it.get("start_frame") or 1), "fps": fps, "label": it["name"]}
@@ -233,8 +252,14 @@ def perf_apply(project, target, params):
         kw.update(kind="face", csv=csv, audio=audio, take_fps=float(it.get("info", {}).get("take_fps", 60)),
                   head=bool(params.get("head", True)), gains=params.get("gains") or None)
         need = [csv] + ([audio] if audio else [])
+    elif it["kind"] == "reference":
+        keys = it["files"].get("keys")
+        if not keys or keys not in files:
+            raise ValueError("Make keyframes from the capture first.")
+        kw.update(kind="body", plan=keys)
+        need = [keys]
     else:
-        raise ValueError("Only dialogue audio and face takes can be applied to a shot.")
+        raise ValueError("Only dialogue audio, face takes and body keyframes can be applied to a shot.")
     kw["inputs"] = dict(inputs, **{p: files[p] for p in need})
     params["applied_start"] = kw["start_frame"]                 # for the timeline when the job finishes (performance.on_done)
     return kw

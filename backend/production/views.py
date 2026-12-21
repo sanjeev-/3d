@@ -856,6 +856,18 @@ def performance_apply(request, slug, shot, item):
     return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
 
 
+@api_view(["POST"])
+def performance_retarget(request, slug, shot, item):
+    """Make keyframes from a body reference's capture (a proposal comes later, when you apply them)."""
+    p = project_for(request, slug)
+    try:
+        job = start_job(p, "perf.retarget", user=request.user, target=f"scenes/{shot}/performance/{item}",
+                        params={"shot": shot, "item": item})
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
 @api_view(["DELETE"])
 def performance_remove(request, slug, shot, item):
     """Remove an item from the list and its files from the project (applied keys in the shot stay)."""
