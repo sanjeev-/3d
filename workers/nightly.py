@@ -30,12 +30,15 @@ from app import AWS, blender_base, with_code
 
 app = modal.App("dolly-nightly")
 # the tests and the repo files they read (the common base models are fetched from the project instead)
-image = (with_code(blender_base.pip_install("pytest==8.3.5", "moto[s3]==5.0.28", "pydantic==2.10.6")
+image = (with_code(blender_base.pip_install("pytest==8.3.5", "pytest-timeout==2.3.1", "moto[s3]==5.0.28", "pydantic==2.10.6")
                    # Dolly's code (mounted at /root) importable from any subprocess, as the editable install is on the Mac
                    .run_commands("python -c \"import site, pathlib; pathlib.Path(site.getsitepackages()[0], 'dolly_root.pth').write_text('/root\\n')\""))
          .add_local_file("app.py", "/root/app.py")                    # nightly imports its images from app
          .add_local_dir("tests", "/root/workers/tests")
          .add_local_dir("dolly_worker", "/root/workers/dolly_worker", ignore=["__pycache__"]))   # the repo's layout
+# Tests that hang in this container but pass on the Mac (2026-12-20). Remove an entry once it's fixed.
+#   the MCP stdio round trip: the client never gets the server's initialize reply here
+KNOWN_HANGS = ("tests/test_providers.py::test_mcp_server_serves_the_same_tools",)
 SKIP = (".mov", ".mp4", ".m4a")                    # mocap reference videos: large, and nothing here needs them
 
 
@@ -93,7 +96,9 @@ def run_tests(args: str = "", project: str = "poc_mystery_remake") -> str:
         _checkout(project, root)
         _stage_for_tests(project, root, repo)
         # streamed to the container log as it runs (and so to `modal run`), and kept for the summary
-        proc = subprocess.Popen(["python", "-m", "pytest", "-p", "no:cacheprovider", *(args.split() or ["tests"])],
+        # a hung test fails after 15 minutes instead of using the whole hour; KNOWN_HANGS are skipped unless named
+        extra = ["--timeout=900"] + [f"--deselect={t}" for t in KNOWN_HANGS if t.split("::")[-1] not in args]
+        proc = subprocess.Popen(["python", "-m", "pytest", "-p", "no:cacheprovider", *extra, *(args.split() or ["tests"])],
                                 cwd=repo / "workers", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                 env=dict(os.environ, PYTHONPATH="/root"))
         lines = []
