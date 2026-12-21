@@ -21,6 +21,7 @@ MACHINES = {
     "derive.scene": (0, 4), "scene.apply_edits": (0, 4), "perf.apply": (0, 4), "perf.capture": (0, 4), "render.shot": (0, 4),
     "agent.character": (0, 2), "agent.setting": (0, 2), "agent.shot": (0, 2), "agent.scene": (0, 2), "agent.style": (0, 2),
     "character.rebase": (0, 2), "character.from_base": (0, 2), "perf.prepare": (0, 2), "perf.retarget": (0, 2),
+    "character.rounds": (0, 2),        # plus its rounds' review renders on a GPU (result.gpu_seconds, see extra_gpu_hours)
 }
 SMALL = (0, 0.125)                      # Modal's default function: a fraction of a core (API calls, sleeps)
 MAX_CHUNKS = 8                          # render.shot's GPU chunks (workers/dolly_worker/render.py)
@@ -43,13 +44,24 @@ def seconds(job: Job, now=None) -> float:
     return max(0.0, (end - job.started).total_seconds())
 
 
+def extra_gpu_hours(job: Job) -> float:
+    """GPU time a job spent in calls of its own (fix rounds' review renders), as the worker reports it."""
+    if job.type != "character.rounds":
+        return 0.0
+    try:
+        return float((job.result or {}).get("gpu_seconds") or 0) / 3600
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def estimate(job: Job, rates: dict, now=None) -> float:
     """Estimated Modal spend for one job, in dollars."""
     gpus, cores = MACHINES.get(job.type, SMALL)
     if job.type == "render.shot":
         gpus = render_gpus(job)
     s = seconds(job, now)
-    return s / 3600 * (gpus * rates["gpu_usd_per_hour"] + cores * rates["cpu_usd_per_core_hour"])
+    return (s / 3600 * (gpus * rates["gpu_usd_per_hour"] + cores * rates["cpu_usd_per_core_hour"])
+            + extra_gpu_hours(job) * rates["gpu_usd_per_hour"])
 
 
 def month_start(now=None) -> dt.datetime:
@@ -74,7 +86,7 @@ def month(project, now=None) -> dict:
         gpus, _ = MACHINES.get(j.type, SMALL)
         if j.type == "render.shot":
             gpus = render_gpus(j)
-        gpu_hours += gpus * seconds(j, now) / 3600
+        gpu_hours += gpus * seconds(j, now) / 3600 + extra_gpu_hours(j)
         t = by_type.setdefault(j.type, {"type": j.type, "jobs": 0, "compute_usd": 0.0, "plan_usd": Decimal("0")})
         t["jobs"] += 1
         t["compute_usd"] += est

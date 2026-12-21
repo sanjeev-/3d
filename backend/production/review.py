@@ -53,11 +53,6 @@ def on_render_done(job, data: dict) -> None:
     r.save(update_fields=["ai_job"])
 
 
-PROPOSED_NOTES = """This is an agent's proposed fix, not yet approved. It was asked to fix these issues from the previous
-review; judge whether each is fixed (from the renders, not from what the agent says), and anything it made worse:
-{issues}"""
-
-
 def start_proposal_review(item, job):
     """An agent's fix from a review (agent.character with params.review) gets the proposed version reviewed the same
     way before the filmmaker looks, so the change card shows the scores before and after. Off with the project
@@ -69,9 +64,9 @@ def start_proposal_review(item, job):
         return None
     if item.path != blend_of(job.target) or not ps.get(job.project, "review_proposals"):
         return None
+    from dolly_core.rounds import review_notes
     asked = Review.objects.filter(project=job.project, pk=params["review"]).first()
-    issues = (asked.ai.get("issues") or []) if asked else []
-    notes = PROPOSED_NOTES.format(issues="\n".join(f"- [{i.get('aspect')}] {i.get('what')}" for i in issues) or "- (not recorded)")
+    notes = review_notes((asked.ai.get("issues") or []) if asked else [])
     try:
         rj = start_job(job.project, "review.render", user=job.created_by, target=job.target, params={"item": item.id})
     except ValueError:
@@ -150,18 +145,44 @@ def approve(review: Review, user) -> int:
     return rev.number
 
 
-FIX = """Fix these issues the realism review found in this {kind}, and nothing else. They are craft fixes (the
-filmmaker chose them); don't change the character's design, costume or anything not listed. Verify each fix with a
-render, and summarise exactly what you changed per issue (and anything you couldn't do well with the tools).
-
-{issues}
-{extra}"""
+def kind_label(target: str) -> str:
+    return "base model" if target.startswith("style/") else "character"
 
 
 def fix_instructions(review: Review, picks: list[int], extra: str = "") -> str:
+    from dolly_core.rounds import fix_text
     issues = [review.ai["issues"][i] for i in picks if 0 <= i < len(review.ai.get("issues", []))]
-    if not issues:
-        raise ValueError("Choose at least one issue to fix.")
-    lines = "\n".join(f"{n}. [{i['aspect']}, {i['severity']}] {i['what']} (where: {i['where']}). Fix: {i['fix']}" for n, i in enumerate(issues, 1))
-    return FIX.format(kind="base model" if review.target.startswith("style/") else "character", issues=lines,
-                      extra=f"The filmmaker adds: {extra}" if extra.strip() else "")
+    return fix_text(kind_label(review.target), issues, extra)
+
+
+# ---------- fix rounds overnight (character.rounds) ----------
+def on_round_proposal(job, items, data: dict) -> None:
+    """A fix round's proposal: its review, attached by the worker, becomes a Review of the proposed version (the
+    change card shows it, as for "Proposals get a review"), fixing the previous round's review."""
+    rnd = data.get("round") or {}
+    if not rnd.get("review"):
+        return
+    from dolly_core.rounds import review_notes
+    prev = (Review.objects.filter(project=job.project, item__changeset__job=job).order_by("-created", "-id").first()
+            or Review.objects.filter(project=job.project, pk=(job.params or {}).get("review")).first())
+    for item in items:
+        Review.objects.create(project=job.project, target=job.target, blend_hash=item.new_hash, item=item, fix_of=prev,
+                              notes=review_notes(rnd.get("fixes") or []), renders=rnd.get("renders") or {},
+                              ai=rnd["review"])
+
+
+def rounds_of(project, target) -> list[dict]:
+    """The fix-round jobs on a target, newest first: progress while they run, and each round's change and review."""
+    from jobs.models import Job
+    out = []
+    for j in Job.objects.filter(project=project, type="character.rounds", target=target).order_by("-created")[:5]:
+        p, res = j.params or {}, j.result or {}
+        rows = []
+        for r in Review.objects.filter(item__changeset__job=j).select_related("item").order_by("created", "id"):
+            rows.append({"review": r.id, "item": r.item_id, "state": r.item.state, "verdict": (r.ai or {}).get("verdict"),
+                         "scores": (r.ai or {}).get("scores") or {}, "summary": r.item.summary})
+        out.append({"job": j.id, "status": j.status, "message": j.last_message, "progress": j.progress, "created": j.created,
+                    "review": p.get("review"), "focus": p.get("focus") or [], "cap": p.get("cap") or {},
+                    "stopped": res.get("stopped"), "stopped_text": res.get("stopped_text"), "error": j.error,
+                    "cost_usd": float(j.cost_usd) if j.cost_usd is not None else None, "rounds": rows})
+    return out

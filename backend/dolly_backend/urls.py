@@ -69,6 +69,7 @@ urlpatterns = [
     path("api/projects/<slug:slug>/reviews/", prod.reviews),
     path("api/projects/<slug:slug>/reviews/<int:review_id>/approve/", prod.review_approve),
     path("api/projects/<slug:slug>/reviews/<int:review_id>/fix/", prod.review_fix),
+    path("api/projects/<slug:slug>/reviews/<int:review_id>/rounds/", prod.review_rounds),
     path("api/helper/pair/", helper.pair),
     path("api/projects/<slug:slug>/checkout/", helper.checkout),
     path("api/projects/<slug:slug>/uploads/", helper.upload_url),

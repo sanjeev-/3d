@@ -13,14 +13,20 @@ def from_proposal(job: Job, data: dict) -> Changeset:
     cs, created = Changeset.objects.get_or_create(
         job=job, defaults={"project": job.project, "target": job.target, "summary": data.get("summary", ""),
                            "base_revision": (job.params or {}).get("base_revision")})
-    if created:
-        for it in data.get("items", []):
-            ChangesetItem.objects.create(changeset=cs, path=it["path"], old_hash=it["old"], new_hash=it["new"],
-                                         summary=it.get("summary", ""), steps=it.get("steps", []),
-                                         preview_before=it.get("preview_before", ""),
-                                         preview_after=it.get("preview_after", ""))
-        from production.review import start_proposal_review
-        for item in cs.items.all():
+    rounds = job.type == "character.rounds"                 # fix rounds: every round's proposal joins the changeset
+    if created or rounds:
+        new = [ChangesetItem.objects.create(changeset=cs, path=it["path"], old_hash=it["old"], new_hash=it["new"],
+                                            summary=it.get("summary", ""), steps=it.get("steps", []),
+                                            preview_before=it.get("preview_before", ""),
+                                            preview_after=it.get("preview_after", ""))
+               for it in data.get("items", [])]
+        if rounds and not created and cs.status != Changeset.Status.OPEN:
+            cs.status = Changeset.Status.OPEN
+            cs.save(update_fields=["status"])
+        from production.review import on_round_proposal, start_proposal_review
+        if rounds:
+            on_round_proposal(job, new, data)
+        for item in new:
             start_motion(item, job)
             start_proposal_review(item, job)
     return cs

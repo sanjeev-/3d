@@ -340,3 +340,28 @@ def change_motion(project, target, params):
         raise ValueError(f"no motion preview for {path}")
     inputs = dict(inputs, **{path: item.old_hash or item.new_hash})
     return {"target": path, "inputs": inputs, "old": item.old_hash, "new": item.new_hash}
+
+
+def character_rounds(project, target, params):
+    """character.rounds: fix rounds on a base model or a character, from a finished review of its current version.
+    params: review (its id), focus (aspects; empty = all), rounds (default 3), cap {gpu_minutes, usage_usd}."""
+    from dolly_core.rounds import ASPECTS, in_focus, normalise_cap
+    from .models import Review
+    from .review import blend_of, inputs_for_target, kind_label, name_of, refs_for
+    r = Review.objects.filter(project=project, pk=params.get("review"), target=target).first()
+    if r is None or not (r.ai or {}).get("verdict"):
+        raise ValueError("Start the rounds from a finished review of this file.")
+    files = files_at(project)
+    path = blend_of(target)
+    if files.get(path) != r.blend_hash:
+        raise ValueError("The file changed since this review; review the current version first.")
+    focus = [a for a in (params.get("focus") or []) if a in ASPECTS]
+    if not in_focus(r.ai, focus):
+        raise ValueError("That review has no issues in the chosen focus.")
+    cap = normalise_cap(params.get("cap"), params.get("rounds") or 3)
+    _, _, store, _, entry = _resolve(project, target)
+    params.update(focus=focus, cap=cap, rounds=cap["rounds"], base_revision=project.head_revision, blend_hash=r.blend_hash)
+    return {"target": path, "inputs": inputs_for_target(files, target), "start_review": {"id": r.id, "ai": r.ai},
+            "focus": focus, "cap": cap, "kind_label": kind_label(target), "spec": entry["spec"],
+            "style_guide": style_guide(files, store), "provider": params.get("provider") or {"kind": "claude_code"},
+            "refs": refs_for(files, target), "name": name_of(target)}

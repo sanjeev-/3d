@@ -1030,8 +1030,9 @@ def reviews(request, slug):
     current = files.get(blend_of(target))
     rows = [dict(review_dict(r), current=r.blend_hash == current)
             for r in Review.objects.filter(project=p, target=target).select_related("render_job", "ai_job", "approved_by")[:20]]
-    from .review import history
-    return Response({"target": target, "current": current, "reviews": rows, "history": history(p, target, current)},
+    from .review import history, rounds_of
+    return Response({"target": target, "current": current, "reviews": rows, "history": history(p, target, current),
+                     "rounds": rounds_of(p, target)},
                     status=status.HTTP_201_CREATED if request.method == "POST" else status.HTTP_200_OK)
 
 
@@ -1061,6 +1062,24 @@ def review_fix(request, slug, review_id):
         job = start_job(p, "agent.character", user=request.user, target=r.target, provider=provider.get("kind", ""),
                         params={"instructions": text, "provider": provider, "review": r.id})
     except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
+def review_rounds(request, slug, review_id):
+    """{"focus": [aspects], "rounds"?: 3, "cap"?: {"gpu_minutes", "usage_usd"}, "provider"?}: fix rounds from this
+    review, on Modal with nothing needed from the Mac. Each round arrives as a change with its own review."""
+    from .models import Review
+    p = project_for(request, slug)
+    r = get_object_or_404(Review, project=p, pk=review_id)
+    provider = request.data.get("provider") or {"kind": "claude_code"}
+    try:
+        job = start_job(p, "character.rounds", user=request.user, target=r.target, provider=provider.get("kind", ""),
+                        params={"review": r.id, "focus": list(request.data.get("focus") or []),
+                                "rounds": request.data.get("rounds") or 3, "cap": request.data.get("cap") or {},
+                                "provider": provider})
+    except (ValueError, TypeError) as err:
         return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
     return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
 

@@ -31,6 +31,7 @@ JOB_TYPES: Dict[str, tuple[str, str]] = {
     "perf.capture": ("dolly-workers", "perf_capture"),
     "perf.apply": ("dolly-workers", "perf_apply"),
     "perf.retarget": ("dolly-workers", "perf_retarget"),
+    "character.rounds": ("dolly-workers", "character_rounds"),
     "render.shot": ("dolly-workers", "render_shot"),
     "review.render": ("dolly-workers", "review_render"),
     "review.ai": ("dolly-workers", "review_ai"),

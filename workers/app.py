@@ -298,6 +298,49 @@ def review_render(job_id: str, target: str, inputs: dict, turntable_frames: int 
                                       turntable_frames=turntable_frames, walk_frames=walk_frames)
 
 
+@app.function(image=blender, secrets=[AWS], gpu=["L4", "A10G", "L40S"], timeout=7200)
+def rounds_renders(target: str, inputs: dict) -> dict:
+    """One fix round's review renders (character_rounds calls this; no job of its own)."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.review import run_review_renders
+
+    class Quiet:
+        def emit(self, *a, **k): pass
+        def heartbeat(self, *a, **k): pass
+        def inbox(self): return []
+    return run_review_renders(reporter=Quiet(), store=store_from_env(), target=target, inputs=inputs)
+
+
+@app.function(image=blender, secrets=[AWS, ANTHROPIC, OPENAI, CLAUDE_OAUTH], cpu=2.0, memory=4096, timeout=8 * 3600,
+              env={"DOLLY_REMOTE_RENDER": "1"})
+def character_rounds(job_id: str, target: str, inputs: dict, start_review: dict, focus: list, cap: dict, kind_label: str,
+                     spec: dict, style_guide: str = "", provider: dict | None = None, refs: list | None = None, name: str = ""):
+    """Fix rounds overnight: fix agent -> review renders (rounds_renders, GPU) -> AI review -> the next round, until
+    the reviewer says it reads as human, the focus scores stop improving, or a cap. Each round is a proposal."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.events import job
+    from dolly_worker.rounds import run_rounds
+    with job(job_id, target=target) as r:
+        r.result = run_rounds(reporter=r, store=store_from_env(), target=target, inputs=inputs, start_review=start_review,
+                              focus=focus, cap=cap, kind_label=kind_label, spec=spec, style_guide=style_guide,
+                              provider=provider, refs=refs, name=name,
+                              renders=lambda t, ins, beat: _wait(rounds_renders.spawn(t, ins), beat, r))
+
+
+def _wait(call, beat, reporter, every: int = 60):
+    """A spawned call's result, with a heartbeat (and a cancel check) every minute while it runs."""
+    try:
+        while True:
+            try:
+                return call.get(timeout=every)
+            except TimeoutError:
+                reporter.inbox()                              # raises Cancelled when asked to stop
+                beat()
+    except BaseException:
+        call.cancel()                                         # don't leave a GPU rendering for nobody
+        raise
+
+
 @app.function(image=blender, secrets=[AWS, ANTHROPIC, CLAUDE_OAUTH], timeout=1800)
 def review_ai(job_id: str, images: dict, refs: list, name: str, notes: str = ""):
     """Claude reviews the renders against the references and the vision's "reads as human" bar."""

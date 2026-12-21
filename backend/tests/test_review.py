@@ -143,3 +143,62 @@ def test_review_history_and_style_status(setup, spawned, store):
     up(b"BLENDER v3")                                    # a new version: no longer the approved one, not reviewed
     base = c.get("/api/projects/poc/style/").json()["base_models"][0]["review"]
     assert not base["approved_current"] and not base["reviewed_current"] and base["latest_verdict"] == "reads_as_human"
+
+
+def test_fix_rounds_overnight_each_round_a_reviewed_change(setup, spawned, store):
+    c, p, _ = setup
+    rid = _reviewed_base(c, store, spawned, {"motion": 3, "feet_contact": 4, "face": 6})
+    assert c.post(f"/api/projects/poc/reviews/{rid}/rounds/", {"focus": ["face"]}, format="json").status_code == 400   # no face issues
+    assert c.post(f"/api/projects/poc/reviews/{rid}/rounds/", {"focus": ["motion"], "cap": {"gpu_minutes": 0}}, format="json").status_code == 400
+    r = c.post(f"/api/projects/poc/reviews/{rid}/rounds/", {"focus": ["motion", "feet_contact", "nonsense"], "rounds": 3,
+                                                           "cap": {"gpu_minutes": 45, "usage_usd": 12}}, format="json")
+    assert r.status_code == 201, r.json()
+    call = spawned[-1]
+    assert call["fn"] == "character_rounds" and call["target"] == "style/base/adult.blend"
+    assert call["focus"] == ["motion", "feet_contact"] and call["cap"] == {"rounds": 3, "gpu_minutes": 45.0, "usage_usd": 12.0}
+    assert call["start_review"]["id"] == rid and call["start_review"]["ai"]["issues"][0]["what"] == "knees stay bent"
+    assert call["kind_label"] == "base model" and call["name"] == "Adult (base model)" and all(k.startswith("style/") for k in call["inputs"])
+    job = Job.objects.get(type="character.rounds")
+    assert job.status == "queued"
+    rounds = c.get("/api/projects/poc/reviews/?target=style/base/adult").json()["rounds"]
+    assert rounds[0]["job"] == job.id and rounds[0]["focus"] == ["motion", "feet_contact"] and rounds[0]["rounds"] == []
+    apply_event(ev(job, 1, "heartbeat", message="Round 1 of 3: rendering", progress=0.2))
+    assert c.get("/api/projects/poc/reviews/?target=style/base/adult").json()["rounds"][0]["message"] == "Round 1 of 3: rendering"
+    p.refresh_from_db()
+    old = files_at(p)["style/base/adult.blend"]
+    news = [store.put_bytes(f"BLENDER base round {n}".encode()) for n in (1, 2)]
+    for n, (new, motion) in enumerate(zip(news, (5, 7)), 1):
+        rv = {"verdict": "close", "summary": f"Round {n} better.", "scores": {"motion": motion, "feet_contact": 5, "face": 6},
+              "issues": [], "strengths": []}
+        apply_event(ev(job, 1 + n, "proposal", summary=f"Round {n}: straighter knees", message=f"Round {n} of 3: ready for review",
+                       items=[{"path": "style/base/adult.blend", "old": old, "new": new, "summary": f"Round {n}: straighter knees"}],
+                       round={"n": n, "fixes": [{"aspect": "motion", "what": "knees stay bent"}], "focus_score": motion,
+                              "renders": {"stills": {"turntable": ["t"]}, "videos": {"walk": "w"}}, "review": rv}))
+    apply_event(ev(job, 4, "done", rounds=[{"round": 1}, {"round": 2}], stopped="no_improvement",
+                   stopped_text="the focus scores stopped improving", gpu_seconds=1200, cost_usd=4.5))
+    job.refresh_from_db()
+    assert job.status == "waiting_approval" and float(job.cost_usd) == 4.5
+    # both rounds are changes on one changeset, each with its own review (round 2 fixes round 1's), none re-rendered
+    cs = job.changeset
+    items = list(cs.items.order_by("id"))
+    assert [i.new_hash for i in items] == news and all(i.old_hash == old for i in items)
+    revs = [Review.objects.get(item=i) for i in items]
+    assert [r.fix_of_id for r in revs] == [rid, revs[0].id] and revs[1].ai["scores"]["motion"] == 7
+    assert not any(x["fn"] == "review_render" and x["inputs"]["style/base/adult.blend"] in news for x in spawned)
+    card = c.get("/api/projects/poc/changesets/?target=style/base/adult").json()[0]
+    assert [i["review"]["state"] for i in card["items"]] == ["reviewed", "reviewed"]
+    assert {"aspect": "motion", "before": 5, "after": 7} in card["items"][1]["review"]["scores"]
+    got = c.get("/api/projects/poc/reviews/?target=style/base/adult").json()
+    rd = got["rounds"][0]
+    assert rd["stopped_text"] == "the focus scores stopped improving" and rd["status"] == "waiting_approval"
+    assert [x["review"] for x in rd["rounds"]] == [r.id for r in revs] and rd["rounds"][1]["scores"]["motion"] == 7
+    # approve round 2: the base model becomes it, and round 1 conflicts
+    assert c.post(f"/api/changeset-items/{items[1].id}/approve/").status_code == 200
+    p.refresh_from_db()
+    assert files_at(p)["style/base/adult.blend"] == news[1]
+    c.post(f"/api/changeset-items/{items[0].id}/approve/")
+    items[0].refresh_from_db()
+    assert items[0].state == "conflict"
+    # the budget counts the rounds' GPU time
+    from jobs.budget import extra_gpu_hours
+    assert extra_gpu_hours(job) == 1200 / 3600

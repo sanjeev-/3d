@@ -17,8 +17,13 @@ type ReviewRow = {
   ai: { verdict?: "reads_as_human" | "close" | "not_yet"; summary?: string; scores?: Record<string, number>; issues?: Issue[]; strengths?: string[] };
 };
 type HistoryPoint = { review: number; blend_hash: string; created: string; verdict: Verdict; scores: Record<string, number>; approved: boolean; current: boolean };
-type Data = { target: string; current: string | null; reviews: ReviewRow[]; history: HistoryPoint[] };
+type RoundRow = { review: number; item: number; state: "pending" | "approved" | "rejected" | "conflict"; verdict: Verdict; scores: Record<string, number>; summary: string };
+type RoundsJob = { job: string; status: string; message: string; progress: number | null; created: string; review: number; focus: string[];
+  cap: { rounds?: number; gpu_minutes?: number; usage_usd?: number }; stopped: string | null; stopped_text: string | null; error: string;
+  cost_usd: number | null; rounds: RoundRow[] };
+type Data = { target: string; current: string | null; reviews: ReviewRow[]; history: HistoryPoint[]; rounds: RoundsJob[] };
 const BUSY = ["rendering", "reviewing"];
+const RUNNING = ["queued", "running", "stuck"];
 const EXPR_ORDER = ["neutral", "smile", "talk", "blink", "surprise", "frown"];
 
 /** Review a base model (or a character): renders, the AI reviewer's notes, fixes you choose, and approval. */
@@ -29,7 +34,7 @@ export default function CharacterReview() {
   const qc = useQueryClient();
   useJobStream(true);
   const q = useQuery({ queryKey: ["reviews", slug, target], queryFn: () => api<Data>(`/projects/${slug}/reviews/?target=${encodeURIComponent(target)}`),
-    refetchInterval: (x) => (x.state.data?.reviews.some((r) => BUSY.includes(r.state)) ? 5000 : false) });
+    refetchInterval: (x) => (x.state.data?.reviews.some((r) => BUSY.includes(r.state)) || x.state.data?.rounds?.some((j) => RUNNING.includes(j.status)) ? 5000 : false) });
   const [notes, setNotes] = useState("");
   const start = useMutation({ mutationFn: () => api<Data>(`/projects/${slug}/reviews/`, { json: { target, notes } }),
     onSuccess: (d) => { qc.setQueryData(["reviews", slug, target], d); setNotes(""); setSel(null); } });
@@ -65,6 +70,7 @@ export default function CharacterReview() {
       </section>
 
       {d.history.length > 1 && <ScoreHistory points={d.history} onPick={(id) => { setSel(id); setCmp(null); }} />}
+      {(d.rounds ?? []).length > 0 && <Rounds runs={d.rounds} reviews={d.reviews} onOpen={(id) => { setSel(id); setCmp(null); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
       {!r ? <p className="muted">No reviews yet.</p> : <>
         <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 14, flexWrap: "wrap" }}>
           <select className="select" value={r.id} onChange={(e) => setSel(+e.target.value)} aria-label="Review">
@@ -86,6 +92,7 @@ export default function CharacterReview() {
         {r.ai.summary && <Verdict r={r} />}
         <Media slug={slug} r={r} other={other} />
         {r.ai.issues && <Issues slug={slug} r={r} target={target} onDone={() => qc.invalidateQueries({ queryKey: ["changesets"] })} />}
+        {r.ai.issues && r.ai.issues.length > 0 && r.current && <RunRounds slug={slug} r={r} target={target} busy={(d.rounds ?? []).some((j) => RUNNING.includes(j.status))} />}
         {r.ai.verdict && r.current && !r.approved_by && <Approve slug={slug} r={r} target={target} />}
       </>}
       <div style={{ marginTop: 24 }}><Review slug={slug} target={target} /></div>
@@ -182,6 +189,100 @@ function Issues({ slug, r, target, onDone }: { slug: string; r: ReviewRow; targe
       {(fix.error as Error | null) && <p className="error">{(fix.error as Error).message}</p>}
       {fix.isSuccess && <p className="muted" style={{ fontSize: 13 }}>The agent is working; its change appears below for review. Then review the new version.</p>}
       <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>Target: {target}</p>
+    </section>
+  );
+}
+
+const STATE_LABEL: Record<RoundRow["state"], string> = { pending: "waiting for you", approved: "approved", rejected: "rejected", conflict: "conflict (another round was approved)" };
+const mean = (s: Record<string, number>, focus: string[]) => {
+  const v = (focus.length ? focus : Object.keys(s)).map((a) => s[a]).filter((x): x is number => typeof x === "number");
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+};
+
+/** Fix rounds overnight: on Modal, with nothing needed from the Mac. Each round, an agent fixes this review's issues
+ *  in the focus (then the last round's), the result is rendered and reviewed; every round is a change to decide on. */
+function RunRounds({ slug, r, target, busy }: { slug: string; r: ReviewRow; target: string; busy: boolean }) {
+  const qc = useQueryClient();
+  const budget = useBudget(slug).data;
+  const aspects = Array.from(new Set((r.ai.issues ?? []).map((i) => i.aspect)));
+  const [focus, setFocus] = useState<string[]>(aspects);
+  const [rounds, setRounds] = useState(3);
+  const [gpu, setGpu] = useState(60);
+  const [usage, setUsage] = useState(20);
+  const m = useMutation({ mutationFn: () => api(`/projects/${slug}/reviews/${r.id}/rounds/`, { json: { focus, rounds, cap: { gpu_minutes: gpu, usage_usd: usage } } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["reviews", slug, target] }) });
+  const num = (v: number, set: (n: number) => void, min: number, max: number, label: string, step = 1) =>
+    <input className="input" type="number" min={min} max={max} step={step} value={v} aria-label={label} style={{ width: 84 }}
+      onChange={(e) => set(Math.max(min, Math.min(max, +e.target.value || min)))} />;
+  return (
+    <section className="panel" style={{ padding: 16, marginBottom: 20 }}>
+      <span className="label">FIX ROUNDS OVERNIGHT</span>
+      <p className="muted" style={{ fontSize: 13, margin: "2px 0 12px" }}>Runs on Modal with the Mac closed. Each round, Claude Code fixes the issues in the focus (round 1 from this
+        review, then from the last round's), and the result is rendered and reviewed. It stops early when the reviewer says it reads as human, when the
+        focus scores stop improving, or at a cap. Every round arrives as a change with its review: approve at most one.</p>
+      <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
+        <span className="mono" style={{ fontSize: 12 }}>FOCUS</span>
+        {aspects.map((a) => (
+          <label key={a} style={{ fontSize: 13, display: "flex", gap: 4, alignItems: "center", textTransform: "capitalize" }}>
+            <input type="checkbox" checked={focus.includes(a)} onChange={(e) => setFocus(e.target.checked ? [...focus, a] : focus.filter((x) => x !== a))} />
+            {a.replace(/_/g, " ")}</label>
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
+        <label className="mono" style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>ROUNDS {num(rounds, setRounds, 1, 10, "Rounds")}</label>
+        <label className="mono" style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>GPU MINUTES AT MOST {num(gpu, setGpu, 5, 600, "GPU minutes cap", 5)}</label>
+        <label className="mono" style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>PLAN USAGE AT MOST ${num(usage, setUsage, 1, 200, "Plan usage cap (dollars)")}</label>
+        <span style={{ flex: 1 }} />
+        <button className="btn btn-primary" disabled={!focus.length || m.isPending || busy}
+          title={busy ? "Fix rounds are already running on this file" : undefined}
+          onClick={() => okToSpend(budget, "fix rounds (an agent, and review renders on a GPU, each round)") && m.mutate()}>
+          {m.isPending ? "Starting…" : `Run ${rounds} fix round${rounds === 1 ? "" : "s"}`}</button>
+      </div>
+      <p className="muted" style={{ fontSize: 12, margin: "10px 0 0" }}>About $0.15–0.25 of GPU per round for the review renders, plus the agent's and the reviewer's plan usage.</p>
+      {(m.error as Error | null) && <p className="error" style={{ margin: "8px 0 0" }}>{(m.error as Error).message}</p>}
+    </section>
+  );
+}
+
+function Rounds({ runs, reviews, onOpen }: { runs: RoundsJob[]; reviews: ReviewRow[]; onOpen: (review: number) => void }) {
+  const start = (j: RoundsJob) => reviews.find((x) => x.id === j.review);
+  return (
+    <section className="panel" style={{ padding: 16, marginBottom: 20 }}>
+      <span className="label">FIX ROUNDS</span>
+      {runs.map((j) => {
+        const s0 = start(j) ? mean(start(j)!.ai.scores ?? {}, j.focus) : null;
+        const running = RUNNING.includes(j.status);
+        return (
+          <div key={j.job} style={{ borderTop: "var(--hairline)", paddingTop: 10, marginTop: 10 }}>
+            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              <span className="mono" style={{ fontSize: 12 }}>{new Date(j.created).toLocaleString()} · focus {j.focus.length ? j.focus.map((a) => a.replace(/_/g, " ")).join(", ") : "all"}
+                {j.cap.rounds ? ` · up to ${j.cap.rounds} rounds` : ""}</span>
+              {running ? <span className="chip"><span className="dot ink pulse" />{j.message || "Queued"}</span>
+                : j.status === "failed" ? <span className="chip"><span className="dot" />Failed</span>
+                : <span className="chip"><span className="dot ink" />Stopped: {j.stopped_text ?? j.stopped ?? "done"}</span>}
+              {j.cost_usd != null && !running && <span className="muted" style={{ fontSize: 12 }}>plan usage ${j.cost_usd.toFixed(2)}</span>}
+            </div>
+            {j.error && <p className="error" style={{ fontSize: 13 }}>{j.error}</p>}
+            {j.rounds.length > 0 && <table className="table rounds-table" style={{ marginTop: 8 }}><tbody>
+              {j.rounds.map((x, i) => {
+                const s = mean(x.scores, j.focus), prev = i ? mean(j.rounds[i - 1].scores, j.focus) : s0;
+                const delta = s != null && prev != null ? s - prev : null;
+                return (
+                  <tr key={x.review}>
+                    <td className="mono" style={{ width: 80 }}>Round {i + 1}</td>
+                    <td style={{ width: 150 }}>{VERDICT[x.verdict] ?? "—"}</td>
+                    <td className="mono" style={{ width: 150 }}>focus {s != null ? s.toFixed(1) : "—"}{delta ? <span className={delta < 0 ? "worse" : undefined}> ({delta > 0 ? "+" : "−"}{Math.abs(delta).toFixed(1)})</span> : null}</td>
+                    <td style={{ whiteSpace: "normal" }}>{x.summary}</td>
+                    <td style={{ width: 200 }} className="muted">{STATE_LABEL[x.state]}</td>
+                    <td style={{ width: 110 }}><button className="btn btn-text" onClick={() => onOpen(x.review)}>Open review</button></td>
+                  </tr>
+                );
+              })}
+            </tbody></table>}
+            {j.rounds.length > 0 && <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>Decide on each round in Changes below; approving one makes the others conflict.</p>}
+          </div>
+        );
+      })}
     </section>
   );
 }

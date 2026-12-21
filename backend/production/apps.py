@@ -18,4 +18,4 @@ class ProductionConfig(AppConfig):
                          "perf.apply": builders.perf_apply, "perf.retarget": builders.perf_retarget,
                          "render.shot": builders.render_shot,
                          "review.render": builders.review_render, "review.ai": builders.review_ai,
-                         "change.motion": builders.change_motion})
+                         "change.motion": builders.change_motion, "character.rounds": builders.character_rounds})

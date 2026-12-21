@@ -280,6 +280,7 @@ input[type=range] { accent-color: var(--ink); }
 .score-history-name { font-size: 13px; text-transform: capitalize; color: var(--graphite); }
 .score-history-value { color: var(--ink); }
 .score-history-value .worse { font-weight: 700; }
+.rounds-table .worse { font-weight: 700; }
 .score-history svg { overflow: visible; display: block; }
 
 /* character voice */
