@@ -20,32 +20,19 @@ created automatically).
 
 ## Ready (top first)
 
-1. **Overnight fix rounds (runs on Modal with the Mac closed).** On a base model's or character's Review page: "Run
-   fix rounds" with a focus (e.g. the walk), a number of rounds (default 3) and a cap (rounds and plan usage / GPU
-   minutes). One new Modal function (`character_rounds` in workers/app.py) does the whole loop itself, so it needs
-   nothing from the Mac: fix agent (`run_agent_job`, kind `character_fix`, instructions from the latest review's
-   issues in the focus) -> review renders (`run_review_renders`) -> AI review (`run_ai_review`) -> next round from
-   that review, stopping early when the verdict is "approved", when scores stop improving for the focus aspects, or
-   at the cap. Every round's file is a *proposal* (nothing is applied): the job emits one proposal per round with its
-   review attached (reuse "Proposals get a review"'s card), so in the morning the filmmaker compares the rounds and
-   approves at most one (approving one makes the others conflict, as today). Events queue in SQS until the Mac's
-   consumer reads them, so check the FIFO queue's retention covers a night (document it). Django: a
-   `character.rounds` job type, builder, done handler that creates the Review rows; frontend: the form, progress
-   ("round 2 of 3: rendering"), and the results. Tests with the agent, renders and review faked (no Modal); a
-   workers-side unit test of the loop's stopping rules with fakes. Backend + workers + frontend + tests.
-2. **Realism issues across versions.** On a base model's or character's Review page, match the AI reviewer's issues
+1. **Realism issues across versions.** On a base model's or character's Review page, match the AI reviewer's issues
    between consecutive reviewed versions (same aspect and where, similar wording) and show each as *fixed*,
    *still there* or *new*, so an agent's "fixed" claim is checked against the next review, not its own report. Also
    on the change card's "Review of this version" (from 2026-12-20). From existing Review rows; no model calls.
    Backend + frontend + tests.
-3. **Dialogue by character, with its voice.** A Dialogue page (or a tab on each character): every line the script
+2. **Dialogue by character, with its voice.** A Dialogue page (or a tab on each character): every line the script
    gives the character, in script order, with the shot it falls in, the voice it would use (`character.json` voice
    and its readiness) and any recorded take already uploaded for that shot (performance.json audio items). Nothing
    is generated: it shows what is ready and what is missing. Backend endpoint + page + tests.
-4. **Shot notes and approvals.** VISION.md's "shot-level notes and approvals, so nothing slips": notes on a shot
+3. **Shot notes and approvals.** VISION.md's "shot-level notes and approvals, so nothing slips": notes on a shot
    (who, when, open or resolved), shown in the shot workspace and counted on the Board, and an explicit "approve this
    shot" that records who approved which version (cleared when the shot file changes). Backend + frontend + tests.
-5. **Style settings, the Blender side.** Animate on twos (`on_twos`, plumbed on 2026-12-20; the worker ignores it):
+4. **Style settings, the Blender side.** Animate on twos (`on_twos`, plumbed on 2026-12-20; the worker ignores it):
    hold every other frame in `render_frames.py` (render the odd frames and repeat each, or step the scene's time;
    audio stays at 24 fps), so a 48-frame shot renders 24 unique frames. Variable line thickness (Style setting): make
    the cel outline's width vary (e.g. by distance and by the line's angle to the camera) when the setting is on, with
@@ -63,6 +50,7 @@ created automatically).
 - Fixing the OpenAI key (`dolly-openai` Modal secret): only you can.
 
 ## Done
+- 2026-12-21 · `0217a49` · **Overnight fix rounds.** Review page → Run fix rounds (focus, rounds, caps): agent → review renders → AI review per round in one Modal call; each round a reviewed change, approve one. Needs `modal deploy` (`character_rounds`, `rounds_renders`).
 - 2026-12-21 · `48d25ea` · **Body mocap onto the rig.** Make keyframes on a body reference (planted feet, root travel, rig proportions; unseen limbs left alone), Apply as a reviewed change. Needs `modal deploy` (new `perf_retarget`, rig JSON in the image).
 - 2026-12-20 · `627e39c` · **Proposals from the script (characters and sets).** Characters and Sets list what the script needs, quoting its lines, with Approve (spec only) and Dismiss/Restore.
 - 2026-12-20 · `1a309cb` · **Proposals get a review.** An agent's fix from a review is rendered and AI-reviewed before you look; the change card shows verdict and scores before → after. Setting in Meta (default on).
