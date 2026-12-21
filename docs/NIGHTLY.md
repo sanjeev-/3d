@@ -20,13 +20,28 @@ created automatically).
 
 ## Ready (top first)
 
-1. **Style settings, the Blender side.** Animate on twos (`on_twos`, plumbed on 2026-12-20; the worker ignores it):
-   hold every other frame in `render_frames.py` (render the odd frames and repeat each, or step the scene's time;
-   audio stays at 24 fps), so a 48-frame shot renders 24 unique frames. Variable line thickness (Style setting): make
-   the cel outline's width vary (e.g. by distance and by the line's angle to the camera) when the setting is on, with
-   no change at all when it is off (default). Verify with `workers/nightly.py`: render a few frames of
-   `scenes/sh010/sh010.blend` and a base model both ways and look at them; add worker tests. Don't choose a default
-   thickness or look: keep today's outline exactly when the setting is off.
+1. **Motion check: foot slide and knee pops, measured.** VISION.md's realism bar ("no foot sliding, no stiff joints,
+   no popping") and milestone 2 ("review tools that prove it shot by shot"). A Blender script
+   (`core/src/dolly_core/blender/motion_check.py`) that evaluates a rig's animation frame by frame (world positions of
+   the feet, knees, hands, hips): foot contacts (low and still), how far each planted foot slides (mm), knee and elbow
+   angle jumps between frames, IK flips (a knee bending backwards), and hips travel. Run it inside `review.render`
+   on the walk (and on a shot's character for `perf.apply` body changes), store the numbers with the Review, and show
+   them on the Review page beside the AI scores and on the change card ("left foot slides 14 mm at frame 40").
+   Report only. Verify with `workers/nightly.py::script`: the base walk on `style/base/male.blend` and the synthetic
+   walk keyed by `apply_body.py` (zero slide) must come out as expected; worker tests with real Blender.
+2. **Body keyframes: tune before Apply.** Body mocap (2026-12-21) applies a fixed retarget. In the Performance panel,
+   before Apply: trim (first/last captured frame), smoothing strength, foot locking on/off, and a stick-figure
+   preview of the plan (an SVG of the targets from the side and front, scrubbable), so the transfer is checked and
+   tuned before anything is keyed. `perf.retarget` takes the options and records them with keys.json. Technical
+   settings only (no look or performance choices). Core + backend + frontend + tests with synthetic captures; verify
+   one tuned plan on `style/base/male.blend` with `::script`.
+3. **A camera set-up from the script's own shot marks.** VISION.md's "propose → approve everywhere: … a camera
+   set-up". When a shot's lines carry a size or angle (`MEDIUM WIDE, LOW:`, `CLOSE ON VIKTOR`), propose a camera that
+   frames the shot's characters that way (lens and distance from the size, height from the angle, aimed at who the
+   mark names; neutral eye-level medium when the script is silent, marked as a guess), as a reviewable change to the
+   shot file, never applied without approval. Deterministic (`dolly_core`), a bpy script that places the camera on a
+   copy, and a "Propose camera from the script" button in the shot editor. Verify on Modal: render sh010 through the
+   proposed camera with `::render`/`::script` and look; tests for the size/angle parsing and placement maths.
 
 ## Not overnight (needs the Mac or a decision)
 
@@ -34,10 +49,17 @@ created automatically).
   turnarounds): Dolly runs those itself on Modal (overnight fix rounds, once built), not the code routine, which is
   read-only on project files.
 - Look decisions (how thick the lines are by default, a material's shadow push): the owner's.
+- **Variable line thickness (the Blender side).** Needs a decision first: how much a line thickens and thins (by
+  distance, by its angle to the camera). Findings (2026-12-21): character outlines are *ASW Outline OffsetOnly*
+  geometry-nodes shells ("… out" objects) whose Thickness input can read a per-vertex attribute, and the group has
+  its own Camera / Enable Distance Scaling inputs (Camera is empty in today's files); sets use inverted-hull Solidify
+  (and Displace) modifiers. With the amounts chosen, the routine can build it (a weight attribute before each outline,
+  only when the setting is on) and verify it on sh010 and a base model.
 - Scrivener snapshot before Save to Scrivener (needs a real snapshot's on-disk format from your Scrivener).
 - Fixing the OpenAI key (`dolly-openai` Modal secret): only you can.
 
 ## Done
+- 2026-12-21 · `8d0678d` · **Style settings: animate on twos (the Blender side).** Shot renders on twos render every other frame and hold each for two; sound untouched. Needs `modal deploy`. (Variable line thickness parked: a look decision.)
 - 2026-12-21 · `f2dc188` · **Shot notes and approvals.** Notes (open/resolved) and Approve this shot (cleared when the file changes) in the shot workspace; counted on the Board; listed in What changed.
 - 2026-12-21 · `a65db20` · **Dialogue by character.** Character page → Dialogue: every line in script order with its shot, the voice and its readiness, and recorded takes (heard or not).
 - 2026-12-21 · `f76da37` · **Realism issues across versions.** Review page tags each issue still there / new against the previous review and lists what was fixed; the change card shows the same.
