@@ -19,6 +19,6 @@ def test_review_renders_of_a_base_model(tmp_path):
     inputs = {"style/base/male.blend": store.put_file(BASE)[0]}
     out = run_review_renders(reporter=Recorder(), store=store, target="style/base/male.blend", inputs=inputs,
                              turntable_frames=8, walk_frames=6)
-    assert out["report"]["height_m"] == pytest.approx(2.0, abs=0.02)
+    assert out["report"]["height_m"] == pytest.approx(2.0, abs=0.01)      # standing, in the rest pose
     assert set(out["videos"]) == {"turntable", "walk", "talk"} and len(out["stills"]["turntable"]) == 8
     assert set(out["expressions"]) == {"neutral", "smile", "talk", "blink", "surprise", "frown"}

@@ -9,27 +9,34 @@ ends the night early.
 Read `VISION.md` first: it says where Dolly is going and what matters most. Order this list by it, and when you add
 tasks, add ones that close its gaps (top of its gap list first).
 
-A task is eligible only if it can be done and tested in a cloud sandbox with just this repository: no Blender, no
-Modal, no AWS, no local Postgres data, no staged project files, and no creative decisions (see DOLLY.md section 3 and
-VISION.md: Dolly proposes, the filmmaker approves; nothing is created automatically).
+A task is eligible only if it can be done and verified from the cloud sandbox: this repository plus, when the
+routine's environment has a Modal token (MODAL_TOKEN_ID / MODAL_TOKEN_SECRET), real Blender 5.1.1 with a GPU and the
+real project files through `workers/nightly.py` (read its docstring): `workers/nightly.py::tests_start` / `::tests_result` run the
+worker tests, `::render` renders a project file at its current revision, `::script` runs a bpy script on one and
+returns what it wrote. Those are read-only: nothing at night commits a revision, writes project files, deploys
+(`modal deploy`), calls the live `dolly-workers` app or touches Modal secrets. Without the token, Blender work is not
+eligible. No creative decisions (DOLLY.md section 3, VISION.md: Dolly proposes, the filmmaker approves; nothing is
+created automatically).
 
 ## Ready (top first)
 
-1. **Body mocap onto the rig, part 1 (the maths, no Blender).** VISION.md: "body mocap must become keyframes on the
-   rig, not just reference". Body capture (`perf.capture`) already gives `capture.json`
-   (marionette/src/marionette/mocap.py: per frame, MediaPipe's 33 `world_pose` landmarks in hip-relative metres, x
-   right / y down / z depth, with visibility). Write `core/src/dolly_core/retarget.py`: capture frames + the rig
-   skeleton in `core/src/dolly_core/rigs/zen_base.json` (read its README) -> per-frame values for the controls the
-   base walk keys (`keyed_by_walk`): hips location and rotation, spine 2/3, neck and head rotations, and world
-   positions for the four IK targets and poles, in the rig's armature space and scaled to the rig's proportions (not
-   the performer's). Include: low-visibility landmarks filled from neighbours, smoothing that keeps contacts sharp,
-   foot planting (a foot that is near the ground and still is locked in place until it lifts, so nothing slides),
-   root motion from the planted feet, and a report (frames, dropped landmarks, contacts found). Test with synthetic
-   captures built by forward kinematics from known poses on this skeleton (a T-pose, a walk you synthesise): the
-   retarget must recover them within tolerances, planted feet must not move, and noisy input must come out smooth.
-   Also a `perf.retarget` job type and a "Make keyframes" button on a body take that produces the plan JSON (stored
-   as a blob), with the Blender side (`apply_body.py`: keying those controls, as a proposal) left as a clearly marked
-   daytime TODO. Core + backend + frontend + tests.
+1. **Body mocap onto the rig.** VISION.md: "body mocap must become keyframes on the rig, not just reference". Body
+   capture (`perf.capture`) already gives `capture.json` (marionette/src/marionette/mocap.py: per frame, MediaPipe's
+   33 `world_pose` landmarks in hip-relative metres, x right / y down / z depth, with visibility). Write
+   `core/src/dolly_core/retarget.py`: capture frames + the rig skeleton in `core/src/dolly_core/rigs/zen_base.json`
+   (read its README) -> per-frame values for the controls the base walk keys (`keyed_by_walk`): hips location and
+   rotation, spine 2/3, neck and head rotations, and world positions for the four IK targets and poles, in the rig's
+   armature space and scaled to the rig's proportions (not the performer's). Include: low-visibility landmarks filled
+   from neighbours, smoothing that keeps contacts sharp, foot planting (a foot that is near the ground and still is
+   locked in place until it lifts, so nothing slides), root motion from the planted feet, and a report (frames,
+   dropped landmarks, contacts found). Test with synthetic captures built by forward kinematics from known poses on
+   this skeleton (a T-pose, a walk you synthesise): the retarget must recover them within tolerances, planted feet
+   must not move, and noisy input must come out smooth. Also a `perf.retarget` job type and a "Make keyframes" button
+   on a body take that produces the plan JSON (stored as a blob), and `core/src/dolly_core/blender/apply_body.py`,
+   which keys those controls on a shot or character file (an `agent`-style proposal through `perf.apply`, nothing
+   applied without approval). Verify the Blender side with `workers/nightly.py::script` on `style/base/male.blend`:
+   key a synthetic walk capture onto it, render side views at several frames with `::render`-style previews inside
+   the script, and look at them (feet planted, no knee pops). Core + Blender script + backend + frontend + tests.
 2. **Overnight fix rounds (runs on Modal with the Mac closed).** On a base model's or character's Review page: "Run
    fix rounds" with a focus (e.g. the walk), a number of rounds (default 3) and a cap (rounds and plan usage / GPU
    minutes). One new Modal function (`character_rounds` in workers/app.py) does the whole loop itself, so it needs
@@ -55,16 +62,22 @@ VISION.md: Dolly proposes, the filmmaker approves; nothing is created automatica
 5. **Shot notes and approvals.** VISION.md's "shot-level notes and approvals, so nothing slips": notes on a shot
    (who, when, open or resolved), shown in the shot workspace and counted on the Board, and an explicit "approve this
    shot" that records who approved which version (cleared when the shot file changes). Backend + frontend + tests.
+6. **Style settings, the Blender side.** Animate on twos (`on_twos`, plumbed on 2026-12-20; the worker ignores it):
+   hold every other frame in `render_frames.py` (render the odd frames and repeat each, or step the scene's time;
+   audio stays at 24 fps), so a 48-frame shot renders 24 unique frames. Variable line thickness (Style setting): make
+   the cel outline's width vary (e.g. by distance and by the line's angle to the camera) when the setting is on, with
+   no change at all when it is off (default). Verify with `workers/nightly.py`: render a few frames of
+   `scenes/sh010/sh010.blend` and a base model both ways and look at them; add worker tests. Don't choose a default
+   thickness or look: keep today's outline exactly when the setting is off.
 
-## Not overnight (needs the Mac, Modal, Blender or a decision)
+## Not overnight (needs the Mac or a decision)
 
-- Realism work that needs Blender or renders (VISION.md gap 1): body mocap retargeting onto the rig, AI motion
-  tools, agent animation and cleanup passes, character turnarounds and motion tests, the AI realism reviewer on
-  real renders. These need a content routine on Modal (within the $100/month budget), not the code routine.
-- The Blender side of animate on twos and variable line thickness (needs Blender to verify).
+- Content work that should land in the project as proposals (agent fix passes, realism reviews of real renders,
+  turnarounds): Dolly runs those itself on Modal (overnight fix rounds, once built), not the code routine, which is
+  read-only on project files.
+- Look decisions (how thick the lines are by default, a material's shadow push): the owner's.
 - Scrivener snapshot before Save to Scrivener (needs a real snapshot's on-disk format from your Scrivener).
-- Anything that renders, runs Modal jobs, or edits .blend files.
-- Fixing the OpenAI key (`dolly-openai` Modal secret) and setting your Scrivener path: only you can.
+- Fixing the OpenAI key (`dolly-openai` Modal secret): only you can.
 
 ## Done
 - 2026-12-20 · `627e39c` · **Proposals from the script (characters and sets).** Characters and Sets list what the script needs, quoting its lines, with Approve (spec only) and Dismiss/Restore.

@@ -127,3 +127,5 @@ SPECTACULAR_SETTINGS = {"TITLE": "Dolly API", "VERSION": "0.1.0"}
 DOLLY_BUCKET = env("DOLLY_BUCKET", default="12thststudio-3d")
 DOLLY_PREFIX = env("DOLLY_PREFIX", default="dolly-dev/")
 DOLLY_AWS_PROFILE = env("DOLLY_AWS_PROFILE", default="dolly-dev")
+# write each project's current file list to S3 on every commit (for overnight work; tests turn it off)
+DOLLY_WRITE_MANIFESTS = env.bool("DOLLY_WRITE_MANIFESTS", default=True)

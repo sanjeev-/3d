@@ -93,7 +93,13 @@ def hold_pose_at(frame):
         pb.matrix_basis = pose[pb.name]
 
 
+if rig:                                    # height and framing from the rest pose, not wherever the walk starts
+    rig.data.pose_position = "REST"
+    bpy.context.view_layer.update()
 lo, hi = bounds()
+if rig:
+    rig.data.pose_position = "POSE"
+    bpy.context.view_layer.update()
 height = hi.z - lo.z
 centre = (lo + hi) / 2
 report["height_m"] = round(height, 3)

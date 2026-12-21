@@ -47,9 +47,17 @@ blender = (
     .pip_install("g2p_en==2.1.0", "numpy==1.26.4")
     .run_commands("python -c \"import nltk; [nltk.download(p, quiet=True) for p in ('averaged_perceptron_tagger_eng', 'cmudict')]\"")
     .env({"DOLLY_MARIONETTE_SRC": "/opt/marionette"})
-    .add_local_dir("../marionette/src/marionette", "/opt/marionette")
-    .add_local_python_source("dolly_worker", "dolly_core")
 )
+
+
+def with_code(image: modal.Image) -> modal.Image:
+    """Dolly's code, added last (mounted at startup, so code changes don't rebuild the image)."""
+    return (image.add_local_dir("../marionette/src/marionette", "/opt/marionette")
+            .add_local_python_source("dolly_worker", "dolly_core"))
+
+
+blender_base = blender                     # without Dolly's code: workers/nightly.py builds on it
+blender = with_code(blender_base)
 
 # body capture from video: MediaPipe pose + face landmarkers (official model files), ffmpeg for browser-playable video
 _MP = "https://storage.googleapis.com/mediapipe-models"

@@ -45,4 +45,36 @@ def commit(project: Project, files: Dict[str, str], message: str, author: str,
     locked.head_revision = n
     locked.save(update_fields=["head_revision"])
     project.head_revision = n
+    # after the transaction commits, not if it rolls back. A commit made without a store (tests, mostly) uses the
+    # environment's, unless manifests are turned off.
+    transaction.on_commit(lambda: _manifest_after_commit(store, project.slug, n, files))
     return rev
+
+
+def _manifest_after_commit(store, slug, n, files):
+    from django.conf import settings
+    if store is None:
+        if not settings.DOLLY_WRITE_MANIFESTS:
+            return
+        from dolly_core.config import store_from_env
+        try:
+            store = store_from_env()
+        except Exception:                                   # noqa: BLE001
+            return
+    write_manifest(store, slug, n, files)
+
+
+def manifest_key(store, slug: str) -> str:
+    return f"{store.prefix}manifests/{slug}.json"
+
+
+def write_manifest(store, slug: str, revision: int, files: Dict[str, str]) -> None:
+    """The project's current {path: hash} next to its blobs in S3, so work that can't reach Dolly's database (the
+    overnight routine, through workers/nightly.py on Modal) can open the real files at the current revision."""
+    import json
+    import logging
+    try:
+        store.s3.put_object(Bucket=store.bucket, Key=manifest_key(store, slug), ContentType="application/json",
+                            Body=json.dumps({"project": slug, "revision": revision, "files": files}).encode())
+    except Exception:                                       # noqa: BLE001 (a missing manifest only affects overnight work)
+        logging.getLogger(__name__).warning("could not write the manifest for %s", slug, exc_info=True)
