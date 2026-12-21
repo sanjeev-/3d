@@ -20,19 +20,14 @@ created automatically).
 
 ## Ready (top first)
 
-1. **Realism issues across versions.** On a base model's or character's Review page, match the AI reviewer's issues
-   between consecutive reviewed versions (same aspect and where, similar wording) and show each as *fixed*,
-   *still there* or *new*, so an agent's "fixed" claim is checked against the next review, not its own report. Also
-   on the change card's "Review of this version" (from 2026-12-20). From existing Review rows; no model calls.
-   Backend + frontend + tests.
-2. **Dialogue by character, with its voice.** A Dialogue page (or a tab on each character): every line the script
+1. **Dialogue by character, with its voice.** A Dialogue page (or a tab on each character): every line the script
    gives the character, in script order, with the shot it falls in, the voice it would use (`character.json` voice
    and its readiness) and any recorded take already uploaded for that shot (performance.json audio items). Nothing
    is generated: it shows what is ready and what is missing. Backend endpoint + page + tests.
-3. **Shot notes and approvals.** VISION.md's "shot-level notes and approvals, so nothing slips": notes on a shot
+2. **Shot notes and approvals.** VISION.md's "shot-level notes and approvals, so nothing slips": notes on a shot
    (who, when, open or resolved), shown in the shot workspace and counted on the Board, and an explicit "approve this
    shot" that records who approved which version (cleared when the shot file changes). Backend + frontend + tests.
-4. **Style settings, the Blender side.** Animate on twos (`on_twos`, plumbed on 2026-12-20; the worker ignores it):
+3. **Style settings, the Blender side.** Animate on twos (`on_twos`, plumbed on 2026-12-20; the worker ignores it):
    hold every other frame in `render_frames.py` (render the odd frames and repeat each, or step the scene's time;
    audio stays at 24 fps), so a 48-frame shot renders 24 unique frames. Variable line thickness (Style setting): make
    the cel outline's width vary (e.g. by distance and by the line's angle to the camera) when the setting is on, with
@@ -50,6 +45,7 @@ created automatically).
 - Fixing the OpenAI key (`dolly-openai` Modal secret): only you can.
 
 ## Done
+- 2026-12-21 · `f76da37` · **Realism issues across versions.** Review page tags each issue still there / new against the previous review and lists what was fixed; the change card shows the same.
 - 2026-12-21 · `0217a49` · **Overnight fix rounds.** Review page → Run fix rounds (focus, rounds, caps): agent → review renders → AI review per round in one Modal call; each round a reviewed change, approve one. Needs `modal deploy` (`character_rounds`, `rounds_renders`).
 - 2026-12-21 · `48d25ea` · **Body mocap onto the rig.** Make keyframes on a body reference (planted feet, root travel, rig proportions; unseen limbs left alone), Apply as a reviewed change. Needs `modal deploy` (new `perf_retarget`, rig JSON in the image).
 - 2026-12-20 · `627e39c` · **Proposals from the script (characters and sets).** Characters and Sets list what the script needs, quoting its lines, with Approve (spec only) and Dismiss/Restore.
