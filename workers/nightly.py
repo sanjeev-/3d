@@ -7,6 +7,9 @@ queue, commits a revision or writes project files. Results come back as return v
     modal run workers/nightly.py::files --project poc_mystery_remake          # the current revision's paths
     modal run --detach workers/nightly.py::tests --args "tests/test_motion.py -x"   # the worker tests, real Blender + GPU
 
+In a Claude Code cloud sandbox, first let Modal's client trust the egress gateway, which re-signs TLS (Modal only
+trusts certifi):  cat "$SSL_CERT_FILE" >> "$(python -c 'import certifi; print(certifi.where())')"
+
 For a long run, start it and come back for it, so nothing has to stay connected:
     modal run --detach workers/nightly.py::tests_start --args "tests"     # prints CALL_ID fc-...
     modal run workers/nightly.py::tests_result --call-id fc-... --wait 60  # summary + EXIT, or "still running"
