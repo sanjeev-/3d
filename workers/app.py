@@ -243,6 +243,17 @@ def perf_apply(job_id: str, **kw):
         r.result = run_apply(reporter=r, store=store_from_env(), **kw)
 
 
+@app.function(image=blender, secrets=[AWS], cpu=4.0, memory=8192, timeout=1800, env={"DOLLY_REMOTE_RENDER": "1"})
+def shot_camera(job_id: str, target: str, inputs: dict, mark: dict, resolution: list | None = None, frame: int = 0):
+    """A camera set-up from the script's shot mark onto a shot file's camera; the result is a change to review."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.events import job
+    from dolly_worker.shot import run_shot_camera
+    with job(job_id, target=target) as r:
+        r.result = run_shot_camera(reporter=r, store=store_from_env(), target=target, inputs=inputs, mark=mark,
+                                   resolution=tuple(resolution or (1920, 804)), frame=frame)
+
+
 @app.function(image=blender, secrets=[AWS], cpu=2.0, memory=4096, timeout=1800)
 def perf_retarget(job_id: str, capture: str, inputs: dict, fps: float, rig: dict, options: dict | None = None):
     """Make keyframes: a body capture -> the rig controls' values per frame (keys.json), no Blender. ``options``: the

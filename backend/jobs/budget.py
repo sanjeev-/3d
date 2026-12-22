@@ -18,7 +18,7 @@ from .models import Job
 # job type -> (GPUs, CPU cores) of the Modal function it runs on (keep in step with workers/app.py)
 MACHINES = {
     "derive.preview": (1, 0), "render.look": (1, 0), "review.render": (1, 0), "change.motion": (1, 0),
-    "derive.scene": (0, 4), "scene.apply_edits": (0, 4), "perf.apply": (0, 4), "perf.capture": (0, 4), "render.shot": (0, 4),
+    "derive.scene": (0, 4), "scene.apply_edits": (0, 4), "perf.apply": (0, 4), "shot.camera": (0, 4), "perf.capture": (0, 4), "render.shot": (0, 4),
     "agent.character": (0, 2), "agent.setting": (0, 2), "agent.shot": (0, 2), "agent.scene": (0, 2), "agent.style": (0, 2),
     "character.rebase": (0, 2), "character.from_base": (0, 2), "perf.prepare": (0, 2), "perf.retarget": (0, 2),
     "character.rounds": (0, 2),        # plus its rounds' review renders on a GPU (result.gpu_seconds, see extra_gpu_hours)

@@ -12,11 +12,11 @@ from screenplay.models import ScreenplayImport, ScriptFix
 
 from .models import Render, Review, ShotApproval, ShotNote
 
-WORK = ("agent.", "review.", "character.", "script.")          # jobs that do work for you (not previews or plumbing)
+WORK = ("agent.", "review.", "character.", "script.", "shot.")          # jobs that do work for you (not previews or plumbing)
 LABEL = {"agent.character": "Agent: character", "agent.setting": "Agent: set", "agent.shot": "Agent: shot",
          "agent.scene": "Agent: scene", "review.render": "Review renders", "review.ai": "AI review",
          "character.from_base": "Create from base", "character.rebase": "Rebase", "script.shots": "Shot breakdown",
-         "character.rounds": "Fix rounds"}
+         "character.rounds": "Fix rounds", "shot.camera": "Camera from the script"}
 
 
 def since(p, start: dt.datetime, end: dt.datetime | None = None) -> dict:

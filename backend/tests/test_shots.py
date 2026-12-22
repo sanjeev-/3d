@@ -134,3 +134,36 @@ def test_new_shot_files_use_the_projects_delivery_format(scene1, spawned):
     sh.characters = ["Viktor"]; sh.save()
     assert c.post(f"/api/projects/poc/shots/{sh.slug}/create/", {}, format="json").status_code == 201
     assert spawned[-1]["spec"]["resolution"] == [2048, 858] and spawned[-1]["spec"]["fps"] == 25
+
+
+def test_a_camera_set_up_is_proposed_from_the_shots_own_mark(scene1, spawned, store):
+    c, p, sid = scene1
+    c.post(f"/api/projects/poc/script-scenes/{sid}/shots/propose/", {"via": "rules"}, format="json")
+    sh = Shot.objects.get(project=p, slug="sh010")
+    sh.characters = ["Viktor"]; sh.save()
+    d = c.get(f"/api/projects/poc/script-scenes/{sid}/shots/").json()
+    cam = d["shots"][0]["camera"]
+    assert cam["line"].startswith("MEDIUM WIDE, LOW") and cam["reading"] == "medium wide · low angle · on Viktor"
+    assert cam["said"]["size"] and cam["said"]["angle"] and not cam["said"]["subjects"]       # who it's on: a guess
+    assert c.get("/api/projects/poc/shots/sh010/camera/").json()["size"] == "medium wide"
+    r = c.post("/api/projects/poc/shots/sh010/camera/", {}, format="json")
+    assert r.status_code == 201, r.json()
+    call = spawned[-1]
+    assert call["fn"] == "shot_camera" and call["target"] == "scenes/sh010/sh010.blend" and call["target"] in call["inputs"]
+    assert call["mark"]["size"] == "medium wide" and call["mark"]["angle"] == "low" and call["mark"]["subjects"] == ["Viktor"]
+    job = Job.objects.get(type="shot.camera")
+    assert job.target == "scenes/sh010" and job.params["mark"]["reading"].startswith("medium wide")
+    assert c.get("/api/projects/poc/shots/sh010/camera/").json()["job"]["id"] == job.id
+    # the result is a change to review; nothing lands until it's approved
+    blend = files_at(p)["scenes/sh010/sh010.blend"]
+    new = store.put_bytes(b"camera moved")
+    apply_event(ev(job, 1, "proposal", summary="Camera from the script", items=[{"path": "scenes/sh010/sh010.blend", "old": blend, "new": new}]))
+    apply_event(ev(job, 2, "done", summary="Camera from the script"))
+    job.refresh_from_db()
+    assert job.status == "waiting_approval" and files_at(p)["scenes/sh010/sh010.blend"] == blend
+    sets = c.get("/api/projects/poc/changesets/?target=scenes/sh010").json()
+    assert any(cs["job"] == job.id for cs in sets)
+    # an insert frames an object the words don't place: refused, nothing runs
+    ins = next(s for s in d["shots"] if s["title"].startswith("INSERT"))
+    r = c.post(f"/api/projects/poc/shots/{ins['slug']}/camera/", {}, format="json")
+    assert r.status_code == 400 and "insert" in r.json()["detail"]

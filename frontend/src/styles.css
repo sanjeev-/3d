@@ -383,3 +383,7 @@ a.changes-body:hover .changes-main { text-decoration: underline; text-decoration
 .body-figure svg { display: block; width: 100%; height: 180px; }
 .body-preview-scrub { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
 .body-preview-scrub input[type="range"] { flex: 1; }
+/* a camera set-up from the script's own shot mark (shot editor) */
+.camera-mark { grid-column: 1 / -1; border-top: var(--hairline); padding-top: 10px; margin-top: 2px; }
+.camera-mark-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.camera-guesses { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 3px; font-size: 13px; color: var(--lead); }

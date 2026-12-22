@@ -199,6 +199,30 @@ def shot_note_resolve(request, slug, shot, note_id):
     return Response(payload(p, shot))
 
 
+@api_view(["GET", "POST"])
+def shot_camera(request, slug, shot):
+    """GET: what the script says about this shot's framing (the cut line, size, angle, who it's on, and Dolly's
+    guesses where it's silent), and the latest proposal job. POST: propose that camera set-up on the shot file, as a
+    change you review."""
+    from jobs.models import Job
+    from .models import Shot
+    from .shots import camera_mark, elements_of, script_scene
+    p = project_for(request, slug)
+    if request.method == "GET":
+        s = Shot.objects.filter(project=p, slug=shot).first()
+        sc = script_scene(p, s.scene_id) if s else None
+        if sc is None:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        j = Job.objects.filter(project=p, type="shot.camera", target=f"scenes/{shot}").order_by("-created").first()
+        return Response(dict(camera_mark(s, elements_of(sc)),
+                             job=j and {"id": j.id, "status": j.status, "message": j.last_message, "error": j.error}))
+    try:
+        job = start_job(p, "shot.camera", user=request.user, target=f"scenes/{shot}", params={"shot": shot})
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
 @api_view(["POST", "DELETE"])
 def shot_approve(request, slug, shot):
     """POST: approve the shot as its file is now (cleared when the file changes). DELETE: withdraw the approval."""

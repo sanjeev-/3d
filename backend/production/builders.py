@@ -235,6 +235,29 @@ def perf_retarget(project, target, params):
     return {"capture": cap, "inputs": {cap: files[cap]}, "fps": fps, "rig": rig_skeleton(), "options": params.get("options")}
 
 
+def shot_camera(project, target, params):
+    """A camera set-up from the script's shot mark (dolly_core.camera) onto the shot file's camera, as a change."""
+    from .models import Shot
+    from .shots import camera_mark, elements_of, script_scene
+    from projects import settings as ps
+    slug = params["shot"]
+    shot = Shot.objects.filter(project=project, slug=slug).first()
+    if shot is None:
+        raise ValueError(f"No shot {slug} in the shot lists.")
+    sc = script_scene(project, shot.scene_id)
+    if sc is None:
+        raise ValueError("The shot's script scene isn't in the current script.")
+    mark = camera_mark(shot, elements_of(sc))
+    if mark["unframed"]:
+        raise ValueError(f"Dolly doesn't frame this one from the words: {mark['unframed']}. Set it up in Blender.")
+    files = files_at(project)
+    entry, inputs, _ = _shot_fps(project, slug, files)
+    params["base_revision"] = project.head_revision
+    params["mark"] = mark
+    return {"target": entry["blend"], "inputs": inputs, "resolution": list(ps.get(project, "resolution")),
+            "mark": {k: mark[k] for k in ("words", "size", "angle", "subjects", "guesses", "said")}}
+
+
 def perf_apply(project, target, params):
     """Lip sync (an audio item with a transcript), a face take, or a body reference's keyframes onto its character."""
     _, it = _perf_item(project, params)

@@ -47,6 +47,17 @@ def file_of(slug: str) -> str:
     return f"scenes/{slug}/{slug}.blend"
 
 
+def camera_mark(shot: Shot, els: list[dict]) -> dict:
+    """What the script says about this shot's framing (dolly_core.camera.read_mark): from the writer's cut line (the
+    shot's first marked cut), with Dolly's neutral guesses where it's silent. ``line`` is the line it read."""
+    from dolly_core.camera import UNFRAMED, describe, read_mark
+    from dolly_core.shots import is_cut
+    last = min(shot.end, len(els) - 1)
+    line = next((els[i]["text"] for i in range(shot.start, last + 1) if is_cut(els[i])), "")
+    m = read_mark(line, shot.characters)
+    return dict(m, line=line, reading=describe(m), unframed=UNFRAMED.get(m["size"]))
+
+
 def _num(slug: str) -> int | None:
     m = re.search(r"sh(\d+)$", slug)
     return int(m.group(1)) if m else None
@@ -178,4 +189,4 @@ def shot_dict(project, sc, shot: Shot, els: list[dict], files: dict, entries: di
     return {"id": shot.id, "slug": shot.slug, "order": shot.order, "start": shot.start, "end": shot.end,
             "title": shot.title, "size": shot.size, "characters": shot.characters, "description": shot.description,
             "frames": shot.frames, "status": shot.status, "script_changed": stale, "has_file": has_file,
-            "file": entries.get(shot.slug), "needs": n}
+            "file": entries.get(shot.slug), "needs": n, "camera": camera_mark(shot, els) if in_range else None}

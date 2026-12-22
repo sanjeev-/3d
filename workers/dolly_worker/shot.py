@@ -70,3 +70,62 @@ def build_shot(root: Path, target: str, plan: dict, reporter=None) -> dict:
                 raise BlenderError(res[-3000:])
             linked = json.loads(line.split(" ", 1)[1])
     return {"characters": linked, "camera": s.get("camera")}
+
+
+def run_shot_camera(*, reporter, store, target: str, inputs: dict, mark: dict, resolution=(1920, 804), frame: int = 0) -> dict:
+    """A camera set-up from the script's shot mark (dolly_core.camera): measure the shot's characters, frame them as
+    the words say (neutral guesses where they're silent, listed), place the shot camera on a copy, and propose it as a
+    change with before/after frames. Nothing reaches the project until it's approved."""
+    import os
+
+    from dolly_core import camera as cm
+
+    from .blender import Workspace
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td) / "project"
+        store.materialize(inputs, root)
+        remote = None
+        if os.environ.get("DOLLY_REMOTE_RENDER"):
+            from .remote_render import make_remote_renderer
+            remote = make_remote_renderer(store, inputs, target)
+        ws = Workspace(root, target, remote_render=remote)
+        try:
+            reporter.heartbeat("Measuring the characters in the shot", progress=0.15)
+            geo = Path(td) / "measure.json"
+            run(ws.blend, SCRIPTS / "shot_camera.py", "measure", str(geo), str(frame))
+            m = json.loads(geo.read_text())
+            current = m.get("camera")
+            if current and current.get("moves"):
+                raise BlenderError(f"The shot camera {current['name']} moves; Dolly only proposes a still set-up. Set this one up in Blender.")
+            if current and current.get("linked"):
+                raise BlenderError(f"The shot camera {current['name']} is linked from a library; set it up in Blender.")
+            res = tuple(m.get("resolution") or resolution)
+            try:
+                plan = cm.plan_camera(mark, m["characters"], current=current, resolution=res)
+            except ValueError as err:
+                raise BlenderError(str(err)) from None
+            size = (960, round(960 * res[1] / res[0]))
+            reporter.heartbeat("Rendering the before frame", progress=0.35)
+            before = ws.preview("before", view="camera" if current else "three_quarter", size=size, frame=m.get("frame"))
+            pj = Path(td) / "plan.json"
+            pj.write_text(json.dumps(plan))
+            reporter.heartbeat("Placing the camera", progress=0.6)
+            out = run(ws.blend, SCRIPTS / "shot_camera.py", "place", str(pj))
+            line = next((l for l in out.splitlines() if l.startswith("DOLLY_CAMERA ")), None)
+            if not line:
+                raise BlenderError(out[-3000:])
+            rep = json.loads(line.split(" ", 1)[1])
+            reporter.heartbeat("Rendering the after frame", progress=0.8)
+            after = ws.preview("after", view="camera", size=size, frame=m.get("frame"))
+            new, _ = store.put_file(ws.blend)
+            words = f"“{mark['words']}”" if mark.get("words") else "the script says nothing about the framing"
+            summary = f"Camera from the script ({words}): {plan['reading']}, {plan['lens']:g} mm at {plan['distance_m']:.1f} m."
+            steps = [f"{'added' if rep['created'] else 'moved'} {rep['camera']}: lens {plan['lens']:g} mm, "
+                     f"at ({', '.join(f'{x:.2f}' for x in plan['location'])}), aimed at ({', '.join(f'{x:.2f}' for x in plan['aim'])})",
+                     *plan["notes"], *[f"guess: {g}" for g in plan["guesses"]]]
+            item = {"path": target, "old": inputs[target], "new": new, "summary": summary, "steps": steps,
+                    "preview_before": store.put_file(before)[0], "preview_after": store.put_file(after)[0]}
+            reporter.emit("proposal", items=[item], summary=summary, message="Ready for review")
+            return {"summary": summary, "plan": plan, "camera": rep["camera"], "created": rep["created"], "before": rep["before"]}
+        finally:
+            ws.cleanup()

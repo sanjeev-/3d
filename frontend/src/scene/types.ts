@@ -38,6 +38,12 @@ export type ShotRow = {
   file: SceneItem | null; needs: ShotNeeds | null;
   pending_changes?: number; job?: { id: string; status: string; message: string; error: string } | null;
   render?: import("./Renders").RenderRow | null;
+  /** What the script says about the framing (dolly_core.camera.read_mark), with Dolly's guesses where it's silent. */
+  camera?: CameraMark | null;
+};
+export type CameraMark = {
+  line: string; words: string; size: string; angle: "eye" | "low" | "high"; subjects: string[]; guesses: string[];
+  said: { size: boolean; angle: boolean; subjects: boolean }; reading: string; unframed: string | null;
 };
 export type ScriptRow = { id: string; order: number; heading: string; location: string; time_of_day: string; characters: string[];
   scene_files: string[]; shots: ShotRow[]; breaking_down: boolean; lines: number };

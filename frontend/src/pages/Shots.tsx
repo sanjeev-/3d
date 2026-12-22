@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, blobUrl, type Job } from "../api";
 import Review from "../Review";
 import { ExportToResolve } from "../scene/Renders";
-import type { Breakdown, ScriptRow, ShotRow } from "../scene/types";
+import type { Breakdown, CameraMark, ScriptRow, ShotRow } from "../scene/types";
 import { useJobStream } from "../useJobStream";
 
 const SIZES = ["unspecified", "wide", "full", "medium", "close", "extreme close", "insert", "over the shoulder", "two shot"];
@@ -217,6 +217,10 @@ export function ShotEditor() {
                           onChange={(ev) => edit(i, { characters: ev.target.checked ? [...s.characters, c] : s.characters.filter((x) => x !== c) })} />{c}</label>
                     ))}
                   </div>
+                  {s.slug && withFile.has(s.slug) && (() => {
+                    const saved = d.shots.find((x) => x.slug === s.slug);
+                    return saved?.camera ? <CameraFromScript slug={slug} shot={s.slug} mark={saved.camera} dirty={dirty} /> : null;
+                  })()}
                 </div>
               )}
               <p className={`el ${e.type}`} style={{ margin: "2px 0" }}><span className="mono" style={{ fontSize: 11, marginRight: 10, color: "var(--lead)" }}>{line + 1}</span>{e.text}</p>
@@ -245,5 +249,42 @@ function Needs({ problems }: { problems: string[] }) {
     <span className="status-short muted" title={problems.join("\n")}>
       {items[0]}{items.length > 1 && <span className="mono"> +{items.length - 1}</span>}
     </span>
+  );
+}
+
+
+/** A camera set-up from the shot's own mark in the script: what the words say (and Dolly's neutral guesses where
+ *  they're silent), and a button that proposes it on the shot file as a change you review. Nothing moves until you
+ *  approve it. */
+export function CameraFromScript({ slug, shot, mark, dirty }: { slug: string; shot: string; mark: CameraMark; dirty: boolean }) {
+  const qc = useQueryClient();
+  type CamJob = { id: string; status: string; message: string; error: string };
+  const state = useQuery({ queryKey: ["shot-camera", slug, shot], refetchInterval: (q) =>
+      (["queued", "running", "stuck"].includes((q.state.data as { job?: CamJob } | undefined)?.job?.status ?? "") ? 3_000 : 30_000),
+    queryFn: () => api<CameraMark & { job: CamJob | null }>(`/projects/${slug}/shots/${shot}/camera/`) });
+  const propose = useMutation({ mutationFn: () => api<Job>(`/projects/${slug}/shots/${shot}/camera/`, { method: "POST" }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["shot-camera", slug, shot] }); qc.invalidateQueries({ queryKey: ["changesets", slug] }); } });
+  const job = state.data?.job ?? null;
+  const running = job && ["queued", "running", "stuck"].includes(job.status) ? job : null;
+  const failed = job && job.status === "failed" ? job : null;
+  return (
+    <div className="camera-mark">
+      <div className="camera-mark-head">
+        <span className="label" style={{ margin: 0 }}>CAMERA FROM THE SCRIPT</span>
+        <span className="mono" style={{ fontSize: 12 }}>{mark.line ? `“${mark.words}”` : "no camera direction in these lines"}</span>
+        <span style={{ color: "var(--ink)", fontSize: 14 }}>→ {mark.unframed ? mark.size : mark.reading}</span>
+        <button className="btn" style={{ marginLeft: "auto" }} disabled={!!mark.unframed || dirty || propose.isPending || !!running}
+          title={dirty ? "Save the shot list first" : mark.unframed ?? undefined} onClick={() => propose.mutate()}>
+          {running ? "Proposing…" : "Propose camera from the script"}</button>
+      </div>
+      {mark.unframed && <p className="muted" style={{ fontSize: 13, margin: "4px 0 0" }}>Not framed from the words: {mark.unframed}. Set it up in Blender.</p>}
+      {mark.guesses.length > 0 && !mark.unframed && (
+        <ul className="camera-guesses">{mark.guesses.map((g) => <li key={g}><span className="issue-tag">guess</span> {g.charAt(0).toUpperCase() + g.slice(1)}</li>)}</ul>
+      )}
+      {running && <span className="chip" style={{ marginTop: 6 }}><span className="dot ink pulse" />{running.message || "Measuring and placing the camera"}</span>}
+      {failed && <p className="error" style={{ fontSize: 13, margin: "6px 0 0" }}>{failed.error?.replace(/^BlenderError: /, "") || "Failed"}</p>}
+      {(propose.error as Error | null) && <p className="error" style={{ fontSize: 13, margin: "6px 0 0" }}>{(propose.error as Error).message}</p>}
+      <div style={{ marginTop: 8 }}><Review slug={slug} target={`scenes/${shot}`} compact /></div>
+    </div>
   );
 }

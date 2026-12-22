@@ -52,6 +52,7 @@ urlpatterns = [
     path("api/projects/<slug:slug>/shots/<slug:shot>/notes/", prod.shot_notes),
     path("api/projects/<slug:slug>/shots/<slug:shot>/notes/<int:note_id>/resolve/", prod.shot_note_resolve),
     path("api/projects/<slug:slug>/shots/<slug:shot>/approve/", prod.shot_approve),
+    path("api/projects/<slug:slug>/shots/<slug:shot>/camera/", prod.shot_camera),
     path("api/projects/<slug:slug>/shots/<slug:shot>/performance/", prod.performance),
     path("api/projects/<slug:slug>/shots/<slug:shot>/performance/<str:kind>/upload/", prod.performance_upload),
     path("api/projects/<slug:slug>/shots/<slug:shot>/performance/<str:item>/apply/", prod.performance_apply),
