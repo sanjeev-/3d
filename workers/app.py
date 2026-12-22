@@ -244,13 +244,15 @@ def perf_apply(job_id: str, **kw):
 
 
 @app.function(image=blender, secrets=[AWS], cpu=2.0, memory=4096, timeout=1800)
-def perf_retarget(job_id: str, capture: str, inputs: dict, fps: float, rig: dict):
-    """Make keyframes: a body capture -> the rig controls' values per frame (keys.json), no Blender."""
+def perf_retarget(job_id: str, capture: str, inputs: dict, fps: float, rig: dict, options: dict | None = None):
+    """Make keyframes: a body capture -> the rig controls' values per frame (keys.json), no Blender. ``options``: the
+    filmmaker's tuning (trim, smoothing, foot_lock; dolly_core.retarget.tuning)."""
     from dolly_core.config import store_from_env
     from dolly_worker.events import job
     from dolly_worker.performance import run_retarget
     with job(job_id, target=capture) as r:
-        r.result = run_retarget(reporter=r, store=store_from_env(), capture=capture, inputs=inputs, fps=fps, rig=rig)
+        r.result = run_retarget(reporter=r, store=store_from_env(), capture=capture, inputs=inputs, fps=fps, rig=rig,
+                                options=options)
 
 
 @app.function(image=vision, secrets=[AWS], cpu=4.0, memory=8192, timeout=3600)

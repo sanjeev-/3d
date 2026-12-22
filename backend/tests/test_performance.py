@@ -114,21 +114,27 @@ def test_body_reference_makes_keyframes_then_applies_them_as_a_reviewed_change(s
     assert c.post(f"/api/projects/poc/shots/sh010/performance/{ref['id']}/apply/", {}, format="json").status_code == 400
     cap = Job.objects.get(type="perf.capture")
     apply_event(ev(cap, 1, "done", capture=store.put_bytes(b'{"fps": 30, "frames": []}'), overlay=store.put_bytes(b"mp4"), frames=120))
+    # settings that can't be used are refused before anything runs
+    for bad in ({"smoothing": 7}, {"trim": [40, 10]}, {"trim": [1, 500]}):
+        r = c.post(f"/api/projects/poc/shots/sh010/performance/{ref['id']}/retarget/", bad, format="json")
+        assert r.status_code == 400, bad
     r = c.post(f"/api/projects/poc/shots/sh010/performance/{ref['id']}/retarget/")
     assert r.status_code == 201, r.json()
     call = spawned[-1]
     assert call["fn"] == "perf_retarget" and call["fps"] == 24 and call["capture"].endswith("/capture.json")
+    assert call["options"] == {"trim": None, "smoothing": 1.0, "foot_lock": True}
     assert set(call["inputs"]) == {call["capture"]}
     assert "cont_ik_fk_L Thigh 1.003" in call["rig"]["bones"]              # the rig travels with the job
     assert c.post(f"/api/projects/poc/shots/sh010/performance/{ref['id']}/apply/", {}, format="json").status_code == 400
     job = Job.objects.get(type="perf.retarget")
     plan = store.put_bytes(json.dumps({"kind": "body", "frames": 96, "controls": {}}).encode())
     apply_event(ev(job, 1, "done", plan=plan, summary="96 frames at 24 fps from 120 captured; 7 foot contacts",
-                   report={"frames": 96, "contacts": {"L": 4, "R": 3}}))
+                   report={"frames": 96, "contacts": {"L": 4, "R": 3}}, options={"trim": None, "smoothing": 1.0, "foot_lock": True}))
     d = c.get("/api/projects/poc/shots/sh010/performance/").json()
     it = next(x for x in d["items"] if x["id"] == ref["id"])
     assert it["files"]["keys"].endswith(f"/{ref['id']}/keys.json") and it["blobs"]["keys"] == plan
     assert it["info"]["retarget"]["contacts"] == {"L": 4, "R": 3} and it["info"]["retarget_summary"].startswith("96 frames")
+    assert it["info"]["retarget_options"]["foot_lock"] is True
     p.refresh_from_db()
     assert "scenes/sh010/performance.json" not in scene_inputs(files_at(p), "sh010")
     r = c.post(f"/api/projects/poc/shots/sh010/performance/{ref['id']}/apply/", {"start_frame": 30}, format="json")
@@ -152,3 +158,8 @@ def test_body_reference_makes_keyframes_then_applies_them_as_a_reviewed_change(s
     assert item["checks"]["motion"]["issues"][0]["text"].startswith("left foot slides 14 mm at frame 40")   # the change card shows it
     it = next(x for x in c.get("/api/projects/poc/shots/sh010/performance/").json()["items"] if x["id"] == ref["id"])
     assert it["applied"] == [{"job": apply_job.id, "start_frame": 30, "frames": 96, "head": False, "state": "pending"}]
+    # tuned again before applying: trim, lighter smoothing, feet not locked go to the worker as they are
+    r = c.post(f"/api/projects/poc/shots/sh010/performance/{ref['id']}/retarget/", {"trim": [10, 100], "smoothing": 0.5, "foot_lock": False},
+               format="json")
+    assert r.status_code == 201, r.json()
+    assert spawned[-1]["fn"] == "perf_retarget" and spawned[-1]["options"] == {"trim": [10, 100], "smoothing": 0.5, "foot_lock": False}

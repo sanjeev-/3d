@@ -120,3 +120,21 @@ def test_a_seated_take_keys_the_upper_body_of_viktor_as_a_change(tmp_path):
         assert dist(after["L Foot 1"][k], before["L Foot 1"][k]) < 1e-3           # legs untouched
         want = [t + h - a for t, h, a in zip(plan["targets"]["L hand"][k], after["C Hips 1"][k], plan["targets"]["hips"][k])]
         assert dist(after["L Hand 1"][k], want) < 0.005                         # hands where the capture puts them
+
+
+@staged
+def test_a_tuned_plan_keys_only_its_trimmed_frames(tmp_path):
+    sk = rt.rig_skeleton()
+    cap, _ = rt.synthetic_capture(sk, "walk", seconds=4, fps=30)
+    plan = rt.retarget(cap, sk, fps=24, trim=[16, 105], smoothing=0.5)
+    assert plan["frames"] == 72 and plan["options"]["trim"] == [16, 105]
+    blend = tmp_path / "male.blend"
+    blend.write_bytes((ROOT / BASE).read_bytes())
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    out = run(blend, SCRIPTS / "apply_body.py", str(tmp_path / "plan.json"), "", "1")
+    rep = json.loads(next(l for l in out.splitlines() if l.startswith("DOLLY_BODY ")).split(" ", 1)[1])
+    assert rep["frames"] == 72 and rep["end_frame"] == 72
+    got = probe(blend, tmp_path, ["L Foot 1"], 1, 72, world=True)
+    for a, b in plan["contacts"]["L"]:                       # planted feet stay planted in the world
+        seg = got["L Foot 1"][a:b + 1]
+        assert max(dist(p, seg[0]) for p in seg) < 0.002

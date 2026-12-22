@@ -367,3 +367,19 @@ a.changes-body:hover .changes-main { text-decoration: underline; text-decoration
 .motion-numbers td { padding: 3px 8px 3px 0; border-bottom: var(--hairline); }
 .motion-numbers p { grid-column: 1 / -1; }
 .frame-no { color: var(--marigold-700); }
+/* body keyframes: tune before Apply (trim, smoothing, foot locking) and the plan's stick figure */
+.body-tune-box { margin-top: 8px; font-size: 13px; }
+.body-tune-box summary { cursor: pointer; }
+.body-tune { display: grid; gap: 8px; margin-top: 8px; }
+.body-tune label { display: grid; gap: 2px; }
+.body-tune .mono { font-size: 11px; }
+.body-tune-field { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.body-tune-field .input { width: 72px; height: 32px; }
+.body-tune-field input[type="range"] { flex: 1; min-width: 120px; }
+.body-tune-check { display: flex !important; gap: 6px; align-items: center; }
+.body-preview { margin-top: 8px; }
+.body-preview-views { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.body-figure { margin: 0; border: var(--hairline); border-radius: 8px; padding: 6px 8px; background: var(--paper); }
+.body-figure svg { display: block; width: 100%; height: 180px; }
+.body-preview-scrub { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+.body-preview-scrub input[type="range"] { flex: 1; }

@@ -85,9 +85,10 @@ def run_capture(*, reporter, store, video: str, inputs: dict, models: str) -> di
                 "frames": len(getattr(clip, "frames", []) or []), "report": rep if isinstance(rep, dict) else {}}
 
 
-def run_retarget(*, reporter, store, capture: str, inputs: dict, fps: float, rig: dict) -> dict:
+def run_retarget(*, reporter, store, capture: str, inputs: dict, fps: float, rig: dict, options: dict | None = None) -> dict:
     """Make keyframes: the capture's landmarks -> the rig controls' values per frame (dolly_core.retarget), stored as
-    a blob (keys.json). Nothing touches the shot until those keys are applied (run_apply kind="body")."""
+    a blob (keys.json), tuned by ``options`` (trim, smoothing, foot_lock). Nothing touches the shot until those keys
+    are applied (run_apply kind="body")."""
     from dolly_core import retarget
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -96,13 +97,13 @@ def run_retarget(*, reporter, store, capture: str, inputs: dict, fps: float, rig
         cap = json.loads((root / capture).read_text())
         reporter.heartbeat("Fitting the capture to the rig", progress=0.3)
         try:
-            plan = retarget.retarget(cap, rig, fps=float(fps))
+            plan = retarget.retarget(cap, rig, fps=float(fps), **(options or {}))
         except ValueError as err:
             raise BlenderError(str(err)) from None
         out = root / "keys.json"
         out.write_text(json.dumps(plan, separators=(",", ":")))
         return {"plan": store.put_file(out)[0], "report": plan["report"], "summary": retarget.summary(plan),
-                "frames": plan["frames"]}
+                "frames": plan["frames"], "options": plan["options"]}
 
 
 def _apply_body(*, reporter, store, root: Path, target: str, inputs: dict, character: str, character_name: str,

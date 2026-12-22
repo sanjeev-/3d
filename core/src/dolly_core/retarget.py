@@ -16,6 +16,9 @@ accents survive); feet that are flat on the ground are found, and each stays loc
 the root moves by what the planted feet push (the capture itself has no travel); the hips drop where a leg would
 otherwise overreach. Nothing is invented: what isn't in the capture stays at the rig's rest pose.
 
+The filmmaker can tune the transfer before anything is keyed (``tuning``: trim, smoothing strength, foot locking);
+the plan records the settings and carries a stick-figure preview (``preview``: points per frame) to check it by.
+
 ``synthetic_capture`` builds a capture from known motion on this skeleton (forward kinematics), for tests and for
 checking the Blender side.
 """
@@ -427,14 +430,60 @@ def _contacts(heel_h, ball_h, ankle_z, fps, o):
 
 
 # ---------- the whole clip ----------
+TUNING = {"trim": None, "smoothing": 1.0, "foot_lock": True}
+SMOOTHING_RANGE = (0.0, 3.0)
+
+
+def tuning(options: dict | None) -> dict:
+    """The filmmaker's technical settings for a transfer, checked: trim [first, last] (captured frames, 1-based,
+    inclusive; None = all), smoothing (a multiplier on the smoothing strength, 0 = none, 1 = the default) and
+    foot_lock (planted feet stay where they land). Raises ValueError for values that can't be used."""
+    o = dict(TUNING, **{k: v for k, v in (options or {}).items() if k in TUNING and v is not None})
+    if o["trim"] is not None:
+        try:
+            a, b = (int(x) for x in o["trim"])
+        except (TypeError, ValueError):
+            raise ValueError("Trim takes the first and last captured frame.") from None
+        if a < 1 or b < a + 1:
+            raise ValueError("Trim: the last captured frame must come after the first.")
+        o["trim"] = [a, b]
+    try:
+        o["smoothing"] = float(o["smoothing"])
+    except (TypeError, ValueError):
+        raise ValueError("Smoothing is a number.") from None
+    lo, hi = SMOOTHING_RANGE
+    if not lo <= o["smoothing"] <= hi:
+        raise ValueError(f"Smoothing goes from {lo:g} (none) to {hi:g} (heavy); 1 is the default.")
+    o["foot_lock"] = bool(o["foot_lock"])
+    return o
+
+
+# the stick figure in a plan's preview: points per frame (armature space) and the lines between them
+PREVIEW_BONES = [("head", "neck"), ("neck", "L shoulder"), ("neck", "R shoulder"), ("neck", "hips"),
+                 ("hips", "L hip"), ("hips", "R hip")] + [
+    (f"{s} {a}", f"{s} {b}") for s in SIDES for a, b in (("shoulder", "elbow"), ("elbow", "wrist"), ("hip", "knee"), ("knee", "ankle"))]
+
+
 def retarget(capture: dict, skeleton: dict, fps: float = 24.0, **options) -> dict:
-    """capture.json (as a dict) + rig_skeleton() -> the plan apply_body.py keys (see the module docstring)."""
+    """capture.json (as a dict) + rig_skeleton() -> the plan apply_body.py keys (see the module docstring).
+    ``trim``, ``smoothing`` and ``foot_lock`` (see ``tuning``) tune the transfer; they're recorded in plan["options"]."""
+    tune = tuning({k: options.pop(k) for k in list(options) if k in TUNING})
     o = dict(DEFAULTS, **{k: v for k, v in options.items() if v is not None})
+    o["smooth_slow"] *= tune["smoothing"]
+    o["smooth_fast"] *= tune["smoothing"]
     rig = _Rig(skeleton)
     solver = _Solver(rig)
     rest_pts = rig.rest_points()
     rest_rel = np.array([rest_pts[n] - solver.hip_mid_rest for n in LANDMARKS])
     times, pts, good = _load(capture, o["visibility"])
+    source_frames = len(times)
+    if tune["trim"]:
+        a, b = tune["trim"]
+        if b > len(times):
+            raise ValueError(f"Trim: the capture has {len(times)} frames, so the last can be at most {len(times)}.")
+        times, pts, good = times[a - 1:b], pts[a - 1:b], good[a - 1:b]
+        if not good.any():
+            raise ValueError("No frame inside the trim has a visible body.")
     pts, filled, never = _fill(times, pts, good, rest_rel)
     seen = lambda *names: not any(n in never for n in names)
     cover = {"torso": seen("left_hip", "right_hip", "left_shoulder", "right_shoulder")}
@@ -514,7 +563,7 @@ def retarget(capture: dict, skeleton: dict, fps: float = 24.0, **options) -> dic
     frot = {s: [f[s]["r_foot"] for f in sol] for s in SIDES}
     segs = {s: _runs(planted[s]) for s in SIDES}
     k = max(1, int(round(o["blend"] * fps / 24)))
-    for s in SIDES:
+    for s in SIDES if tune["foot_lock"] else ():
         free_p, free_r = tgt[s].copy(), list(frot[s])
         for a, b in segs[s]:
             lock_p, lock_r = (raw[s][a:b + 1] + root[a:b + 1]).mean(axis=0), free_r[a]
@@ -613,6 +662,7 @@ def retarget(capture: dict, skeleton: dict, fps: float = 24.0, **options) -> dic
     travel = root[-1, :2] - root[0, :2]
     report = {
         "frames": n, "fps": fps, "source_frames": len(times), "source_fps": round((len(times) - 1) / max(times[-1] - times[0], 1e-9), 3),
+        "captured_frames": source_frames,
         "dropped_landmarks": dropped, "never_seen": never,
         "contacts": {s: len(segs[s]) for s in SIDES}, "planted_frames": {s: int(planted[s].sum()) for s in SIDES},
         "airborne_frames": int((~any_c).sum()), "hips_lowered_frames": clamped,
@@ -639,10 +689,27 @@ def retarget(capture: dict, skeleton: dict, fps: float = 24.0, **options) -> dic
     if not legs:
         for s in SIDES:
             targets.pop(f"{s} foot"), targets.pop(f"{s} knee")
+    # the stick figure for checking the transfer before it's keyed (side and front views in Dolly)
+    r3 = lambda v: [round(float(x), 3) for x in v]
+    pts_ = {k: [] for k in ("head", "neck", "hips")} | {f"{s} {k}": [] for s in SIDES for k in ("shoulder", "elbow", "wrist", "hip", "knee", "ankle")}
+    for i in range(n):
+        f, r = sol[i], root[i]
+        pts_["head"].append(r3(f["M"][HEAD][:3, 3] + r))
+        pts_["neck"].append(r3(f["M"][NECK][:3, 3] + r))
+        pts_["hips"].append(r3(f["M"][HIPS][:3, 3] + r))
+        for s in SIDES:
+            pts_[f"{s} shoulder"].append(r3(f[s]["shoulder"] + r))
+            pts_[f"{s} elbow"].append(r3(f[s]["elbow_w"]))
+            pts_[f"{s} wrist"].append(r3(f[s]["wrist_w"]))
+            pts_[f"{s} hip"].append(r3(f[s]["hip"] + r))
+            pts_[f"{s} knee"].append(r3(f[s]["knee_w"]))
+            pts_[f"{s} ankle"].append(r3(tgt[s][i]))
+    preview = {"points": pts_, "bones": [list(b) for b in PREVIEW_BONES], "contacts": {s: segs[s] for s in SIDES},
+               "up": "z", "forward": "-y"}
     # without the hips' travel, IK targets (which live in armature space) follow the file's own hips (apply_body.py)
     return {"kind": "body", "version": 1, "rig": skeleton.get("armature", ""), "fps": fps, "frames": n,
             "hips_from": "capture" if legs else "file", "controls": ctl, "targets": targets,
-            "contacts": {s: segs[s] for s in SIDES}, "report": report}
+            "contacts": {s: segs[s] for s in SIDES}, "options": tune, "preview": preview, "report": report}
 
 
 def _posed(rig, name, posed, want):
@@ -689,6 +756,12 @@ def summary(plan: dict) -> str:
         out += "; " + " and ".join(_SIDE[s_] for s_ in hands) + (" hands keep" if len(hands) > 1 else " hand keeps") + " their own turn (fingers mostly hidden)"
     if r["dropped_landmarks"]:
         out += f"; {len(r['dropped_landmarks'])} landmarks filled where hidden"
+    t = plan.get("options") or {}
+    tuned = ([f"captured frames {t['trim'][0]}–{t['trim'][1]}"] if t.get("trim") else []) \
+        + ([f"smoothing ×{t['smoothing']:g}"] if t.get("smoothing", 1.0) != 1.0 else []) \
+        + (["feet not locked"] if t.get("foot_lock") is False else [])
+    if tuned:
+        out += "; tuned: " + ", ".join(tuned)
     return out
 
 

@@ -218,7 +218,8 @@ def _shot_fps(project, shot, files):
 
 def perf_retarget(project, target, params):
     """Make keyframes: a body reference's capture -> per-frame values for the rig's controls (dolly_core.retarget), at
-    the shot's frame rate. The rig skeleton travels with the job (workers ship code only)."""
+    the shot's frame rate, tuned by params.options (trim, smoothing, foot_lock). The rig skeleton travels with the job
+    (workers ship code only)."""
     from dolly_core.retarget import rig_skeleton
     _, it = _perf_item(project, params)
     if it["kind"] != "reference" or not it["files"].get("capture"):
@@ -227,8 +228,11 @@ def perf_retarget(project, target, params):
     cap = it["files"]["capture"]
     if cap not in files:
         raise ValueError("The capture file is missing; upload the video again.")
+    trim, n = (params.get("options") or {}).get("trim"), (it.get("info") or {}).get("capture_frames")
+    if trim and n and trim[1] > n:
+        raise ValueError(f"Trim: the capture has {n} frames, so the last can be at most {n}.")
     _, _, fps = _shot_fps(project, params["shot"], files)
-    return {"capture": cap, "inputs": {cap: files[cap]}, "fps": fps, "rig": rig_skeleton()}
+    return {"capture": cap, "inputs": {cap: files[cap]}, "fps": fps, "rig": rig_skeleton(), "options": params.get("options")}
 
 
 def perf_apply(project, target, params):

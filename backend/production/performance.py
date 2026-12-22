@@ -126,7 +126,8 @@ def on_done(job, data: dict) -> None:
     elif job.type == "perf.retarget":
         put[f"{base}/keys.json"] = data["plan"]
         it["files"]["keys"] = f"{base}/keys.json"
-        it.setdefault("info", {}).update(retarget=data.get("report") or {}, retarget_summary=data.get("summary") or "")
+        it.setdefault("info", {}).update(retarget=data.get("report") or {}, retarget_summary=data.get("summary") or "",
+                                         retarget_options=data.get("options") or {})
         msg = f"Keyframes from {it['name']}"
     elif job.type == "perf.capture":
         put[f"{base}/capture.json"], put[f"{base}/overlay.mp4"] = data["capture"], data["overlay"]

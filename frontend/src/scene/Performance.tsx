@@ -2,6 +2,8 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, blobUrl, upload } from "../api";
 import Review from "../Review";
+import { PlanPreviewView, TuneControls } from "./BodyTune";
+import { DEFAULT_TUNING, tuningBody, tuningLabel, type Tuning } from "./stick";
 
 type PerfJob = { id: string; type: string; status: string; message: string; error: string };
 export type PerfItem = {
@@ -124,8 +126,11 @@ function Row({ slug, shot, i, fps }: { slug: string; shot: string; i: PerfItem; 
   const refresh = () => qc.invalidateQueries({ queryKey: ["perf", slug, shot] });
   const apply = useMutation({ mutationFn: () => api(`/projects/${slug}/shots/${shot}/performance/${i.id}/apply/`, { json: { head, include_audio: withAudio } }),
     onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: ["changesets"] }); } });
-  const keys = useMutation({ mutationFn: () => api(`/projects/${slug}/shots/${shot}/performance/${i.id}/retarget/`, { method: "POST" }),
+  const made = (i.info.retarget_options as Tuning | undefined) ?? null;
+  const [tune, setTune] = useState<Tuning>(made ?? DEFAULT_TUNING);
+  const keys = useMutation({ mutationFn: () => api(`/projects/${slug}/shots/${shot}/performance/${i.id}/retarget/`, { json: tuningBody(tune) }),
     onSuccess: refresh });
+  const changed = !!i.files.keys && tuningLabel(tune) !== tuningLabel(made ?? DEFAULT_TUNING);
   const remove = useMutation({ mutationFn: () => api(`/projects/${slug}/shots/${shot}/performance/${i.id}/`, { method: "DELETE" }), onSuccess: refresh });
   const running = i.jobs.filter((j) => RUN.includes(j.status));
   const failed = i.jobs.filter((j) => j.status === "failed").slice(-1)[0];
@@ -147,6 +152,14 @@ function Row({ slug, shot, i, fps }: { slug: string; shot: string; i: PerfItem; 
       )}
       {i.kind === "reference" && typeof i.info.retarget_summary === "string" && i.info.retarget_summary &&
         <p style={{ fontSize: 13, margin: "8px 0 0" }}><span className="mono" style={{ fontSize: 11 }}>KEYFRAMES </span>{i.info.retarget_summary}</p>}
+      {i.kind === "reference" && i.blobs.keys && <PlanPreviewView slug={slug} keysBlob={i.blobs.keys} />}
+      {i.kind === "reference" && i.files.capture && (
+        <details className="body-tune-box" open={!!made && tuningLabel(made) !== tuningLabel(DEFAULT_TUNING)}>
+          <summary className="muted">Tune before Apply · {tuningLabel(tune)}</summary>
+          <TuneControls t={tune} set={setTune} frames={typeof i.info.capture_frames === "number" ? i.info.capture_frames : null} disabled={!!running.length} />
+          {changed && <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>Changed since these keyframes were made: make them again to use the new settings.</p>}
+        </details>
+      )}
       {t && (
         <div style={{ marginTop: 8 }}>
           <span className="mono" style={{ fontSize: 12 }}>{t.words.length} words · {t.duration.toFixed(1)} s</span>
@@ -163,7 +176,7 @@ function Row({ slug, shot, i, fps }: { slug: string; shot: string; i: PerfItem; 
         {i.kind === "face" && <label style={{ fontSize: 13, display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" checked={head} onChange={(e) => setHead(e.target.checked)} />head</label>}
         {i.kind !== "reference" && <label style={{ fontSize: 13, display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" checked={withAudio} onChange={(e) => setWithAudio(e.target.checked)} />audio</label>}
         {i.kind === "reference" && i.files.capture && <button className="btn btn-text" disabled={keys.isPending || !!running.length} onClick={() => keys.mutate()}>
-          {i.files.keys ? "Make keyframes again" : "Make keyframes"}</button>}
+          {i.files.keys ? (changed ? "Make keyframes with these settings" : "Make keyframes again") : "Make keyframes"}</button>}
         {(i.kind !== "reference" || i.files.keys) && <button className="btn btn-text" disabled={apply.isPending || !!running.length || (i.kind === "audio" && !t)} onClick={() => apply.mutate()}>
           {i.kind === "audio" ? `Lip sync ${i.character_name}` : `Apply to ${i.character_name}`}</button>}
         {i.files.capture && i.blobs.capture && <a className="btn btn-text" href={blobUrl(slug, i.blobs.capture, "json")} download>Capture file</a>}

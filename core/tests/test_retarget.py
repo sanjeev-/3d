@@ -148,3 +148,59 @@ def test_no_torso_is_an_error(sk):
     cap, _ = rt.synthetic_capture(sk, "walk", seconds=1, hide={"left_shoulder": (0, 29)})
     with pytest.raises(ValueError, match="hips and shoulders"):
         rt.retarget(cap, sk)
+
+
+# ---------- tuning before Apply ----------
+def test_default_plan_records_its_settings_and_a_preview(walk):
+    _, _, plan = walk
+    assert plan["options"] == {"trim": None, "smoothing": 1.0, "foot_lock": True}
+    pv = plan["preview"]
+    assert set(pv["points"]) >= {"head", "neck", "hips", "L knee", "R ankle", "L wrist"}
+    assert all(len(v) == plan["frames"] for v in pv["points"].values())
+    assert all(a in pv["points"] and b in pv["points"] for a, b in pv["bones"])
+    # the preview's ankles are the feet the rig is keyed to
+    assert pv["points"]["L ankle"][10] == pytest.approx(plan["targets"]["L foot"][10], abs=0.001)
+    assert "tuned" not in rt.summary(plan)
+
+
+def test_trim_keeps_only_the_captured_frames_asked_for(sk, walk):
+    cap, _, full = walk
+    plan = rt.retarget(cap, sk, fps=30, trim=[31, 90])
+    assert plan["frames"] == 60 and plan["report"]["source_frames"] == 60 and plan["report"]["captured_frames"] == 120
+    assert plan["options"]["trim"] == [31, 90] and "captured frames 31–90" in rt.summary(plan)
+    # the same motion, from frame 31 on (the root starts again from zero, so compare the pose, not the travel)
+    a = np.array(plan["controls"]["C Spine 3"]["rotation_quaternion"][10:20])
+    b = np.array(full["controls"]["C Spine 3"]["rotation_quaternion"][40:50])
+    assert np.abs(a - b).max() < 0.05
+
+
+def test_smoothing_strength_changes_the_jitter(sk):
+    noisy, _ = rt.synthetic_capture(sk, "walk", seconds=4, noise=0.01, seed=3)
+    none = rt.retarget(noisy, sk, fps=30, smoothing=0)
+    default = rt.retarget(noisy, sk, fps=30)
+    heavy = rt.retarget(noisy, sk, fps=30, smoothing=2.5)
+    j = lambda p: jitter(p["targets"]["L hand"])
+    assert j(none) > 1.5 * j(default) and j(default) > 1.2 * j(heavy)
+    assert "smoothing ×2.5" in rt.summary(heavy) and heavy["options"]["smoothing"] == 2.5
+
+
+def test_foot_locking_off_lets_the_feet_follow_the_capture(sk):
+    noisy, _ = rt.synthetic_capture(sk, "walk", seconds=4, noise=0.01, seed=3)
+    locked = rt.retarget(noisy, sk, fps=30)
+    free = rt.retarget(noisy, sk, fps=30, foot_lock=False)
+    assert locked["report"]["max_planted_slide_m"] == 0 and free["report"]["max_planted_slide_m"] > 0.002
+    assert free["options"]["foot_lock"] is False and "feet not locked" in rt.summary(free)
+    assert free["report"]["contacts"] == locked["report"]["contacts"]        # contacts still found (and drive travel)
+
+
+@pytest.mark.parametrize("opts,msg", [({"trim": [10, 5]}, "after the first"), ({"trim": [0, 5]}, "after the first"),
+                                       ({"trim": "x"}, "first and last"), ({"smoothing": 9}, "from 0"), ({"smoothing": "lots"}, "a number")])
+def test_settings_that_cant_be_used_are_refused(opts, msg):
+    with pytest.raises(ValueError, match=msg):
+        rt.tuning(opts)
+
+
+def test_a_trim_past_the_end_is_refused(sk, walk):
+    cap, _, _ = walk
+    with pytest.raises(ValueError, match="at most 120"):
+        rt.retarget(cap, sk, fps=30, trim=[1, 500])

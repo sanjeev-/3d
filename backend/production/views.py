@@ -916,11 +916,16 @@ def performance_apply(request, slug, shot, item):
 
 @api_view(["POST"])
 def performance_retarget(request, slug, shot, item):
-    """Make keyframes from a body reference's capture (a proposal comes later, when you apply them)."""
+    """Make keyframes from a body reference's capture (a proposal comes later, when you apply them). Optional body
+    {"trim": [first, last] (captured frames), "smoothing": 0-3 (1 = default), "foot_lock": bool}: technical
+    settings for the transfer, checked here (dolly_core.retarget.tuning) and recorded with the keys."""
+    from dolly_core.retarget import tuning
     p = project_for(request, slug)
+    body = request.data if isinstance(request.data, dict) else {}
     try:
+        options = tuning({k: body.get(k) for k in ("trim", "smoothing", "foot_lock")})
         job = start_job(p, "perf.retarget", user=request.user, target=f"scenes/{shot}/performance/{item}",
-                        params={"shot": shot, "item": item})
+                        params={"shot": shot, "item": item, "options": options})
     except ValueError as err:
         return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
     return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
