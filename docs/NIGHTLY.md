@@ -20,13 +20,26 @@ created automatically).
 
 ## Ready (top first)
 
-1. **A camera set-up from the script's own shot marks.** VISION.md's "propose → approve everywhere: … a camera
-   set-up". When a shot's lines carry a size or angle (`MEDIUM WIDE, LOW:`, `CLOSE ON VIKTOR`), propose a camera that
-   frames the shot's characters that way (lens and distance from the size, height from the angle, aimed at who the
-   mark names; neutral eye-level medium when the script is silent, marked as a guess), as a reviewable change to the
-   shot file, never applied without approval. Deterministic (`dolly_core`), a bpy script that places the camera on a
-   copy, and a "Propose camera from the script" button in the shot editor. Verify on Modal: render sh010 through the
-   proposed camera with `::render`/`::script` and look; tests for the size/angle parsing and placement maths.
+1. **Body capture: no pops at lift-off.** VISION.md's realism bar ("no popping"). The motion check (2026-12-22) finds,
+   on every keyed body capture (the synthetic walk on `style/base/male.blend`, default and tuned), a knee that snaps
+   18–24° in one frame and a foot that jumps 30–38 mm off its path as each foot lifts off: the foot lock's release
+   in `dolly_core.retarget` (the eased blend back to the free foot) and the 30→24 fps resample of a fast swing.
+   Fix it in `retarget` (release over the blend window towards where the free foot is going, not where it was;
+   resample a fast swing without aliasing), keeping planted feet at 0 mm. Verify with the motion check: core tests on
+   the synthetic walk at 24, 30 and 60 fps, and on Modal `workers/tests/test_motion_check.py` asserting no
+   `joint_pop` / `position_pop` on the keyed walk (worker tests with real Blender).
+2. **Motion check for every character in a shot, on the timeline.** VISION.md milestone 2 ("review tools that prove
+   it shot by shot"). Run the motion check (`dolly_worker.motion.motion_check`, per CHAR collection, over the shot's
+   frame range) when a shot's Scene sheet is derived (`derive.scene`, CPU) and show each issue as a mark at its frame
+   on that character's lane in the scene workspace timeline ("left foot slides 14 mm", "right knee pops"), with a
+   count per shot on the Board. Report only. Verify on Modal with sh010 (seated Viktor: no slide expected) via
+   `::script`, and a worker test.
+3. **Camera proposals: say when something blocks the face.** VISION.md's propose → approve. A proposed set-up can put
+   furniture between the lens and the subject (sh010's low angle has the table edge across the frame, 2026-12-22).
+   In `shot_camera.py`, after placing, cast rays from the camera to each subject's eyes and head top (and a few points
+   down the body for wider sizes) and list what's in the way on the change card ("the table covers Viktor's chest").
+   Report only: never move the camera to avoid it. Verify on Modal by rendering sh010 through the low-angle proposal
+   (`::script`) and checking the named blocker is the one in the frame; core/worker tests.
 
 ## Not overnight (needs the Mac or a decision)
 
@@ -44,6 +57,7 @@ created automatically).
 - Fixing the OpenAI key (`dolly-openai` Modal secret): only you can.
 
 ## Done
+- 2026-12-22 · `38b43a2` · **A camera set-up from the script's own shot marks.** Shot editor: what the cut line says (size, angle, who; guesses listed) and Propose camera from the script, a reviewed change with before/after frames. Needs `modal deploy` (new `shot_camera`).
 - 2026-12-22 · `097b735` · **Body keyframes: tune before Apply.** Trim, smoothing strength and foot locking under a body reference, and the plan's stick figure (side and front, scrubbable) before Apply. Needs `modal deploy` (`perf_retarget` takes options).
 - 2026-12-22 · `b3fb2dc` · **Body capture on a travelling rig: the feet skated.** The base walk's object travel is cancelled when the capture drives the hips, so planted feet stay planted in the world (0 mm on the base male, was 351 mm). Needs `modal deploy`.
 - 2026-12-22 · `4a56e3d` · **Motion check: foot slide and knee pops, measured.** Review renders measure the walk and body changes measure the keyed rig: plants, slide (mm), knee/elbow pops, flipped knees, hips travel; on the Review page and the change card. Needs `modal deploy`. Found: capture travel stacks on the base walk's object travel (now task 1).
