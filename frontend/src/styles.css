@@ -355,3 +355,15 @@ a.changes-body:hover .changes-main { text-decoration: underline; text-decoration
 .shot-notes-add { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-top: 8px; }
 .board-flags { display: flex; gap: 6px; flex-wrap: wrap; }
 @media (max-width: 720px) { .shot-note { grid-template-columns: 1fr; } }
+/* motion check: foot slide, pops, flipped knees (Review page, change card) */
+.motion-check.panel { padding: 16px; margin-bottom: 20px; }
+.motion-check.compact { border-top: var(--hairline); padding: 10px 0 12px; margin: 0 0 14px; }
+.motion-issues { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 4px; font-size: 14px; }
+.motion-issues li { display: flex; align-items: flex-start; gap: 8px; }
+.motion-issues li .dot { margin-top: 7px; }
+.motion-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px 24px; margin-top: 8px; align-items: start; }
+.motion-numbers table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.motion-numbers th { text-align: left; font-weight: 500; color: var(--lead); padding: 2px 8px 4px 0; border-bottom: var(--hairline); }
+.motion-numbers td { padding: 3px 8px 3px 0; border-bottom: var(--hairline); }
+.motion-numbers p { grid-column: 1 / -1; }
+.frame-no { color: var(--marigold-700); }

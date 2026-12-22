@@ -18,7 +18,7 @@ def from_proposal(job: Job, data: dict) -> Changeset:
         new = [ChangesetItem.objects.create(changeset=cs, path=it["path"], old_hash=it["old"], new_hash=it["new"],
                                             summary=it.get("summary", ""), steps=it.get("steps", []),
                                             preview_before=it.get("preview_before", ""),
-                                            preview_after=it.get("preview_after", ""))
+                                            preview_after=it.get("preview_after", ""), checks=it.get("checks") or {})
                for it in data.get("items", [])]
         if rounds and not created and cs.status != Changeset.Status.OPEN:
             cs.status = Changeset.Status.OPEN

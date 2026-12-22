@@ -22,3 +22,4 @@ def test_review_renders_of_a_base_model(tmp_path):
     assert out["report"]["height_m"] == pytest.approx(2.0, abs=0.01)      # standing, in the rest pose
     assert set(out["videos"]) == {"turntable", "walk", "talk"} and len(out["stills"]["turntable"]) == 8
     assert set(out["expressions"]) == {"neutral", "smile", "talk", "blink", "surprise", "frown"}
+    assert out["motion"]["frames"] == [1, 6] and "L knee" in out["motion"]["joints"]      # the walk, measured

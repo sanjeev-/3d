@@ -138,9 +138,17 @@ def test_body_reference_makes_keyframes_then_applies_them_as_a_reviewed_change(s
     assert call["start_frame"] == 30 and call["character"] == CHAR and call["inputs"][call["plan"]] == plan
     apply_job = Job.objects.get(type="perf.apply")
     blend = files_at(p)["scenes/sh010/sh010.blend"]
-    apply_event(ev(apply_job, 1, "proposal", summary="Body", items=[{"path": "scenes/sh010/sh010.blend", "old": blend, "new": store.put_bytes(b"keyed")}]))
+    motion = {"frames": [30, 125], "ok": False, "summary": "1 foot slide: left foot slides 14 mm at frame 40 (heel, planted frames 30–44).",
+              "issues": [{"kind": "foot_slide", "joint": "L foot", "frame": 40, "value": 14.0, "unit": "mm", "severity": "medium",
+                          "text": "left foot slides 14 mm at frame 40 (heel, planted frames 30–44)"}], "issue_count": 1}
+    apply_event(ev(apply_job, 1, "proposal", summary="Body", items=[{"path": "scenes/sh010/sh010.blend", "old": blend, "new": store.put_bytes(b"keyed"),
+                                                                    "checks": {"motion": motion}}]))
     apply_event(ev(apply_job, 2, "done", summary="Body", frames=96))
     apply_job.refresh_from_db()
     assert apply_job.status == "waiting_approval"                       # nothing lands until it's approved
+    card = c.get("/api/projects/poc/changesets/").json()
+    card = card["changesets"] if isinstance(card, dict) else card
+    item = next(i for cs in card if cs["job"] == apply_job.id for i in cs["items"])
+    assert item["checks"]["motion"]["issues"][0]["text"].startswith("left foot slides 14 mm at frame 40")   # the change card shows it
     it = next(x for x in c.get("/api/projects/poc/shots/sh010/performance/").json()["items"] if x["id"] == ref["id"])
     assert it["applied"] == [{"job": apply_job.id, "start_frame": 30, "frames": 96, "head": False, "state": "pending"}]

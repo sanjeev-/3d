@@ -42,6 +42,8 @@ class ChangesetItem(models.Model):
     motion_before = models.CharField(max_length=64, blank=True)
     motion_after = models.CharField(max_length=64, blank=True)
     motion_job = models.ForeignKey(Job, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # measurements the worker made of the proposed version, report only (e.g. {"motion": dolly_core.motioncheck.compact})
+    checks = models.JSONField(default=dict, blank=True)
     state = models.CharField(max_length=10, choices=State.choices, default=State.PENDING)
     decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
     decided_at = models.DateTimeField(null=True, blank=True)

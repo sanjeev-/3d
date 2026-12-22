@@ -5,6 +5,8 @@ import { api, blobUrl, issueCounts, VERDICT, type IssueChanges, type Verdict } f
 import OpenInBlender from "../OpenInBlender";
 import Review from "../Review";
 import Versions from "../Versions";
+import MotionCheckPanel from "../MotionCheck";
+import type { MotionCheck } from "../motion";
 import { useJobStream } from "../useJobStream";
 import { okToSpend, useBudget } from "../budget";
 
@@ -14,7 +16,8 @@ type ReviewRow = {
   current: boolean; created: string; approved_by: string | null; error: string; message: string; progress: number | null;
   item: number | null; fix_of: number | null;      // a review of an agent's proposed version (change item), and the review it fixes
   issue_changes?: IssueChanges | null;              // its issues against the previous review: still there, new, fixed
-  renders: { videos?: Record<string, string>; stills?: Record<string, string[]>; expressions?: Record<string, string>; report?: { skipped?: Record<string, string>; height_m?: number }; talk_line?: string };
+  renders: { videos?: Record<string, string>; stills?: Record<string, string[]>; expressions?: Record<string, string>; report?: { skipped?: Record<string, string>; height_m?: number }; talk_line?: string;
+    motion?: MotionCheck };                         // the walk, measured on the rig (foot slide, pops, flipped knees)
   ai: { verdict?: "reads_as_human" | "close" | "not_yet"; summary?: string; scores?: Record<string, number>; issues?: Issue[]; strengths?: string[] };
 };
 type HistoryPoint = { review: number; blend_hash: string; created: string; verdict: Verdict; scores: Record<string, number>; approved: boolean; current: boolean };
@@ -92,6 +95,7 @@ export default function CharacterReview() {
         {r.error && <p className="error">{r.error}</p>}
         {r.ai.summary && <Verdict r={r} />}
         <Media slug={slug} r={r} other={other} />
+        {r.renders.motion && <MotionCheckPanel m={r.renders.motion} />}
         {r.ai.issues && <Issues slug={slug} r={r} target={target} onDone={() => qc.invalidateQueries({ queryKey: ["changesets"] })} />}
         {r.ai.issues && r.ai.issues.length > 0 && r.current && <RunRounds slug={slug} r={r} target={target} busy={(d.rounds ?? []).some((j) => RUNNING.includes(j.status))} />}
         {r.ai.verdict && r.current && !r.approved_by && <Approve slug={slug} r={r} target={target} />}

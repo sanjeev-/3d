@@ -3,7 +3,7 @@ them against the filmmaker's references and the "reads as human" bar.
 
 Renders (one GPU container, so EEVEE compiles its shaders once): a turntable (video + 8 angle stills), an expression
 sheet from the ARKit face keys, a walk from the file's own walk cycle, and a talking close-up with lip sync and a
-blink. The reviewer names what's off and where, and proposes fixes; the filmmaker approves any fix like any change.
+blink. The walk is also measured (the motion check: foot slide, pops, flipped knees). The reviewer names what's off and where, and proposes fixes; the filmmaker approves any fix like any change.
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from pathlib import Path
 from dolly_core.performance import lipsync_channels
 
 from .blender import SCRIPTS, BlenderError, run
+from .motion import motion_check
 from .performance import _ffmpeg
 
 TALK_LINE = "Every step of him, almost every minute. Photos, some video. A complete report."
@@ -61,6 +62,10 @@ def run_review_renders(*, reporter, store, target: str, inputs: dict, turntable_
             res["stills"][name] = [store.put_file(f)[0] for f in picks]
         for f in sorted((out / "expressions").glob("*.png")) if (out / "expressions").exists() else []:
             res["expressions"][f.stem] = store.put_file(f)[0]
+        if "walk" in rep.get("rendered", []):
+            reporter.heartbeat("Measuring the walk (foot slide, pops, knees)", progress=0.95)
+            w = rep.get("walk", {}).get("frames") or [0, 0]
+            res["motion"] = motion_check(root / target, td / "motion", first=w[0], last=w[1])
         return res
 
 

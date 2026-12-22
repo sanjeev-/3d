@@ -98,6 +98,9 @@ def test_a_seated_take_keys_the_upper_body_of_viktor_as_a_change(tmp_path):
     item = [d for k, d in rec.events if k == "proposal"][0]["items"][0]
     assert item["old"] == inputs[SHOT] and item["new"] != item["old"] and item["preview_before"] and item["preview_after"]
     assert out["frames"] == plan["frames"] and out["hips_from"] == "file"
+    motion = item["checks"]["motion"]                                            # measured on the keyed rig, report only
+    assert motion["frames"] == [1, plan["frames"]] and motion["summary"] and out["motion"] == motion
+    assert any(s.startswith("motion check: ") for s in item["steps"])
     after_dir = tmp_path / "after"
     store.materialize(dict(inputs, **{SHOT: item["new"]}), after_dir)
     after = probe(after_dir / SHOT, tmp_path, names, 1, 60, "CHAR • Viktor")

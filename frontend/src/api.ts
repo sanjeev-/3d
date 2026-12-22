@@ -1,4 +1,5 @@
 // Thin client for the Django API (same origin; Vite proxies /api in dev). Session cookie + CSRF header.
+import type { MotionCheck } from "./motion";
 
 export type Org = { slug: string; name: string };
 export type Me = { authenticated: boolean; username: string | null; orgs: Org[] };
@@ -87,6 +88,8 @@ export type ChangeItem = {
   decided_by: string | null; decided_at: string | null; applied_revision: number | null;
   /** Dolly's automatic review of this proposed version (an agent's fix from a review), against the review that asked for it. */
   review?: ProposalReview | null;
+  /** Measurements of the proposed version, report only: the motion check of a body take. */
+  checks?: { motion?: MotionCheck };
 };
 export type ProposalReview = {
   id: number; state: "rendering" | "reviewing" | "reviewed" | "approved" | "failed"; message: string; error: string;

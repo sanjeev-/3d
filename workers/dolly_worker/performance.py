@@ -129,6 +129,9 @@ def _apply_body(*, reporter, store, root: Path, target: str, inputs: dict, chara
         if not line:
             raise BlenderError(out[-3000:])
         rep = json.loads(line.split(" ", 1)[1])
+        reporter.heartbeat("Measuring the keyed motion (foot slide, pops, knees)", progress=0.7)
+        from .motion import motion_check
+        motion = motion_check(ws.blend, Path(td) / "motion", character=character, first=rep["start_frame"], last=rep["end_frame"])
         reporter.heartbeat("Rendering the after frame", progress=0.8)
         after = ws.preview("after", view="camera", size=(960, 540), frame=mid)
         new, _ = store.put_file(ws.blend)
@@ -136,10 +139,12 @@ def _apply_body(*, reporter, store, root: Path, target: str, inputs: dict, chara
         item = {"path": target, "old": inputs[target], "new": new, "summary": summary,
                 "steps": [f"keyed {rep['channels']} channels on {rep['rig']} ({', '.join(rep['controls'])})",
                           *([f"not keyed: {', '.join(sorted(skipped))}"] if skipped else []),
-                          *(["IK targets follow the file's own hips (no feet in the capture)"] if rep.get("hips_from") == "file" else [])],
-                "preview_before": store.put_file(before)[0], "preview_after": store.put_file(after)[0]}
+                          *(["IK targets follow the file's own hips (no feet in the capture)"] if rep.get("hips_from") == "file" else []),
+                          *([f"motion check: {motion['summary']}"] if motion.get("summary") else [])],
+                "preview_before": store.put_file(before)[0], "preview_after": store.put_file(after)[0],
+                "checks": {"motion": motion}}
         reporter.emit("proposal", items=[item], summary=summary, message="Ready for review")
-        return {"summary": summary, "frames": n, **rep}
+        return {"summary": summary, "frames": n, **rep, "motion": motion}
     finally:
         ws.cleanup()
 

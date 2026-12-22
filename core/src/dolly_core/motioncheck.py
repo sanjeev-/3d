@@ -1,0 +1,266 @@
+"""Motion check (VISION.md, the realism standard: "no foot sliding, no stiff joints, no popping"): numbers about a rig's
+animation, from the world positions of its joints frame by frame. Report only: it measures, it never changes motion.
+
+The samples come from Blender (``blender/motion_check.py``, which reads the base models' rig) or from anywhere else
+with the same joints:
+
+    {"fps": 24, "first": 1, "joints": {"hips": [[x, y, z], ...], "L hip": ..., "L knee": ..., "L ankle": ...,
+     "L toe": ..., "L heel": ..., "L ball": ..., "L shoulder": ..., "L elbow": ..., "L wrist": ..., and the same for "R"}}
+
+"heel" and "ball" are the points of the sole that touch the ground (under the ankle and the toe joint); without them
+the ankle and toe joints stand in, which reads a heel-to-toe roll as a little slide.
+
+World units are metres, Z up. ``check(samples)`` measures:
+
+- foot contacts: frames where the heel or the ball of the foot is down and not landing or lifting off, per foot;
+- foot slide: how far a planted point moves along the ground while it's planted (mm);
+- joint pops: a knee or elbow angle, or a joint's position, that jumps between frames far more than the frames
+  around it (a spike in acceleration);
+- IK flips: a knee bending backwards (behind the hip-ankle line against the way the foot points);
+- hips travel: path, net distance, speed, and the vertical bob.
+
+and lists the issues in plain words ("left foot slides 14 mm at frame 40").
+"""
+from __future__ import annotations
+
+import numpy as np
+
+SIDES = ("L", "R")
+SIDE_WORD = {"L": "left", "R": "right"}
+LIMBS = {"knee": ("hip", "knee", "ankle"), "elbow": ("shoulder", "elbow", "wrist")}
+
+DEFAULTS = {
+    "contact_height": 0.01,       # m above that point's own lowest height (5th percentile) to count as down
+    "contact_speed": 0.15,        # m/s: a run's first and last frames moving faster than this are landing/lifting off
+    "min_contact": 3,             # frames
+    "slide_warn_mm": 10.0,        # a planted point moving more than this is a slide
+    "slide_high_mm": 30.0,
+    "angle_pop_deg": 30.0,        # |fourth difference| of a knee or elbow angle: a one-frame spike of 5°, a 10° step
+    "position_pop_m": 0.06,       # |fourth difference| of a joint's position: a one-frame spike of 1 cm, a 2 cm step
+    "flip_m": 0.01,               # a knee this far behind the hip-ankle line (and bent) is flipped
+    "flip_bend_deg": 170.0,       # straighter than this, a knee can't meaningfully bend either way
+}
+
+
+def _arr(v) -> np.ndarray:
+    a = np.asarray(v, dtype=float)
+    return a.reshape(-1, 3)
+
+
+def _runs(mask) -> list[list[int]]:
+    out, start = [], None
+    for i, m in enumerate(list(mask) + [False]):
+        if m and start is None:
+            start = i
+        elif not m and start is not None:
+            out.append([start, i - 1])
+            start = None
+    return out
+
+
+def _angle(a, b, c) -> np.ndarray:
+    """The angle at b (degrees), per frame."""
+    u, v = a - b, c - b
+    nu, nv = np.linalg.norm(u, axis=1), np.linalg.norm(v, axis=1)
+    cos = np.einsum("ij,ij->i", u, v) / np.maximum(nu * nv, 1e-9)
+    return np.degrees(np.arccos(np.clip(cos, -1.0, 1.0)))
+
+
+def _spikes(x: np.ndarray, limit: float) -> list[tuple[int, float]]:
+    """Frames (clip indices) where a series jumps off its own path: the fourth difference (a one-frame spike of h gives
+    6h, a step of h gives 3h; smooth motion, even fast, gives little) over the limit, at its local peak. With the
+    size of the jump: how far that frame is from the midpoint of its neighbours."""
+    x = x.reshape(len(x), -1)
+    if len(x) < 5:
+        return []
+    d4 = np.diff(x, 4, axis=0)
+    score = np.linalg.norm(d4, axis=1)
+    out = []
+    for i in range(len(score)):
+        if score[i] > limit and score[i] >= (score[i - 1] if i else 0) and score[i] > (score[i + 1] if i + 1 < len(score) else 0):
+            f = i + 2                              # d4[i] is centred on frame i + 2
+            off = float(np.linalg.norm(x[f] - (x[f - 1] + x[f + 1]) / 2))
+            out.append((f, off))
+    return out
+
+
+def contacts(point: np.ndarray, fps: float, o: dict) -> list[list[int]]:
+    """Runs of frames (clip indices, inclusive) where a foot point is planted: down at its lowest, and not just landing
+    or lifting off (the run's ends are trimmed while the point moves faster than contact_speed, or than half again
+    the run's own median speed). The middle of a run is kept whatever its speed, so a foot that skates while it's
+    down is a slide, not a step."""
+    n = len(point)
+    if n < 2:
+        return []
+    floor = float(np.percentile(point[:, 2], 5))
+    d = np.linalg.norm(np.diff(point[:, :2], axis=0), axis=1) * fps
+    speed = np.maximum(np.r_[d[0], d], np.r_[d, d[-1]])    # moving into or out of the frame
+    out = []
+    for a, b in _runs(point[:, 2] < floor + o["contact_height"]):
+        # landing and lifting off are faster than the plant itself; a foot that skates all along keeps its run
+        lim = max(o["contact_speed"], 1.5 * float(np.median(speed[a:b + 1])))
+        while a <= b and speed[a] > lim:
+            a += 1
+        while b >= a and speed[b] > lim:
+            b -= 1
+        if b - a + 1 >= o["min_contact"]:
+            out.append([a, b])
+    return out
+
+
+def _slide(point: np.ndarray, run: list[int]) -> tuple[float, int]:
+    """The furthest a planted point gets from where it was planted (m, along the ground) and the frame (index)."""
+    seg = point[run[0]:run[1] + 1, :2]
+    d = np.linalg.norm(seg - seg[0], axis=1)
+    k = int(np.argmax(d))
+    return float(d[k]), run[0] + k
+
+
+def check(samples: dict, **options) -> dict:
+    o = dict(DEFAULTS, **options)
+    fps = float(samples.get("fps") or 24.0)
+    first = int(samples.get("first", 1))
+    J = {k: _arr(v) for k, v in (samples.get("joints") or {}).items()}
+    n = min((len(v) for v in J.values()), default=0)
+    J = {k: v[:n] for k, v in J.items()}
+    frame = lambda i: first + int(i)
+    res = {"fps": fps, "frames": [first, first + n - 1] if n else [first, first - 1], "feet": {}, "joints": {},
+           "ik_flips": [], "pops": [], "hips": None, "issues": []}
+    if n < 3:
+        res["skipped"] = "fewer than 3 frames to measure"
+        res["ok"], res["summary"] = True, summary(res)
+        return res
+    issues = res["issues"]
+
+    # --- feet: contacts and slide, the heel (ankle) and the ball (toe) separately, so a roll isn't a slide ---
+    for s in SIDES:
+        foot = {"contacts": [], "planted_frames": 0, "max_slide_mm": 0.0, "slide_frame": None, "slides": []}
+        planted = np.zeros(n, bool)
+        for part, joint in (("heel", "ankle"), ("ball", "toe")):     # the sole's ground points, else the joints above
+            p = J.get(f"{s} {part}")
+            if p is None:
+                p = J.get(f"{s} {joint}")
+            if p is None:
+                continue
+            for r in contacts(p, fps, o):
+                planted[r[0]:r[1] + 1] = True
+                dist, k = _slide(p, r)
+                mm = round(dist * 1000, 1)
+                if mm > foot["max_slide_mm"]:
+                    foot["max_slide_mm"], foot["slide_frame"] = mm, frame(k)
+                if mm > o["slide_warn_mm"]:
+                    foot["slides"].append({"part": part, "frames": [frame(r[0]), frame(r[1])], "mm": mm, "frame": frame(k)})
+        if not any(f"{s} {p}" in J for p in ("heel", "ball", "ankle", "toe")):
+            continue
+        runs = _runs(planted)
+        foot["contacts"] = [[frame(a), frame(b)] for a, b in runs]
+        foot["planted_frames"] = int(planted.sum())
+        res["feet"][s] = foot
+        worst = {}                                  # one issue per plant: the heel's or the ball's slide, whichever is more
+        for sl in foot["slides"]:
+            k = next(i for i, (a, b) in enumerate(runs) if frame(a) <= sl["frames"][0] <= frame(b))
+            if k not in worst or sl["mm"] > worst[k]["mm"]:
+                worst[k] = sl
+        for sl in sorted(worst.values(), key=lambda x: -x["mm"])[:3]:
+            issues.append({"kind": "foot_slide", "joint": f"{s} foot", "frame": sl["frame"], "value": sl["mm"], "unit": "mm",
+                           "severity": "high" if sl["mm"] > o["slide_high_mm"] else "medium",
+                           "text": f"{SIDE_WORD[s]} foot slides {sl['mm']:.0f} mm at frame {sl['frame']}"
+                                   f" ({sl['part']}, planted frames {sl['frames'][0]}–{sl['frames'][1]})"})
+
+    # --- knees and elbows: angle per frame, its biggest jump, and pops ---
+    for s in SIDES:
+        for limb, (a, b, c) in LIMBS.items():
+            pa, pb, pc = (J.get(f"{s} {x}") for x in (a, b, c))
+            if pa is None or pb is None or pc is None:
+                continue
+            ang = _angle(pa, pb, pc)
+            vel = np.diff(ang)
+            j = int(np.argmax(np.abs(vel)))
+            pops = _spikes(ang, o["angle_pop_deg"])
+            name = f"{s} {limb}"
+            res["joints"][name] = {"min_deg": round(float(ang.min()), 1), "max_deg": round(float(ang.max()), 1),
+                                   "max_jump_deg": round(float(abs(vel[j])), 1), "jump_frame": frame(j + 1),
+                                   "pops": [frame(i) for i, _ in pops]}
+            for i, off in pops[:3]:
+                issues.append({"kind": "joint_pop", "joint": name, "frame": frame(i), "value": round(off, 1),
+                               "unit": "deg", "severity": "medium",
+                               "text": f"{SIDE_WORD[s]} {limb} pops at frame {frame(i)} "
+                                       f"(the angle jumps {vel[i - 1]:+.0f}° then {vel[i]:+.0f}°)"})
+
+    # --- IK flips: a knee behind the hip-ankle line, against the foot's forward direction ---
+    for s in SIDES:
+        hip, knee, ankle, toe = (J.get(f"{s} {x}") for x in ("hip", "knee", "ankle", "toe"))
+        if hip is None or knee is None or ankle is None or toe is None:
+            continue
+        fwd = toe - ankle
+        fwd[:, 2] = 0
+        fwd /= np.maximum(np.linalg.norm(fwd, axis=1, keepdims=True), 1e-9)
+        axis = ankle - hip
+        axis /= np.maximum(np.linalg.norm(axis, axis=1, keepdims=True), 1e-9)
+        rel = knee - hip
+        off = rel - axis * np.einsum("ij,ij->i", rel, axis)[:, None]     # the knee's offset from the hip-ankle line
+        ahead = np.einsum("ij,ij->i", off, fwd)
+        bent = _angle(hip, knee, ankle) < o["flip_bend_deg"]
+        for a, b in _runs((ahead < -o["flip_m"]) & bent):
+            res["ik_flips"].append({"joint": f"{s} knee", "frames": [frame(a), frame(b)],
+                                    "behind_mm": round(float(-ahead[a:b + 1].min()) * 1000, 1)})
+            issues.append({"kind": "ik_flip", "joint": f"{s} knee", "frame": frame(a), "value": round(float(-ahead[a:b + 1].min()) * 1000, 1),
+                           "unit": "mm", "severity": "high",
+                           "text": f"{SIDE_WORD[s]} knee bends backwards"
+                                   + (f" at frame {frame(a)}" if a == b else f" over frames {frame(a)}–{frame(b)}")})
+
+    # --- position pops: the hips, hands and feet jumping between frames ---
+    for name in ("hips", "L wrist", "R wrist", "L ankle", "R ankle"):
+        p = J.get(name)
+        if p is None:
+            continue
+        for i, off in _spikes(p, o["position_pop_m"])[:3]:
+            mm = round(off * 1000, 1)
+            res["pops"].append({"joint": name, "frame": frame(i), "mm": mm})
+            label = name if name == "hips" else f"{SIDE_WORD[name[0]]} {'hand' if 'wrist' in name else 'foot'}"
+            issues.append({"kind": "position_pop", "joint": name, "frame": frame(i), "value": mm, "unit": "mm",
+                           "severity": "medium", "text": f"{label} jumps at frame {frame(i)} ({mm:.0f} mm off its path)"})
+
+    # --- hips travel ---
+    h = J.get("hips")
+    if h is not None:
+        steps = np.linalg.norm(np.diff(h[:, :2], axis=0), axis=1)
+        secs = (n - 1) / fps
+        res["hips"] = {"path_m": round(float(steps.sum()), 3), "net_m": round(float(np.linalg.norm(h[-1, :2] - h[0, :2])), 3),
+                       "speed_m_s": round(float(steps.sum() / secs), 3) if secs else 0.0,
+                       "bob_cm": round(float(h[:, 2].max() - h[:, 2].min()) * 100, 1)}
+
+    order = {"high": 0, "medium": 1, "low": 2}
+    issues.sort(key=lambda x: (order[x["severity"]], x["frame"]))
+    res["ok"] = not issues
+    res["summary"] = summary(res)
+    return res
+
+
+def summary(res: dict) -> str:
+    if res.get("skipped"):
+        return f"Motion check skipped: {res['skipped']}."
+    if not res["issues"]:
+        slide = max((f["max_slide_mm"] for f in res["feet"].values()), default=0.0)
+        bits = [f"planted feet move at most {slide:.0f} mm"] if res["feet"] else []
+        return "No foot slide, pops or flipped knees" + (f" ({', '.join(bits)})" if bits else "") + "."
+    kinds = {}
+    for i in res["issues"]:
+        kinds[i["kind"]] = kinds.get(i["kind"], 0) + 1
+    words = {"foot_slide": "foot slide", "joint_pop": "joint pop", "ik_flip": "flipped knee", "position_pop": "position pop"}
+    parts = [f"{c} {words[k]}{'s' if c > 1 else ''}" for k, c in kinds.items()]
+    return f"{', '.join(parts)}: {res['issues'][0]['text']}."
+
+
+def compact(res: dict, limit: int = 8) -> dict:
+    """The parts worth storing with a review or a change card (contacts and per-joint numbers, the top issues)."""
+    keep = {k: res.get(k) for k in ("fps", "frames", "feet", "joints", "ik_flips", "hips", "ok", "summary", "skipped")}
+    keep["issues"] = res.get("issues", [])[:limit]
+    keep["issue_count"] = len(res.get("issues", []))
+    return keep
+
+
+def angle_between(a, b, c) -> float:
+    """The angle at b in degrees (for tests and callers with single points)."""
+    return float(_angle(_arr(a), _arr(b), _arr(c))[0])
+

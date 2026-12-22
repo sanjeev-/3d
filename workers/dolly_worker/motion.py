@@ -1,12 +1,15 @@
 """Before/after videos of a proposed change to an animated file (a character's walk, a shot), so the filmmaker can
-judge motion rather than one frame."""
+judge motion rather than one frame; and the motion check (dolly_core.motioncheck): foot slide, pops and flipped knees,
+measured on the rig."""
 from __future__ import annotations
 
 import json
 import tempfile
 from pathlib import Path
 
-from .blender import SCRIPTS, run
+from dolly_core import motioncheck
+
+from .blender import SCRIPTS, BlenderError, run
 from .performance import _ffmpeg
 
 
@@ -42,4 +45,22 @@ def run_change_motion(*, reporter, store, target: str, inputs: dict, old: str, n
             if mp4 is None:
                 return {"before": "", "after": "", "none": True}    # nothing in this file moves
             res[side] = store.put_file(mp4)[0]
+    return res
+
+
+def motion_check(blend: Path, workdir: Path, character: str = "", first: int = 0, last: int = 0, max_frames: int = 0) -> dict:
+    """Measure the rig's animation in ``blend`` (a CHAR collection in a shot, or the file's own rig). Report only: a
+    file with nothing to measure, or a Blender error, comes back as {"skipped": reason}, never as a failure."""
+    workdir.mkdir(parents=True, exist_ok=True)
+    samples = workdir / "motion_samples.json"
+    try:
+        log = run(blend, SCRIPTS / "motion_check.py", str(samples), character, str(first), str(last), str(max_frames), timeout=900)
+    except (BlenderError, OSError) as err:
+        return {"skipped": f"the motion check couldn't run: {str(err)[-300:]}"}
+    line = next((l for l in log.splitlines() if l.startswith("DOLLY_MOTION_CHECK ")), None)
+    info = json.loads(line.split(" ", 1)[1]) if line else {"skipped": "the motion check printed nothing"}
+    if info.get("skipped") or not samples.exists():
+        return {"skipped": info.get("skipped") or "no samples"}
+    res = motioncheck.compact(motioncheck.check(json.loads(samples.read_text())))
+    res.update(rig=info.get("rig"), action=info.get("action"))
     return res

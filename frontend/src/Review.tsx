@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, blobUrl, issueCounts, reviewPage, VERDICT, type Changeset, type ChangeItem, type ProposalReview } from "./api";
+import MotionCheckPanel from "./MotionCheck";
 import { ago } from "./time";
 
 const STATE: Record<string, string> = { pending: "Waiting for you", approved: "Approved", rejected: "Rejected", conflict: "Conflict" };
@@ -48,6 +49,7 @@ export default function Review({ slug, target, job, compact = false }: { slug: s
           {it.motion_state === "rendering" && <p className="muted" style={{ fontSize: 14, margin: "-6px 0 14px" }}>Rendering before/after videos of the motion (a few minutes)…</p>}
           {it.motion_state === "failed" && <p className="muted" style={{ fontSize: 14, margin: "-6px 0 14px" }}>The before/after videos couldn't be rendered; the stills are above.</p>}
           {it.review && <ProposalCheck slug={slug} r={it.review} />}
+          {it.checks?.motion && <MotionCheckPanel m={it.checks.motion} compact />}
           {it.steps.length > 0 && (
             <details style={{ marginBottom: 14 }}><summary className="muted" style={{ cursor: "pointer", fontSize: 14 }}>{it.steps.length} step{it.steps.length === 1 ? "" : "s"}</summary>
               <ol style={{ margin: "8px 0 0", paddingLeft: 20, fontSize: 14 }}>{it.steps.map((s, i) => <li key={i}>{s}</li>)}</ol></details>
