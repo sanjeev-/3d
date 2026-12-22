@@ -20,22 +20,13 @@ created automatically).
 
 ## Ready (top first)
 
-1. **Body capture on a rig whose object travels: the feet skate.** Found by the motion check (2026-12-22): the base
-   models' walk action keys the rig *object's* location (about 2 m over the walk) as well as the bones, and
-   `apply_body.py` keys the capture's own travel on the bones (hips_from "capture"), so in world space the two add up
-   and every planted foot slides by the object's speed (351 mm per plant on `style/base/male.blend`). Fix in
-   `apply_body.py`, without touching the object's keys (anything outside the plan stays as it was): when the capture
-   drives the hips, cancel the object's travel since the start frame by offsetting the hips and IK targets/poles in
-   armature space frame by frame (as the hips_from "file" shift does), so the world feet land where the capture put
-   them. Verify on Modal: `workers/tests/test_motion_check.py::test_the_check_catches_capture_travel_on_top_of_the_base_walks_object_travel`
-   flips to "no slide" (rename it), and test_body's existing assertions still hold.
-2. **Body keyframes: tune before Apply.** Body mocap (2026-12-21) applies a fixed retarget. In the Performance panel,
+1. **Body keyframes: tune before Apply.** Body mocap (2026-12-21) applies a fixed retarget. In the Performance panel,
    before Apply: trim (first/last captured frame), smoothing strength, foot locking on/off, and a stick-figure
    preview of the plan (an SVG of the targets from the side and front, scrubbable), so the transfer is checked and
    tuned before anything is keyed. `perf.retarget` takes the options and records them with keys.json. Technical
    settings only (no look or performance choices). Core + backend + frontend + tests with synthetic captures; verify
    one tuned plan on `style/base/male.blend` with `::script`.
-3. **A camera set-up from the script's own shot marks.** VISION.md's "propose → approve everywhere: … a camera
+2. **A camera set-up from the script's own shot marks.** VISION.md's "propose → approve everywhere: … a camera
    set-up". When a shot's lines carry a size or angle (`MEDIUM WIDE, LOW:`, `CLOSE ON VIKTOR`), propose a camera that
    frames the shot's characters that way (lens and distance from the size, height from the angle, aimed at who the
    mark names; neutral eye-level medium when the script is silent, marked as a guess), as a reviewable change to the
@@ -59,6 +50,7 @@ created automatically).
 - Fixing the OpenAI key (`dolly-openai` Modal secret): only you can.
 
 ## Done
+- 2026-12-22 · `b3fb2dc` · **Body capture on a travelling rig: the feet skated.** The base walk's object travel is cancelled when the capture drives the hips, so planted feet stay planted in the world (0 mm on the base male, was 351 mm). Needs `modal deploy`.
 - 2026-12-22 · `4a56e3d` · **Motion check: foot slide and knee pops, measured.** Review renders measure the walk and body changes measure the keyed rig: plants, slide (mm), knee/elbow pops, flipped knees, hips travel; on the Review page and the change card. Needs `modal deploy`. Found: capture travel stacks on the base walk's object travel (now task 1).
 - 2026-12-21 · `8d0678d` · **Style settings: animate on twos (the Blender side).** Shot renders on twos render every other frame and hold each for two; sound untouched. Needs `modal deploy`. (Variable line thickness parked: a look decision.)
 - 2026-12-21 · `f2dc188` · **Shot notes and approvals.** Notes (open/resolved) and Approve this shot (cleared when the file changes) in the shot workspace; counted on the Board; listed in What changed.
