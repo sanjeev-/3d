@@ -140,6 +140,8 @@ def _apply_body(*, reporter, store, root: Path, target: str, inputs: dict, chara
                 "steps": [f"keyed {rep['channels']} channels on {rep['rig']} ({', '.join(rep['controls'])})",
                           *([f"not keyed: {', '.join(sorted(skipped))}"] if skipped else []),
                           *(["IK targets follow the file's own hips (no feet in the capture)"] if rep.get("hips_from") == "file" else []),
+                          *([f"cancelled the rig object's own travel ({rep['object_travel_m']:.2f} m) so the capture's steps land as performed"]
+                            if rep.get("object_travel_m") else []),
                           *([f"motion check: {motion['summary']}"] if motion.get("summary") else [])],
                 "preview_before": store.put_file(before)[0], "preview_after": store.put_file(after)[0],
                 "checks": {"motion": motion}}

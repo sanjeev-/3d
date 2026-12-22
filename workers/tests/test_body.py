@@ -20,20 +20,24 @@ import bpy, json, sys
 from mathutils import Vector
 args = sys.argv[sys.argv.index("--") + 1:]
 names, first, last, coll = json.loads(args[0]), int(args[1]), int(args[2]), args[3]
+world = len(args) > 4 and args[4] == "world"
 objs = bpy.data.collections[coll].all_objects if coll else bpy.context.scene.objects
 rig = next(o for o in objs if o.type == "ARMATURE" and "C Hips 1" in o.data.bones)
 out = {n: [] for n in names}
 for f in range(first, last + 1):
     bpy.context.scene.frame_set(f)
+    if f == first:
+        out["_matrix_world"] = [list(r) for r in rig.matrix_world]
     for n in names:
-        out[n].append(list(rig.pose.bones[n].head))
+        out[n].append(list(rig.matrix_world @ rig.pose.bones[n].head if world else rig.pose.bones[n].head))
 print("PROBE " + json.dumps(out))
 """
 
 
-def probe(blend, tmp_path, names, first, last, coll=""):
+def probe(blend, tmp_path, names, first, last, coll="", world=False):
+    """Bone heads frame by frame: in armature space, or in world space (with world=True)."""
     (tmp_path / "probe.py").write_text(PROBE)
-    out = run(blend, tmp_path / "probe.py", json.dumps(names), str(first), str(last), coll)
+    out = run(blend, tmp_path / "probe.py", json.dumps(names), str(first), str(last), coll, "world" if world else "")
     return json.loads(next(l for l in out.splitlines() if l.startswith("PROBE ")).split(" ", 1)[1])
 
 
@@ -65,16 +69,23 @@ def test_walk_keys_onto_the_base_model_with_planted_feet(tmp_path):
     rep = json.loads(next(l for l in out.splitlines() if l.startswith("DOLLY_BODY ")).split(" ", 1)[1])
     assert rep["channels"] == 13 * 7 and rep["end_frame"] == plan["frames"]
     n = plan["frames"]
-    got = probe(blend, tmp_path, ["L Foot 1", "R Foot 1", "L Calf 1", "R Calf 1", "L Thigh 1", "R Thigh 1", "L Hand 1"], 1, n)
+    # in the world: the base walk also moves the rig object, and that travel is cancelled (rep["object_travel_m"]),
+    # so the capture lands where it was performed, from where the rig stands at the start frame
+    got = probe(blend, tmp_path, ["L Foot 1", "R Foot 1", "L Calf 1", "R Calf 1", "L Thigh 1", "R Thigh 1", "L Hand 1"], 1, n,
+                world=True)
+    m0 = got["_matrix_world"]
+    w = lambda p: [sum(m0[i][j] * (list(p) + [1.0])[j] for j in range(4)) for i in range(3)]   # armature -> world at the start
+    scale = (sum(m0[i][0] ** 2 for i in range(3))) ** 0.5
+    assert rep["object_travel_m"] > 1.0                      # the base walk's object travel, cancelled
     for s in "LR":
         for k in range(n):                                   # the IK feet reach the plan's ankles
-            assert dist(got[f"{s} Foot 1"][k], plan["targets"][f"{s} foot"][k]) < 0.002
-        for a, b in plan["contacts"][s]:                     # and a planted foot doesn't slide
+            assert dist(got[f"{s} Foot 1"][k], w(plan["targets"][f"{s} foot"][k])) < 0.002 * scale
+        for a, b in plan["contacts"][s]:                     # and a planted foot doesn't slide, in the world
             seg = got[f"{s} Foot 1"][a:b + 1]
-            assert max(dist(p, seg[0]) for p in seg) < 0.001
+            assert max(dist(p, seg[0]) for p in seg) < 0.001 * scale
         for k in range(n):                                   # knees stay close to the captured knees (no flips)
-            assert dist(got[f"{s} Calf 1"][k], truth["knee"][s][k]) < 0.1
-    assert max(dist(got["L Hand 1"][k], plan["targets"]["L hand"][k]) for k in range(n)) < 0.005
+            assert dist(got[f"{s} Calf 1"][k], w(truth["knee"][s][k])) < 0.1 * scale
+    assert max(dist(got["L Hand 1"][k], w(plan["targets"]["L hand"][k])) for k in range(n)) < 0.005 * scale
 
 
 @staged

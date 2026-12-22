@@ -67,13 +67,14 @@ def test_a_synthetic_walk_keyed_onto_a_still_rig_has_no_slide(tmp_path):
 
 
 @staged
-def test_the_check_catches_capture_travel_on_top_of_the_base_walks_object_travel(tmp_path):
-    """The base file's walk moves the rig object (object-level location keys) and apply_body keys the capture's own
-    travel on the bones, so in world space the planted feet skate by the object's speed (found 2026-12-22; NIGHTLY.md
-    has the fix as a task). When apply_body handles it, this test should flip to "no slide"."""
+def test_a_synthetic_walk_keyed_onto_the_travelling_base_rig_has_no_slide(tmp_path):
+    """The base file's walk moves the rig object (object-level location keys); apply_body cancels that travel when the
+    capture drives the hips, so the planted feet don't skate (found by this check, 2026-12-22)."""
     plan, r = _keyed_walk(tmp_path, hold_object=False)
-    slides = [i for i in r["issues"] if i["kind"] == "foot_slide"]
-    assert slides and slides[0]["severity"] == "high" and r["feet"]["L"]["max_slide_mm"] > 200
+    assert not [i for i in r["issues"] if i["kind"] in ("foot_slide", "ik_flip")], r["issues"]
+    for s in "LR":
+        assert r["feet"][s]["max_slide_mm"] < 3 and len(r["feet"][s]["contacts"]) >= len(plan["contacts"][s]) - 1
+    assert r["hips"]["net_m"] > 2.0                    # it still walks: the capture's own travel
 
 
 @staged

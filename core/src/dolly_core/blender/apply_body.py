@@ -13,7 +13,9 @@ The controls are the ones the base walk keys (hips, spine 2-3, neck, head, IK ta
 hand-tunable the same way. Only the channels in the plan are keyed (a waist-up take leaves the legs and the hips'
 location alone), and only over the frames the capture covers; anything else stays as it was. When the hips keep the
 file's own place (hips_from "file"), the IK targets and poles are moved with them, frame by frame, so the hands stay
-where the capture puts them relative to the body. A linked (library) action is copied first, so the library is
+where the capture puts them relative to the body. When the capture drives the hips and the rig object itself travels
+(the base models' walk keys its location), that travel is cancelled on the hips and IK controls, so the capture's
+steps land in the world as performed and planted feet stay planted; the object's keys are untouched. A linked (library) action is copied first, so the library is
 never touched. Prints DOLLY_BODY {json}.
 """
 import json
@@ -78,6 +80,25 @@ if plan.get("hips_from") == "file" and plan.get("targets", {}).get("hips"):
         shift.append(hb.head - Vector(assumed))
     s.frame_set(start)
 
+# hips from the capture: the capture's travel is keyed on the bones, so travel of the rig object itself (the base
+# models' walk keys the object's location) would add to it and the planted feet would skate. Cancel the object's
+# travel since the start frame in armature space, frame by frame; the object's own keys are left as they are.
+travel = None
+if plan.get("hips_from", "capture") != "file":
+    s.frame_set(start)
+    w0 = rig.matrix_world.translation.copy()
+    to_arm = rig.matrix_world.to_3x3().inverted()
+    travel = []
+    for k in range(n):
+        s.frame_set(start + k)
+        travel.append(to_arm @ (w0 - rig.matrix_world.translation))
+    s.frame_set(start)
+    object_travel = max((rig.matrix_world.to_3x3() @ t).length for t in travel)
+    if object_travel < 1e-5:
+        travel = None
+else:
+    object_travel = 0.0
+
 paths = {}
 for bone, chans in controls.items():
     pb = rig.pose.bones[bone]
@@ -97,9 +118,11 @@ keyed = 0
 for path, (bone, prop) in paths.items():
     size = 4 if prop == "rotation_quaternion" else 3
     vals = controls[bone][prop]
+    to_local = rig.data.bones[bone].matrix_local.to_3x3().inverted()           # armature -> the bone's rest axes
     if shift is not None and prop == "location" and bone.startswith("cont_ik_fk"):   # targets, poles
-        to_local = rig.data.bones[bone].matrix_local.to_3x3().inverted()       # armature -> the bone's rest axes
         vals = [list(Vector(v) + to_local @ shift[k]) for k, v in enumerate(vals)]
+    if travel is not None and prop == "location" and (bone.startswith("cont_ik_fk") or bone == "C Hips 1"):
+        vals = [list(Vector(v) + to_local @ travel[k]) for k, v in enumerate(vals)]
     for i in range(size):
         try:
             fc = action.fcurve_ensure_for_datablock(rig, path, index=i, group_name=bone)
@@ -116,5 +139,5 @@ s.frame_start = min(s.frame_start, start)
 s.frame_end = max(s.frame_end, end)
 bpy.ops.wm.save_mainfile(compress=True)
 print("DOLLY_BODY " + json.dumps({"rig": rig.name, "action": action.name, "controls": sorted(controls), "channels": keyed,
-                                  "hips_from": plan.get("hips_from", "capture"),
+                                  "hips_from": plan.get("hips_from", "capture"), "object_travel_m": round(object_travel, 3),
                                   "frames": n, "start_frame": start, "end_frame": end}))
