@@ -20,15 +20,15 @@ created automatically).
 
 ## Ready (top first)
 
-1. **Motion check: foot slide and knee pops, measured.** VISION.md's realism bar ("no foot sliding, no stiff joints,
-   no popping") and milestone 2 ("review tools that prove it shot by shot"). A Blender script
-   (`core/src/dolly_core/blender/motion_check.py`) that evaluates a rig's animation frame by frame (world positions of
-   the feet, knees, hands, hips): foot contacts (low and still), how far each planted foot slides (mm), knee and elbow
-   angle jumps between frames, IK flips (a knee bending backwards), and hips travel. Run it inside `review.render`
-   on the walk (and on a shot's character for `perf.apply` body changes), store the numbers with the Review, and show
-   them on the Review page beside the AI scores and on the change card ("left foot slides 14 mm at frame 40").
-   Report only. Verify with `workers/nightly.py::script`: the base walk on `style/base/male.blend` and the synthetic
-   walk keyed by `apply_body.py` (zero slide) must come out as expected; worker tests with real Blender.
+1. **Body capture on a rig whose object travels: the feet skate.** Found by the motion check (2026-12-22): the base
+   models' walk action keys the rig *object's* location (about 2 m over the walk) as well as the bones, and
+   `apply_body.py` keys the capture's own travel on the bones (hips_from "capture"), so in world space the two add up
+   and every planted foot slides by the object's speed (351 mm per plant on `style/base/male.blend`). Fix in
+   `apply_body.py`, without touching the object's keys (anything outside the plan stays as it was): when the capture
+   drives the hips, cancel the object's travel since the start frame by offsetting the hips and IK targets/poles in
+   armature space frame by frame (as the hips_from "file" shift does), so the world feet land where the capture put
+   them. Verify on Modal: `workers/tests/test_motion_check.py::test_the_check_catches_capture_travel_on_top_of_the_base_walks_object_travel`
+   flips to "no slide" (rename it), and test_body's existing assertions still hold.
 2. **Body keyframes: tune before Apply.** Body mocap (2026-12-21) applies a fixed retarget. In the Performance panel,
    before Apply: trim (first/last captured frame), smoothing strength, foot locking on/off, and a stick-figure
    preview of the plan (an SVG of the targets from the side and front, scrubbable), so the transfer is checked and
@@ -59,6 +59,7 @@ created automatically).
 - Fixing the OpenAI key (`dolly-openai` Modal secret): only you can.
 
 ## Done
+- 2026-12-22 · `4a56e3d` · **Motion check: foot slide and knee pops, measured.** Review renders measure the walk and body changes measure the keyed rig: plants, slide (mm), knee/elbow pops, flipped knees, hips travel; on the Review page and the change card. Needs `modal deploy`. Found: capture travel stacks on the base walk's object travel (now task 1).
 - 2026-12-21 · `8d0678d` · **Style settings: animate on twos (the Blender side).** Shot renders on twos render every other frame and hold each for two; sound untouched. Needs `modal deploy`. (Variable line thickness parked: a look decision.)
 - 2026-12-21 · `f2dc188` · **Shot notes and approvals.** Notes (open/resolved) and Approve this shot (cleared when the file changes) in the shot workspace; counted on the Board; listed in What changed.
 - 2026-12-21 · `a65db20` · **Dialogue by character.** Character page → Dialogue: every line in script order with its shot, the voice and its readiness, and recorded takes (heard or not).
