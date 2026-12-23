@@ -1,3 +1,4 @@
+import type { MotionCheck } from "../motion";
 // The Scene sheet as produced by dolly_core/blender/scene_sheet.py.
 export type KeySummary = { action: string; range: [number, number] | null; keys: number[] | null; key_count: number; paths: string[] } | null;
 export type SheetCamera = {
@@ -17,6 +18,8 @@ export type SceneSheet = {
   actions?: { name: string; range: [number, number] | null; users: number }[];
   sound: { name: string; file: string | null; channel: number; start: number; end: number; muted: boolean }[];
   plan: { objects: Footprint[] };
+  /** The motion check of each character over the shot (by CHAR collection), measured when the sheet was made. */
+  motion?: Record<string, MotionCheck>;
 };
 export type SceneItem = {
   slug: string; name: string; blend: string | null; target: string; source: string | null; thumb: string | null;

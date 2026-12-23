@@ -41,6 +41,14 @@ def test_board_lists_every_shot_with_status_and_renders(scene1, store):
     b = c.get("/api/projects/poc/board/").json()
     r = next(x for x in b["shots"] if x["slug"] == "sh010")
     assert r["status"] == "needs_review" and r["pending"] == 1 and b["counts"]["needs_review"] == 1
+    # the motion check of its characters, from when its Scene sheet was made
+    assert r["motion_issues"] is None
+    from production.models import DerivedFile
+    job = Job.objects.create(project=p, type="derive.scene", target="scenes/sh010", status="done",
+                             result={"motion_issues": {"CHAR • Viktor": 2, "CHAR • Mira": 1}})
+    DerivedFile.objects.update_or_create(project=p, source_hash=src, kind="sheet", defaults={"blob": "s", "job": job})
+    b = c.get("/api/projects/poc/board/").json()
+    assert next(x for x in b["shots"] if x["slug"] == "sh010")["motion_issues"] == 3 and b["counts"]["motion_issues"] == 3
 
 
 def test_board_without_a_script(setup):

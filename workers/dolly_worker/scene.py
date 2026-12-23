@@ -52,6 +52,7 @@ def _prepare(reporter, store, ws: Workspace, td: Path, source: str, frame_step: 
     sheet_path = Path(td) / "sheet.json"
     run(blend, SCRIPTS / "scene_sheet.py", str(sheet_path))
     sheet = json.loads(sheet_path.read_text())
+    sheet["motion"] = motion_by_character(reporter, blend, td, sheet)
     reporter.heartbeat("Exporting the Draft (3D preview)", progress=0.3)
     glb = Path(td) / "draft.glb"
     run(blend, SCRIPTS / "export_draft.py", str(glb), str(frame_step), timeout=1800)
@@ -64,7 +65,21 @@ def _prepare(reporter, store, ws: Workspace, td: Path, source: str, frame_step: 
         reporter.heartbeat(f"No thumbnail: {e}"[:200])
     return {"source": source, "sheet": store.put_bytes(json.dumps(sheet).encode()),
             "glb": store.put_file(glb)[0], "thumb": store.put_file(thumb)[0] if thumb else None,
-            "cameras": len(sheet.get("cameras", [])), "characters": [c["name"] for c in sheet.get("characters", [])]}
+            "cameras": len(sheet.get("cameras", [])), "characters": [c["name"] for c in sheet.get("characters", [])],
+            "motion_issues": {c: m.get("issue_count", 0) for c, m in sheet["motion"].items() if not m.get("skipped")}}
+
+
+def motion_by_character(reporter, blend: Path, td: Path, sheet: dict) -> dict:
+    """The motion check (foot slide, pops, flipped knees, a dead stare) of every character in the shot, over the
+    shot's frame range: {CHAR collection: dolly_core.motioncheck.compact, or {"skipped": why}}. Report only."""
+    from .motion import motion_check
+    out = {}
+    first, last = (sheet.get("frame_range") or [0, 0])[:2]
+    chars = sheet.get("characters", [])
+    for i, ch in enumerate(chars):
+        reporter.heartbeat(f"Measuring {ch['name']}'s motion", progress=0.15 + 0.12 * (i + 1) / max(1, len(chars)))
+        out[ch["collection"]] = motion_check(blend, td / f"motion_{i}", character=ch["collection"], first=int(first), last=int(last))
+    return out
 
 
 def run_apply_job(*, reporter, store, target: str, inputs: dict, edits: list, base_sheet: str, frame_step: int = 2) -> dict:

@@ -96,3 +96,21 @@ def test_a_file_without_a_rig_is_skipped_not_failed(tmp_path):
     run_empty(tmp_path / "save.py")
     r = motion_check(empty, tmp_path / "m")
     assert r["skipped"].startswith("no rig")
+
+
+@staged
+def test_every_character_in_a_shot_is_measured_with_its_sheet(tmp_path):
+    """derive.scene measures each CHAR collection over the shot's range (sh010: Viktor, seated, so his feet stay put)."""
+    from dolly_worker.blender import SCRIPTS
+    from dolly_worker.scene import motion_by_character
+    from .test_agent import Recorder
+    shot = ROOT / "scenes/sh010/sh010.blend"
+    sheet_path = tmp_path / "sheet.json"
+    run(shot, SCRIPTS / "scene_sheet.py", str(sheet_path))
+    sheet = json.loads(sheet_path.read_text())
+    motion = motion_by_character(Recorder(), shot, tmp_path, sheet)
+    assert set(motion) == {c["collection"] for c in sheet["characters"]}
+    v = motion["CHAR • Viktor"]
+    assert not v.get("skipped"), v
+    assert v["frames"] == sheet["frame_range"] and not [i for i in v["issues"] if i["kind"] == "foot_slide"], v["issues"]
+    assert v["eyes"] is not None                                  # his face is measured too (blinks, stare)

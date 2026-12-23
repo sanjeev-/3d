@@ -71,6 +71,9 @@ export default function Timeline({ sheet, frame, setFrame, extra = [], faces = {
             pending: !!off, dim: !!(c as { muted?: boolean }).muted,
             onDown: can ? drag((d) => set(`shift:${k}`, { shifts: { ...edits.shifts, [k]: off + d } })) : undefined });
         }),
+        ...(sheet.motion?.[ch.collection]?.issues ?? []).map((x, i) => (
+          <span key={`m${i}`} className="motion-mark" style={{ left: `${pct(x.frame)}%` }} title={`Motion check: ${x.text}`}
+            role="img" aria-label={`Motion check, frame ${x.frame}: ${x.text}`} onClick={() => setFrame(x.frame)} />)),
         ...edits.adds.filter((a) => a.character === ch.collection).map((a, i) => {
           const r = sheet.actions?.find((x) => x.name === a.action)?.range ?? [0, 48];
           return clip(a.frame, a.frame + (r[1] - r[0]), `+ ${a.action}`, `add${ch.name}${i}`, { pending: true });

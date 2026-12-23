@@ -31,6 +31,9 @@ def board(p) -> dict:
     shots = list(Shot.objects.filter(project=p).order_by("order"))
     sources = {sh.slug: scene_source(scene_inputs(files, sh.slug)) for sh in shots if file_of(sh.slug) in files}
     thumbs = {d.source_hash: d.blob for d in DerivedFile.objects.filter(project=p, kind="thumb", source_hash__in=list(sources.values()))}
+    # the motion check of each shot's characters, measured when its Scene sheet was made (the job's result)
+    motion = {d.source_hash: sum((d.job.result or {}).get("motion_issues", {}).values()) if d.job and "motion_issues" in (d.job.result or {}) else None
+              for d in DerivedFile.objects.filter(project=p, kind="sheet", source_hash__in=list(sources.values())).select_related("job")}
     pending: dict[str, int] = {}
     for it in ChangesetItem.objects.filter(changeset__project=p, state="pending", changeset__target__startswith="scenes/").select_related("changeset"):
         pending[it.changeset.target] = pending.get(it.changeset.target, 0) + 1
@@ -68,10 +71,12 @@ def board(p) -> dict:
                 "thumb": thumbs.get(src) if src else None, "render": render, "rendering": bool(running),
                 "pending": n, "status": _status(has_file, n, render),
                 "notes_open": notes.get(sh.slug, 0),
+                "motion_issues": motion.get(src) if src else None,
                 "signed_off": ({"by": a.approved_by.username if a.approved_by else None, "at": a.approved_at}
                                if (a := approvals.get(sh.slug)) else None),
             })
     counts = {s: sum(1 for r in rows if r["status"] == s) for s in STATUSES}
     counts["notes_open"] = sum(r["notes_open"] for r in rows)
     counts["signed_off"] = sum(1 for r in rows if r["signed_off"])
+    counts["motion_issues"] = sum(r["motion_issues"] or 0 for r in rows)
     return {"script_imported": True, "scenes": scenes, "shots": rows, "counts": counts}
