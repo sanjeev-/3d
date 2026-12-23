@@ -54,6 +54,7 @@ urlpatterns = [
     path("api/projects/<slug:slug>/shots/<slug:shot>/approve/", prod.shot_approve),
     path("api/projects/<slug:slug>/shots/<slug:shot>/camera/", prod.shot_camera),
     path("api/projects/<slug:slug>/shots/<slug:shot>/performance/", prod.performance),
+    path("api/projects/<slug:slug>/shots/<slug:shot>/eyes/", prod.shot_eyes),
     path("api/projects/<slug:slug>/shots/<slug:shot>/performance/<str:kind>/upload/", prod.performance_upload),
     path("api/projects/<slug:slug>/shots/<slug:shot>/performance/<str:item>/apply/", prod.performance_apply),
     path("api/projects/<slug:slug>/shots/<slug:shot>/performance/<str:item>/retarget/", prod.performance_retarget),

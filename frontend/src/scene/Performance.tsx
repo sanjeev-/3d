@@ -79,8 +79,34 @@ export default function Performance({ slug, shot }: { slug: string; shot: string
           hint="Any video of the performance. Dolly tracks the body and makes a capture and a skeleton overlay to watch beside the shot. Make keyframes fits it to the rig's controls (hips, spine, head, hands and feet; planted feet stay put); Apply puts them on the character as a change you review."
           items={of("reference")} />
       </div>
+      <Eyes slug={slug} shot={shot} d={d} />
       <div style={{ marginTop: 16 }}><Review slug={slug} target={`scenes/${shot}`} /></div>
     </div>
+  );
+}
+
+/** Blinks and eye movement for a character, layered over its face (its own NLA track; the face's keys stay as they
+ *  are). Arrives as a change to review, with the stare check before and after. */
+function Eyes({ slug, shot, d }: { slug: string; shot: string; d: PerfData }) {
+  const qc = useQueryClient();
+  const [character, setCharacter] = useState(d.characters[0].collection);
+  const go = useMutation({ mutationFn: () => api(`/projects/${slug}/shots/${shot}/eyes/`, { json: { character } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["changesets", slug] }) });
+  return (
+    <section className="panel" style={{ padding: 16, marginTop: 16, display: "grid", gridTemplateColumns: "1fr auto auto", gap: 12, alignItems: "center" }}>
+      <div>
+        <span className="label">EYES</span>
+        <p className="muted" style={{ fontSize: 13, margin: "2px 0 0" }}>Blinks that close fully and come every few seconds, and small eye movements if
+          the take's eyes are still, on a layer over the face (mute it in Blender to see the take alone). The take's own keys aren't touched.</p>
+      </div>
+      {d.characters.length > 1
+        ? <select className="select" value={character} onChange={(e) => setCharacter(e.target.value)} aria-label="Character">
+            {d.characters.map((c) => <option key={c.collection} value={c.collection}>{c.name}</option>)}</select>
+        : <span>{d.characters[0].name}</span>}
+      <button className="btn btn-secondary" disabled={go.isPending} onClick={() => go.mutate()}>Propose blinks and eye movement</button>
+      {(go.error as Error | null) && <p className="error" style={{ gridColumn: "1 / 4", margin: 0 }}>{(go.error as Error).message}</p>}
+      {go.isSuccess && <p className="muted" style={{ gridColumn: "1 / 4", margin: 0, fontSize: 13 }}>Started: the change appears below with before/after frames at a blink (a few minutes).</p>}
+    </section>
   );
 }
 

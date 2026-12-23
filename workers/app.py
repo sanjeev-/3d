@@ -172,6 +172,17 @@ def change_motion(job_id: str, target: str, inputs: dict, old: str, new: str, te
 
 
 @app.function(image=blender, secrets=[AWS], cpu=4.0, memory=8192, timeout=2400, env={"DOLLY_REMOTE_RENDER": "1"})
+def perf_eyes(job_id: str, target: str, inputs: dict, character: str = "", character_name: str = ""):
+    """Blinks and eye movement on a character (in a shot, or its own file), layered over its face; a change to review."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.events import job
+    from dolly_worker.motion import run_eyes
+    with job(job_id, target=target) as r:
+        r.result = run_eyes(reporter=r, store=store_from_env(), target=target, inputs=inputs, character=character,
+                            character_name=character_name)
+
+
+@app.function(image=blender, secrets=[AWS], cpu=4.0, memory=8192, timeout=2400, env={"DOLLY_REMOTE_RENDER": "1"})
 def motion_tests(job_id: str, target: str, inputs: dict):
     """A turn in place and a talk on a base model or a character, next to its walk; the result is a change to review."""
     from dolly_core.config import store_from_env

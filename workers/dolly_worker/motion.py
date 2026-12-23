@@ -9,7 +9,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from dolly_core import motioncheck, motiontests, retarget
+from dolly_core import eyes, motioncheck, motiontests, retarget
 
 from .blender import SCRIPTS, BlenderError, Workspace, run
 from .performance import _ffmpeg
@@ -69,20 +69,95 @@ def motion_check(blend: Path, workdir: Path, character: str = "", first: int = 0
     """Measure the rig's animation in ``blend`` (a CHAR collection in a shot, or the file's own rig; ``action``: one
     of its actions instead, e.g. a motion test). Report only: a file with nothing to measure, or a Blender error, comes
     back as {"skipped": reason}, never as a failure."""
+    info, samples = sample_motion(blend, workdir, character, first, last, max_frames, action)
+    if info.get("skipped"):
+        return {"skipped": info["skipped"]}
+    res = motioncheck.compact(motioncheck.check(samples))
+    res.update(rig=info.get("rig"), action=info.get("action"))
+    return res
+
+
+def sample_motion(blend: Path, workdir: Path, character: str = "", first: int = 0, last: int = 0, max_frames: int = 0,
+                  action: str = "") -> tuple[dict, dict]:
+    """motion_check.py's samples of ``blend`` (joints, and the face's eye channels and head yaw when it has them):
+    (info, samples), or ({"skipped": reason}, {})."""
     workdir.mkdir(parents=True, exist_ok=True)
     samples = workdir / "motion_samples.json"
     try:
         log = run(blend, SCRIPTS / "motion_check.py", str(samples), character, str(first), str(last), str(max_frames), action,
                   timeout=900)
     except (BlenderError, OSError) as err:
-        return {"skipped": f"the motion check couldn't run: {str(err)[-300:]}"}
+        return {"skipped": f"the motion check couldn't run: {str(err)[-300:]}"}, {}
     line = next((l for l in log.splitlines() if l.startswith("DOLLY_MOTION_CHECK ")), None)
     info = json.loads(line.split(" ", 1)[1]) if line else {"skipped": "the motion check printed nothing"}
     if info.get("skipped") or not samples.exists():
-        return {"skipped": info.get("skipped") or "no samples"}
-    res = motioncheck.compact(motioncheck.check(json.loads(samples.read_text())))
-    res.update(rig=info.get("rig"), action=info.get("action"))
-    return res
+        return {"skipped": info.get("skipped") or "no samples"}, {}
+    return info, json.loads(samples.read_text())
+
+
+def run_eyes(*, reporter, store, target: str, inputs: dict, character: str = "", character_name: str = "", seed: int = 7) -> dict:
+    """Blinks and eye movement (dolly_core.eyes) on a character in a shot (``character``: its CHAR collection) or in a
+    character / base-model file, as an additive NLA layer over its face; measured (the stare check) before and after;
+    a change to review."""
+    who = character_name or "the character"
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td) / "project"
+        store.materialize(inputs, root)
+        remote = None
+        if os.environ.get("DOLLY_REMOTE_RENDER"):
+            from .remote_render import make_remote_renderer
+            remote = make_remote_renderer(store, inputs, target)
+        ws = Workspace(root, target, remote_render=remote)
+        try:
+            reporter.heartbeat(f"Reading {who}'s eyes and head", progress=0.1)
+            info, samples = sample_motion(ws.blend, Path(td) / "before", character)
+            if info.get("skipped"):
+                raise BlenderError(f"Can't read {who}'s motion: {info['skipped']}")
+            if not samples.get("face"):
+                raise BlenderError(f"{who} has no ARKit eye shape keys (eyeBlinkLeft), so the eyes can't be driven yet.")
+            before_check = motioncheck.check(samples)
+            n = len(next(iter(samples["face"].values())))
+            layer = eyes.eye_layer({"frames": n, "face": samples["face"], "head_yaw": samples.get("head_yaw")},
+                                   fps=float(samples.get("fps") or 24), seed=seed)
+            rep = layer["report"]
+            if not layer["channels"]:
+                raise BlenderError(eyes.summary(rep))
+            first = int(samples.get("first", 1))
+            moments = rep["completed"] + rep["added"]
+            frame = first + (min(moments) if moments else n // 2)          # compare at a blink
+            cam = "camera" if target.startswith("scenes/") else "three_quarter"
+            reporter.heartbeat("Rendering the before frame", progress=0.3)
+            before = ws.preview("before", view=cam, size=(960, 540) if cam == "camera" else (640, 800), frame=frame)
+            pj = Path(td) / "eyes.json"
+            pj.write_text(json.dumps({"start_frame": first, "channels": layer["channels"]}))
+            reporter.heartbeat("Layering the eyes over the face", progress=0.5)
+            out = run(ws.blend, SCRIPTS / "apply_eyes.py", str(pj), character, timeout=1800)
+            line = next((l for l in out.splitlines() if l.startswith("DOLLY_EYES ")), None)
+            if not line:
+                raise BlenderError(out[-3000:])
+            applied = json.loads(line.split(" ", 1)[1])
+            reporter.heartbeat("Measuring the eyes again", progress=0.7)
+            after_info, after_samples = sample_motion(ws.blend, Path(td) / "after", character)
+            motion = motioncheck.compact(motioncheck.check(after_samples)) if after_samples else {"skipped": after_info.get("skipped")}
+            motion.update(rig=after_info.get("rig"), action=after_info.get("action"))
+            reporter.heartbeat("Rendering the after frame", progress=0.85)
+            after = ws.preview("after", view=cam, size=(960, 540) if cam == "camera" else (640, 800), frame=frame)
+            new, _ = store.put_file(ws.blend)
+            stare = lambda r: [i["text"] for i in r.get("issues", []) if i["kind"] in ("dead_stare", "fixed_eyes")]
+            summary = f"Blinks and eye movement for {who}: {eyes.summary(rep)}"
+            steps = [eyes.summary(rep), rep["eyes"],
+                     f"an additive NLA track “Eyes • Dolly” on {len(applied['meshes'])} face meshes, above the face's own keys"
+                     + (f" (moved, unchanged, to the track “Face”: {', '.join(sorted(set(applied['pushed_down'])))})" if applied["pushed_down"] else "")
+                     + "; mute it to see the face without it",
+                     f"before: {'; '.join(stare(before_check)) or 'no dead stare'}; after: {'; '.join(stare(motion)) or 'no dead stare'}"]
+            item = {"path": target, "old": inputs[target], "new": new, "summary": summary, "steps": steps,
+                    "preview_before": store.put_file(before)[0], "preview_after": store.put_file(after)[0],
+                    "checks": {"motion": motion, "eyes": {"report": rep, "before": before_check.get("eyes"), "after": motion.get("eyes"),
+                                                          "frame": frame}}}
+            reporter.emit("proposal", items=[item], summary=summary, message="Ready for review")
+            return {"summary": summary, "report": rep, "frame": frame}
+        finally:
+            ws.cleanup()
 
 
 def run_motion_tests(*, reporter, store, target: str, inputs: dict, fps: float = 24.0) -> dict:

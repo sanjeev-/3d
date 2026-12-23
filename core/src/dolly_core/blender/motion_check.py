@@ -11,14 +11,21 @@ character: the CHAR collection in a shot (e.g. "CHAR • Viktor"); empty in a ch
 first/last: the frames to sample (0 = the rig's action's range, else the scene's); max_frames caps the count (0 = no
 cap). With no action on the rig, the file's first body action is used, as the review renders do for the walk.
 action: one of the file's actions to measure instead (a motion test), played on the rig over its own range.
-Writes {"fps", "first", "joints": {name: [[x, y, z], ...]}, "rig", "action"} to out.json and prints
+The face too, when the character has ARKit eye shape keys: the eye channels as they evaluate (the take and any layer
+on top) and the head's yaw in degrees, for the stare check.
+Writes {"fps", "first", "joints": {name: [[x, y, z], ...]}, "face": {channel: [...]}, "head_yaw": [...], "rig",
+"action"} to out.json and prints
 DOLLY_MOTION_CHECK {rig, action, frames} (or {skipped: reason}).
 """
 import json
+import math
 import sys
 
 import bpy
 from mathutils import Vector
+
+EYES = ("eyeBlinkLeft", "eyeBlinkRight", "eyeLookUpLeft", "eyeLookDownLeft", "eyeLookInLeft", "eyeLookOutLeft",
+        "eyeLookUpRight", "eyeLookDownRight", "eyeLookInRight", "eyeLookOutRight")
 
 args = sys.argv[sys.argv.index("--") + 1:]
 out = args[0]
@@ -103,14 +110,33 @@ def main():
         return {"skipped": f"only {b - a + 1} frame(s) of animation"}
 
     joints = {k: [] for k in [*have, *soles]}
+    face_mesh = next((o for o in objs if o.type == "MESH" and o.data.shape_keys and "eyeBlinkLeft" in o.data.shape_keys.key_blocks), None)
+    kb = face_mesh.data.shape_keys.key_blocks if face_mesh else None
+    face = {k: [] for k in EYES if kb is not None and k in kb}
+    head = rig.pose.bones.get("C Head 1")
+    head_yaw, prev = [], None
+    rest_inv = (rig.matrix_world @ head.bone.matrix_local).to_3x3().inverted() if head else None
     for f in range(a, b + 1):
         s.frame_set(f)
         for k, bone in have.items():
             joints[k].append([round(c, 5) for c in rig.matrix_world @ rig.pose.bones[bone].head])
         for k, (bone, local) in soles.items():
             joints[k].append([round(c, 5) for c in rig.matrix_world @ rig.pose.bones[bone].matrix @ local])
+        for k in face:
+            face[k].append(round(kb[k].value, 4))
+        if head and face:
+            turn = (rig.matrix_world @ head.matrix).to_3x3() @ rest_inv      # the head's turn from rest, in the world
+            fwd = turn @ Vector((0, -1, 0))                                  # the character faces -Y at rest
+            y = math.degrees(math.atan2(fwd.x, -fwd.y))
+            if prev is not None:                                             # unwrapped, so a full turn reads as 360°
+                y = prev + ((y - prev + 180) % 360 - 180)
+            head_yaw.append(round(y, 2))
+            prev = y
     fps = s.render.fps / (s.render.fps_base or 1.0)
-    json.dump({"fps": fps, "first": a, "joints": joints, "rig": rig.name, "action": action.name if action else ""}, open(out, "w"))
+    data = {"fps": fps, "first": a, "joints": joints, "rig": rig.name, "action": action.name if action else ""}
+    if face:
+        data.update(face=face, head_yaw=head_yaw or None, face_mesh=face_mesh.name)
+    json.dump(data, open(out, "w"))
     return {"rig": rig.name, "action": action.name if action else "", "frames": [a, b], "joints": sorted(joints)}
 
 

@@ -17,7 +17,9 @@ World units are metres, Z up. ``check(samples)`` measures:
 - joint pops: a knee or elbow angle, or a joint's position, that jumps between frames far more than the frames
   around it (a spike in acceleration);
 - IK flips: a knee bending backwards (behind the hip-ankle line against the way the foot points);
-- hips travel: path, net distance, speed, and the vertical bob.
+- hips travel: path, net distance, speed, and the vertical bob;
+- dead eyes (with ``"face"``: the ARKit eye channels per frame, and ``"head_yaw"`` in degrees): no blink for more than
+  8 s, or the eyes fixed while the head turns (``dolly_core.eyes.stare_check``).
 
 and lists the issues in plain words ("left foot slides 14 mm at frame 40").
 """
@@ -221,6 +223,20 @@ def check(samples: dict, **options) -> dict:
             issues.append({"kind": "position_pop", "joint": name, "frame": frame(i), "value": mm, "unit": "mm",
                            "severity": "medium", "text": f"{label} jumps at frame {frame(i)} ({mm:.0f} mm off its path)"})
 
+    # --- eyes: a dead stare (no blinks) or eyes fixed while the head turns ---
+    face = samples.get("face") or {}
+    if face:
+        from .eyes import find_blinks, stare_check
+        lids = (np.asarray(face.get("eyeBlinkLeft") or [0.0] * n, float)[:n] + np.asarray(face.get("eyeBlinkRight") or [0.0] * n, float)[:n]) / 2
+        found = stare_check({k: list(v)[:n] for k, v in face.items()}, samples.get("head_yaw"), fps)
+        res["eyes"] = {"blinks": len(find_blinks(lids, {"blink_peak": 0.8})), "seconds": round(n / fps, 1),
+                       "closes_fully": bool(lids.max() >= 0.98) if len(lids) else False}
+        for i in found:
+            i["frame"] = frame(i["frame"])
+            i["frames"] = [frame(x) for x in i["frames"]]
+            i["text"] += f" (frames {i['frames'][0]}–{i['frames'][1]})"
+            issues.append(i)
+
     # --- hips travel ---
     h = J.get("hips")
     if h is not None:
@@ -247,14 +263,15 @@ def summary(res: dict) -> str:
     kinds = {}
     for i in res["issues"]:
         kinds[i["kind"]] = kinds.get(i["kind"], 0) + 1
-    words = {"foot_slide": "foot slide", "joint_pop": "joint pop", "ik_flip": "flipped knee", "position_pop": "position pop"}
+    words = {"foot_slide": "foot slide", "joint_pop": "joint pop", "ik_flip": "flipped knee", "position_pop": "position pop",
+             "dead_stare": "dead stare", "fixed_eyes": "fixed gaze"}
     parts = [f"{c} {words[k]}{'s' if c > 1 else ''}" for k, c in kinds.items()]
     return f"{', '.join(parts)}: {res['issues'][0]['text']}."
 
 
 def compact(res: dict, limit: int = 8) -> dict:
     """The parts worth storing with a review or a change card (contacts and per-joint numbers, the top issues)."""
-    keep = {k: res.get(k) for k in ("fps", "frames", "feet", "joints", "ik_flips", "hips", "ok", "summary", "skipped")}
+    keep = {k: res.get(k) for k in ("fps", "frames", "feet", "joints", "ik_flips", "hips", "eyes", "ok", "summary", "skipped")}
     keep["issues"] = res.get("issues", [])[:limit]
     keep["issue_count"] = len(res.get("issues", []))
     return keep

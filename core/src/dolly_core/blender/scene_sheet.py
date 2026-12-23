@@ -103,8 +103,8 @@ for coll in character_collections():
             for st in t.strips:
                 clips.append({"kind": "nla", "track": t.name, "name": st.name, "action": st.action.name if st.action else None,
                               "range": [round(st.frame_start), round(st.frame_end)], "muted": st.mute})
-    shape_anim = sorted(o.name for o in objs if o.type == "MESH" and o.data.shape_keys
-                        and o.data.shape_keys.animation_data and o.data.shape_keys.animation_data.action)
+    shape_anim = sorted(o.name for o in objs if o.type == "MESH" and o.data.shape_keys and o.data.shape_keys.animation_data
+                        and (o.data.shape_keys.animation_data.action or len(o.data.shape_keys.animation_data.nla_tracks)))
     name = coll.name.split("•")[-1].strip() if "•" in coll.name else coll.name.replace("CHAR", "").strip(" _-")
     characters.append({"collection": coll.name, "name": name or coll.name, "rig": rig.name if rig else None,
                        "source": "linked" if coll.library else ("override" if coll.override_library else "local"),

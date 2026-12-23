@@ -163,3 +163,22 @@ def test_body_reference_makes_keyframes_then_applies_them_as_a_reviewed_change(s
                format="json")
     assert r.status_code == 201, r.json()
     assert spawned[-1]["fn"] == "perf_retarget" and spawned[-1]["options"] == {"trim": [10, 100], "smoothing": 0.5, "foot_lock": False}
+
+
+def test_blinks_and_eye_movement_are_proposed_for_a_character_in_the_shot(setup, spawned, store):
+    c, p, _ = setup
+    prepared(c, store)
+    assert c.post("/api/projects/poc/shots/sh010/eyes/", {"character": "Nobody"}, format="json").status_code == 400
+    assert c.post("/api/projects/poc/shots/nope/eyes/", {"character": CHAR}, format="json").status_code == 400
+    r = c.post("/api/projects/poc/shots/sh010/eyes/", {"character": CHAR}, format="json")
+    assert r.status_code == 201, r.json()
+    call = spawned[-1]
+    assert call["fn"] == "perf_eyes" and call["character"] == CHAR and call["character_name"] == "Viktor"
+    assert call["target"] == "scenes/sh010/sh010.blend" and call["target"] in call["inputs"]
+    job = Job.objects.get(type="perf.eyes")
+    p.refresh_from_db()
+    old = files_at(p)["scenes/sh010/sh010.blend"]
+    apply_event(ev(job, 1, "proposal", summary="Blinks", items=[{"path": "scenes/sh010/sh010.blend", "old": old, "new": store.put_bytes(b"v2"),
+                                                                 "checks": {"eyes": {"report": {"added": [10]}}}}]))
+    item = c.get("/api/projects/poc/changesets/?target=scenes/sh010").json()[0]["items"][0]
+    assert item["checks"]["eyes"]["report"]["added"] == [10] and item["state"] == "pending"

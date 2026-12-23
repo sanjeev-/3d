@@ -24,6 +24,9 @@ export default function MotionCheckPanel({ m, compact = false }: { m: MotionChec
       {m.hips && <p className="muted" style={{ fontSize: 13, margin: "6px 0 0" }}>
         Hips travel {m.hips.path_m.toFixed(2)} m ({m.hips.speed_m_s.toFixed(2)} m/s), bob {m.hips.bob_cm.toFixed(1)} cm
         {m.frames ? ` · frames ${m.frames[0]}–${m.frames[1]}` : ""}</p>}
+      {m.eyes && <p className="muted" style={{ fontSize: 13, margin: "6px 0 0" }}>
+        Eyes: {m.eyes.blinks} full blink{m.eyes.blinks === 1 ? "" : "s"} in {m.eyes.seconds.toFixed(0)} s
+        {m.eyes.closes_fully ? "" : " · the lids never close fully"}</p>}
     </div>
   );
   return (

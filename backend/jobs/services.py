@@ -38,6 +38,7 @@ JOB_TYPES: Dict[str, tuple[str, str]] = {
     "review.ai": ("dolly-workers", "review_ai"),
     "change.motion": ("dolly-workers", "change_motion"),
     "character.motion_tests": ("dolly-workers", "motion_tests"),
+    "perf.eyes": ("dolly-workers", "perf_eyes"),
 }
 # job type -> (project, target, params, store) -> extra spawn kwargs. Workers never read the database, so everything
 # a job needs (its input files as {path: hash}, the spec, the style guide) is resolved here when it starts.

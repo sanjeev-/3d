@@ -939,6 +939,25 @@ def performance_apply(request, slug, shot, item):
 
 
 @api_view(["POST"])
+def shot_eyes(request, slug, shot):
+    """POST {"character": its CHAR collection}: propose blinks and eye movement for a character in this shot, layered
+    over its face (dolly_core.eyes; a change to review)."""
+    p = project_for(request, slug)
+    if f"scenes/{shot}/{shot}.blend" not in (files_at(p) if p.head_revision else {}):
+        return Response({"detail": f"{shot} has no shot file yet."}, status=status.HTTP_400_BAD_REQUEST)
+    chars = {c["collection"]: c["name"] for c in (_shot_sheet(p, shot) or {}).get("characters", [])}
+    character = request.data.get("character", "")
+    if character not in chars:
+        return Response({"detail": "Choose a character in this shot."}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        job = start_job(p, "perf.eyes", user=request.user, target=f"scenes/{shot}",
+                        params={"shot": shot, "character": character, "character_name": chars[character]})
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
 def performance_retarget(request, slug, shot, item):
     """Make keyframes from a body reference's capture (a proposal comes later, when you apply them). Optional body
     {"trim": [first, last] (captured frames), "smoothing": 0-3 (1 = default), "foot_lock": bool}: technical

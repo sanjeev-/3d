@@ -258,6 +258,15 @@ def shot_camera(project, target, params):
             "mark": {k: mark[k] for k in ("words", "size", "angle", "subjects", "guesses", "said")}}
 
 
+def perf_eyes(project, target, params):
+    """perf.eyes: blinks and eye movement for a character in a shot (params: shot, character, character_name)."""
+    files = files_at(project)
+    entry, inputs, _ = _shot_fps(project, params["shot"], files)
+    params["base_revision"] = project.head_revision
+    return {"target": entry["blend"], "inputs": inputs, "character": params["character"],
+            "character_name": params.get("character_name", "")}
+
+
 def perf_apply(project, target, params):
     """Lip sync (an audio item with a transcript), a face take, or a body reference's keyframes onto its character."""
     _, it = _perf_item(project, params)
