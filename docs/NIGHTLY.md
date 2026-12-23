@@ -20,34 +20,26 @@ created automatically).
 
 ## Ready (top first)
 
-1. **Turn and talk motion tests on the base models.** VISION.md, Characters: "short motion tests (walk, turn, talk)";
-   today only the walk exists. Add a turn-in-place (a 180° turn over about 2 s, weight shifting foot to foot) and a
-   talk test (standing, a few seconds of the head, brows, jaw and hands moving as if speaking, no audio needed) as
-   proposals on `style/base/male.blend` and `female.blend`, the same way the walk was built: the rig's own controls
-   (`core/src/dolly_core/rigs/zen_base.json`), as actions next to the walk, never replacing it. Show them in the
-   motion video (`motion_preview.py`) with a choice of test. They must pass the motion check (`motioncheck.py`: no
-   slide on planted feet, no pops). Verify on Modal: `::script` to build and render each test from the real bases
-   and look at the frames; worker tests. Lands as code; the owner approves the actions in Dolly.
-2. **Eyes that look alive: blinks and eye movement, and a stare check.** VISION.md's realism bar ("no dead eyes").
+1. **Eyes that look alive: blinks and eye movement, and a stare check.** VISION.md's realism bar ("no dead eyes").
    (a) A proposed change on a character that adds natural blinks (irregular, every 2–6 s, faster close than open,
    lids following the gaze) and small eye movements (saccades and holds) to a shot or motion test, using the face
    rig's own eye and lid controls; layered on top of existing face takes, never overwriting keys the filmmaker set.
    (b) The motion check flags a dead stare: no blink for more than ~8 s, or eyes fixed while the head turns.
    Verify on Modal: `::script` on a base model and on Viktor in sh010, render frames across a blink and check the
    lids close fully and the eyes track; core tests for the timing, worker tests.
-3. **More natural lip sync.** VISION.md gap 3 ("natural lip sync"). Today's lip sync places mouth shapes per sound;
+2. **More natural lip sync.** VISION.md gap 3 ("natural lip sync"). Today's lip sync places mouth shapes per sound;
    make it read as speech: shapes that blend into their neighbours (co-articulation, no snapping between visemes),
    the jaw leading the lips, closures (M/B/P) that fully close, and holds that relax during pauses. Work in the
    existing lip sync code (`dolly_core.performance`, `apply_performance.py`). Verify against the recorded takes in
    the project: on Modal `::script`, render a line of dialogue and check closures land on their sounds (within a
    frame) and no shape changes by more than a set amount in one frame; core and worker tests.
-4. **Motion check for every character in a shot, on the timeline.** VISION.md milestone 2 ("review tools that prove
+3. **Motion check for every character in a shot, on the timeline.** VISION.md milestone 2 ("review tools that prove
    it shot by shot"). Run the motion check (`dolly_worker.motion.motion_check`, per CHAR collection, over the shot's
    frame range) when a shot's Scene sheet is derived (`derive.scene`, CPU) and show each issue as a mark at its frame
    on that character's lane in the scene workspace timeline ("left foot slides 14 mm", "right knee pops"), with a
    count per shot on the Board. Report only. Verify on Modal with sh010 (seated Viktor: no slide expected) via
    `::script`, and a worker test.
-5. **Camera proposals: say when something blocks the face.** VISION.md's propose → approve. A proposed set-up can put
+4. **Camera proposals: say when something blocks the face.** VISION.md's propose → approve. A proposed set-up can put
    furniture between the lens and the subject (sh010's low angle has the table edge across the frame, 2026-12-22).
    In `shot_camera.py`, after placing, cast rays from the camera to each subject's eyes and head top (and a few points
    down the body for wider sizes) and list what's in the way on the change card ("the table covers Viktor's chest").
@@ -70,6 +62,7 @@ created automatically).
 - Fixing the OpenAI key (`dolly-openai` Modal secret): only you can.
 
 ## Done
+- 2026-12-23 · `efc50e8` · **Turn and talk motion tests.** Review page → Propose turn and talk tests: a 180° turn in place and a talk (face too) as new actions next to the walk, each motion-checked and filmed; Walk / Turn / Talk tabs on the change card. Needs `modal deploy` (new `motion_tests`, `change_motion` takes tests) and `migrate` (changes 0004).
 - 2026-12-23 · `3712264` · **Body capture: no pops at lift-off.** Curved resample, plants that end when the foot moves against the body, a quintic ease out of the lock, the ball held while the heel rolls, a soft reach. Keyed synthetic walk at 24 fps: no lift-off pops, planted feet ≤ 0.5 mm. Still: a flat-footed landing on a straight leg can pop the knee. Needs `modal deploy` (perf_retarget).
 - 2026-12-22 · `38b43a2` · **A camera set-up from the script's own shot marks.** Shot editor: what the cut line says (size, angle, who; guesses listed) and Propose camera from the script, a reviewed change with before/after frames. Needs `modal deploy` (new `shot_camera`).
 - 2026-12-22 · `097b735` · **Body keyframes: tune before Apply.** Trim, smoothing strength and foot locking under a body reference, and the plan's stick figure (side and front, scrubbable) before Apply. Needs `modal deploy` (`perf_retarget` takes options).
