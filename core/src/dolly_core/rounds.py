@@ -10,6 +10,7 @@ from __future__ import annotations
 
 ASPECTS = ("proportions", "silhouette", "face", "expressions", "hands", "motion", "feet_contact", "eyes", "materials_and_line")
 APPROVED = "reads_as_human"
+MAX_TARGET_ROUNDS = 40
 
 FIX = """Fix these issues the realism review found in this {kind}, and nothing else. They are craft fixes (the
 filmmaker chose them); don't change the character's design, costume or anything not listed. Verify each fix with a
@@ -55,7 +56,16 @@ def normalise_cap(cap: dict | None, rounds: int) -> dict:
     reviewer report; it bills to the Claude subscription)."""
     cap = dict(cap or {})
     num = lambda k, default: float(default if cap.get(k) in (None, "") else cap[k])
-    out = {"rounds": max(1, min(10, int(rounds or 3))), "gpu_minutes": num("gpu_minutes", 60), "usage_usd": num("usage_usd", 20)}
+    target = cap.get("target")
+    if target in (None, ""):
+        out = {"rounds": max(1, min(10, int(rounds or 3))), "gpu_minutes": num("gpu_minutes", 60), "usage_usd": num("usage_usd", 20)}
+    else:
+        # until every score reaches the target: more rounds, and a few rounds that don't help before giving up
+        target = float(target)
+        if not 1 <= target <= 10:
+            raise ValueError("The target score is 1 to 10.")
+        out = {"rounds": max(1, min(MAX_TARGET_ROUNDS, int(rounds or 20))), "gpu_minutes": num("gpu_minutes", 240),
+               "usage_usd": num("usage_usd", 150), "target": target, "patience": max(1, min(6, int(cap.get("patience") or 3)))}
     if out["gpu_minutes"] <= 0 or out["usage_usd"] <= 0:
         raise ValueError("The caps must be more than zero.")
     return out
@@ -66,6 +76,8 @@ def should_stop(history: list[dict], focus: list[str] | None, cap: dict, spent: 
     history[0] is the review the rounds started from (round 0)."""
     done = len(history) - 1
     last = history[-1]["review"]
+    if cap.get("target") is not None:
+        return _should_stop_at_target(history, focus, cap, spent)
     if done >= 1 and last.get("verdict") == APPROVED:
         return "approved"
     if done >= cap["rounds"]:
@@ -83,7 +95,47 @@ def should_stop(history: list[dict], focus: list[str] | None, cap: dict, spent: 
     return None
 
 
-STOP_TEXT = {"approved": "the reviewer says it reads as human", "rounds": "all the rounds ran",
+def target_met(review: dict, target: float, focus: list[str] | None = None) -> bool:
+    """Every aspect in the focus (every aspect the reviewer scores, when there's none) is at least the target."""
+    scores = review.get("scores") or {}
+    keys = list(focus) if focus else list(ASPECTS)
+    return all(isinstance(scores.get(a), (int, float)) and scores[a] >= target for a in keys)
+
+
+def lowest_score(review: dict, focus: list[str] | None = None) -> float | None:
+    scores = review.get("scores") or {}
+    vals = [scores[a] for a in (focus or ASPECTS) if isinstance(scores.get(a), (int, float))]
+    return min(vals) if vals else None
+
+
+def rank(review: dict, focus: list[str] | None = None) -> tuple:
+    """How good a round's review is, towards a target on every aspect: the lowest score first, then the mean."""
+    return (lowest_score(review, focus) or 0, focus_score(review, focus) or 0)
+
+
+def best_index(history: list[dict], focus: list[str] | None = None) -> int:
+    """The round (0 = where the rounds started) whose review ranks best; the earliest on a tie."""
+    return max(range(len(history)), key=lambda i: (rank(history[i]["review"], focus), -i))
+
+
+def _should_stop_at_target(history, focus, cap, spent):
+    done = len(history) - 1
+    if done >= 1 and target_met(history[-1]["review"], cap["target"], focus):
+        return "target_met"
+    if done >= cap["rounds"]:
+        return "rounds"
+    if spent.get("gpu_minutes", 0) >= cap["gpu_minutes"]:
+        return "gpu_cap"
+    if spent.get("usage_usd", 0) >= cap["usage_usd"]:
+        return "usage_cap"
+    if done - best_index(history, focus) >= cap["patience"]:
+        return "no_improvement"
+    if not in_focus(history[best_index(history, focus)]["review"], focus):
+        return "no_issues"
+    return None
+
+
+STOP_TEXT = {"target_met": "every score reached the target", "approved": "the reviewer says it reads as human", "rounds": "all the rounds ran",
              "gpu_cap": "the GPU-minutes cap was reached", "usage_cap": "the plan-usage cap was reached",
              "no_improvement": "the focus scores stopped improving", "no_issues": "no issues left in the focus",
              "no_change": "the agent changed nothing"}

@@ -137,3 +137,13 @@ def test_one_round_with_real_review_renders(tmp_path):
     assert out["stopped"] == "rounds" and len(out["rounds"]) == 1 and prop["items"][0]["old"] == inputs[TARGET]
     assert seen[0]["turntable"] and seen[0]["walk"], seen                     # the reviewer got real stills
     assert prop["round"]["renders"]["videos"].get("turntable") and out["gpu_seconds"] > 0
+
+
+def test_target_mode_continues_from_the_best_version_until_every_focus_score_reaches_it():
+    f = Fakes([review(motion=6, feet=6), review(motion=4, feet=4), review("reads_as_human", motion=7, feet=8),
+               review(motion=8, feet=9)])
+    out, props, _ = go(f, cap={"target": 8, "rounds": 10})
+    assert out["stopped"] == "target_met" and len(props) == 4 and out["best_round"] == 4
+    # round 2 was worse, so round 3 started again from round 1's file and its review's issues
+    assert [a[0] for a in f.asked] == ["v0", "v1", "v1", "v3"]
+    assert out["stopped_text"] == "every score reached the target"

@@ -347,7 +347,7 @@ def rounds_renders(target: str, inputs: dict) -> dict:
     return run_review_renders(reporter=Quiet(), store=store_from_env(), target=target, inputs=inputs)
 
 
-@app.function(image=blender, secrets=[AWS, ANTHROPIC, OPENAI, CLAUDE_OAUTH], cpu=2.0, memory=4096, timeout=8 * 3600,
+@app.function(image=blender, secrets=[AWS, ANTHROPIC, OPENAI, CLAUDE_OAUTH], cpu=2.0, memory=4096, timeout=24 * 3600,
               env={"DOLLY_REMOTE_RENDER": "1"})
 def character_rounds(job_id: str, target: str, inputs: dict, start_review: dict, focus: list, cap: dict, kind_label: str,
                      spec: dict, style_guide: str = "", provider: dict | None = None, refs: list | None = None, name: str = ""):

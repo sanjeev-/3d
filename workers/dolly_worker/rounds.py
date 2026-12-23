@@ -75,7 +75,11 @@ def run_rounds(*, reporter, store, target: str, inputs: dict, start_review: dict
     while stopped is None:
         n = len(history)
         label = f"Round {n} of {total}"
-        issues = R.in_focus(history[-1]["review"], focus)
+        # with a target, a round that didn't help is set aside: the next one starts from the best version so far
+        base = R.best_index(history, focus) if cap.get("target") is not None else len(history) - 1
+        if base != len(history) - 1:
+            ins = dict(ins, **{target: history[base].get("file", original)})
+        issues = R.in_focus(history[base]["review"], focus)
         reporter.heartbeat(f"{label}: fixing {len(issues)} issue{'s' if len(issues) != 1 else ''}", progress=(n - 1) / total)
         rep = _RoundReporter(reporter, label)
         out = agent(rep, ins, R.fix_text(kind_label, issues)) or {}
@@ -97,10 +101,11 @@ def run_rounds(*, reporter, store, target: str, inputs: dict, start_review: dict
         reporter.emit("proposal", summary=summary, message=f"{label}: ready for review",
                       items=[dict(item, old=original, summary=summary)],
                       round={"n": n, "fixes": issues, "renders": rendered, "review": review, "focus_score": score})
-        history.append({"review": review})
+        history.append({"review": review, "file": item["new"]})
         done.append({"round": n, "new": item["new"], "verdict": review.get("verdict"), "scores": review.get("scores") or {},
                      "focus_score": score, "agent_cost_usd": round(float(out.get("cost_usd") or 0), 4)})
         stopped = R.should_stop(history, focus, cap, spent)
     return {"rounds": done, "stopped": stopped, "stopped_text": R.STOP_TEXT.get(stopped, stopped), "focus": focus,
             "start_score": R.focus_score(start_review["ai"], focus), "cap": cap,
+            "best_round": R.best_index(history, focus) if cap.get("target") is not None else None,
             "gpu_seconds": round(spent["gpu_minutes"] * 60, 1), "cost_usd": round(spent["usage_usd"], 4)}

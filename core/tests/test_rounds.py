@@ -37,3 +37,24 @@ def test_stopping_rules():
     assert R.should_stop(h(rv(motion=3), rv(motion=4)), ["motion"], cap, {"gpu_minutes": 61, "usage_usd": 0}) == "gpu_cap"
     assert R.should_stop(h(rv(motion=3), rv(motion=4)), ["motion"], cap, {"gpu_minutes": 0, "usage_usd": 20}) == "usage_cap"
     assert set(R.STOP_TEXT) >= {"approved", "rounds", "gpu_cap", "usage_cap", "no_improvement", "no_issues", "no_change"}
+
+
+def _all(v, **over):
+    return {"verdict": "close", "scores": dict({a: v for a in R.ASPECTS}, **over), "issues": [{"aspect": "motion", "severity": "high"}]}
+
+
+def test_target_mode_goes_on_until_every_score_reaches_it():
+    cap, none = R.normalise_cap({"target": 8}, None), {"gpu_minutes": 0, "usage_usd": 0}
+    assert cap["target"] == 8 and cap["rounds"] == 20 and cap["patience"] == 3
+    h = lambda *rs: [{"review": r} for r in rs]
+    # "reads as human" doesn't stop it while a score is under the target
+    assert R.should_stop(h(_all(5), dict(_all(7), verdict="reads_as_human")), None, cap, none) is None
+    assert R.should_stop(h(_all(5), _all(9, hands=8)), None, cap, none) == "target_met"
+    # one round that doesn't help isn't the end; `patience` of them after the best one is
+    assert R.should_stop(h(_all(5), _all(6), _all(5)), None, cap, none) is None
+    assert R.should_stop(h(_all(5), _all(6), _all(5), _all(5), _all(6, hands=4)), None, cap, none) == "no_improvement"
+    # the best round is the one with the highest lowest score, then the mean
+    assert R.best_index(h(_all(5), _all(9, hands=3), _all(6)), None) == 2
+    with pytest.raises(ValueError):
+        R.normalise_cap({"target": 11}, None)
+    assert R.normalise_cap({"target": 8}, 99)["rounds"] == R.MAX_TARGET_ROUNDS
