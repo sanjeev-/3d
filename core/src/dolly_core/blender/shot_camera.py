@@ -2,6 +2,7 @@
 
     blender -b shot.blend --python shot_camera.py -- measure out.json [frame]
     blender -b shot.blend --python shot_camera.py -- place plan.json
+    blender -b shot.blend --python shot_camera.py -- sightlines out.json measure.json subjects.json [frame]
 
 measure (reads only): each character in the shot (top-level "CHAR • <name>" collections, or ones linked from a
 characters/ library, as the Scene sheet finds them) at ``frame`` (default: the scene's first frame): feet and
@@ -12,6 +13,11 @@ or is linked) and the render size. Writes out.json and prints DOLLY_CAMERA_MEASU
 place: puts the shot camera where the plan says (location, rotation, lens, sensor), or adds one ("Camera") when the
 shot has none, and saves. Refuses a camera that moves (keys), is driven or constrained, or is linked from a library,
 since a still set-up can't be laid over those. Prints DOLLY_CAMERA {camera, created, before}.
+
+sightlines (reads only, after place): from the shot camera to each subject's eyes and head top, and its chest, hips
+and knees when they're in frame, what's in the way (the first rendered object a ray meets that isn't the subject's
+own): {subject: [{"part", "blocker", "collection"}]}. Report only: the camera is never moved to avoid it. Writes
+out.json and prints DOLLY_CAMERA_SIGHTLINES {subject: [parts blocked]}.
 """
 import json
 import sys
@@ -151,9 +157,66 @@ def place(plan_path):
     print("DOLLY_CAMERA " + json.dumps({"camera": cam.name, "created": created, "before": before}))
 
 
+def sightlines(out, measure_path, subjects_path, frame=0):
+    from bpy_extras.object_utils import world_to_camera_view
+    m = json.load(open(measure_path))
+    want = set(json.load(open(subjects_path)))
+    if frame:
+        s.frame_set(frame)
+    cam = s.camera
+    dg = bpy.context.evaluated_depsgraph_get()
+    origin = cam.matrix_world.translation.copy()
+    owner = {}                                            # object -> the top-level collection it's in (a set, a CHAR)
+    for top in s.collection.children:
+        for o in top.all_objects:
+            owner.setdefault(o.name, top.name)
+    res = {}
+    for ch in m["characters"]:
+        if want and ch["name"] not in want:
+            continue
+        coll = bpy.data.collections.get(ch["collection"])
+        own = {o.name for o in coll.all_objects} if coll else set()
+        h = ch["head_top"] - ch["feet"]
+        ex, ey, ez = ch["eyes"]
+        cx, cy = ch["centre"]
+        rig = next((o for o in coll.all_objects if o.type == "ARMATURE"), None) if coll else None
+        bone = lambda n: tuple(rig.matrix_world @ rig.pose.bones[n].head) if rig and n in rig.pose.bones else None
+        # the body from the rig where it has the base bones (a seated character's hips aren't at standing height)
+        body = [("chest", bone("C Spine 3") or (cx, cy, ch["feet"] + 0.72 * h)),
+                ("hips", bone("C Hips 1") or (cx, cy, ch["feet"] + 0.52 * h)),
+                ("knees", bone("L Calf 1") or (cx, cy, ch["feet"] + 0.27 * h))] + ([("knees", bone("R Calf 1"))] if bone("R Calf 1") else [])
+        parts = [("eyes", (ex, ey, ez)), ("head", (ex, ey, ch["head_top"] - 0.04 * h))] + body
+        found = []
+        for part, p in parts:
+            p = Vector(p)
+            v = world_to_camera_view(s, cam, p)
+            if not (0 <= v.x <= 1 and 0 <= v.y <= 1 and v.z > 0):
+                continue                                  # out of frame: nothing to block
+            start, left = origin.copy(), (p - origin).length - 0.03
+            d = (p - origin).normalized()
+            for _ in range(8):                            # step past what doesn't render (helpers, the subject's outline)
+                hit, loc, _n, _i, obj, _m = s.ray_cast(dg, start, d, distance=left)
+                if not hit:
+                    break
+                base = obj.original if hasattr(obj, "original") else obj
+                if base.hide_render or base.name in own or base.display_type in ("WIRE", "BOUNDS"):
+                    moved = (loc - start).length + 0.002
+                    start, left = loc + d * 0.002, left - moved
+                    if left <= 0:
+                        break
+                    continue
+                found.append({"part": part, "blocker": base.name, "collection": owner.get(base.name, "")})
+                break
+        res[ch["name"]] = found
+    json.dump(res, open(out, "w"), indent=1)
+    print("DOLLY_CAMERA_SIGHTLINES " + json.dumps({k: [f["part"] for f in v] for k, v in res.items()}))
+
+
 if mode == "measure":
     measure(args[1], int(args[2]) if len(args) > 2 else 0)
 elif mode == "place":
     place(args[1])
+elif mode == "sightlines":
+    sightlines(args[1], args[2], args[3], int(args[4]) if len(args) > 4 else 0)
 else:
     raise SystemExit(f"unknown mode {mode!r}")

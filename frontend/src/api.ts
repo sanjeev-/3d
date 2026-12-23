@@ -89,7 +89,9 @@ export type ChangeItem = {
   /** Dolly's automatic review of this proposed version (an agent's fix from a review), against the review that asked for it. */
   review?: ProposalReview | null;
   /** Measurements of the proposed version, report only: the motion check of a body take, and of each motion test. */
-  checks?: { motion?: MotionCheck; motion_tests?: Record<string, MotionTest> };
+  checks?: { motion?: MotionCheck; motion_tests?: Record<string, MotionTest>;
+    /** A proposed camera: what's between the lens and the subjects (report only; the camera isn't moved for it). */
+    sightlines?: { blocked: string[] } };
   /** Motion tests the proposed version adds (a turn, a talk), each filmed: {key: video}. */
   motion_tests?: Record<string, string>;
 };

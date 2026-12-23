@@ -135,3 +135,13 @@ def test_a_seated_figure_is_framed_by_its_standing_height_and_its_head():
     assert abs(x) < 0.05 and 0.0 < y < 0.6                                           # his head centred across, eyes upper half
     full = cm.plan_camera({"size": "full", "angle": "eye", "subjects": ["Viktor"]}, [seated], resolution=RES)
     assert full["frame_height_m"] == pytest.approx(1.25 * 1.45, abs=0.001)                     # head to toe as he sits
+
+
+def test_what_blocks_the_subject_is_said_in_words():
+    hits = {"Viktor": [{"part": "chest", "blocker": "Table_Round.001", "collection": "SET • lounge"},
+                       {"part": "hips", "blocker": "Table_Round.001", "collection": "SET • lounge"}],
+            "Mira": [{"part": "eyes", "blocker": "Viktor body", "collection": "CHAR • Viktor"},
+                     {"part": "head", "blocker": "Viktor body", "collection": "CHAR • Viktor"}],
+            "Yuriy": []}
+    assert cm.blockers(hits) == ["the table round covers Viktor's chest and hips", "Viktor covers Mira's face"]
+    assert cm.blockers({"Viktor": [{"part": "knees", "blocker": "WineGlass", "collection": ""}]}) == ["the wine glass covers Viktor's knees"]

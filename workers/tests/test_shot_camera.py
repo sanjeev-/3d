@@ -4,7 +4,7 @@ import json
 import pytest
 
 from dolly_core import camera as cm
-from dolly_worker.blender import BlenderError, run
+from dolly_worker.blender import SCRIPTS, BlenderError, run
 from dolly_worker.shot import run_shot_camera
 
 from .test_agent import LocalStore, Recorder
@@ -14,6 +14,18 @@ PROBE = """
 import bpy, json
 c = bpy.context.scene.camera
 print("PROBE " + json.dumps({"name": c.name, "location": list(c.location), "lens": c.data.lens}))
+"""
+
+
+CRATE = """
+import bpy
+s = bpy.context.scene
+rig = next(o for c in bpy.data.collections if c.name == "CHAR • Viktor" for o in c.all_objects if o.type == "ARMATURE")
+eyes = (rig.matrix_world @ rig.pose.bones["L EyeA 1"].head + rig.matrix_world @ rig.pose.bones["R EyeA 1"].head) / 2
+at = s.camera.matrix_world.translation.lerp(eyes, 0.5)
+bpy.ops.mesh.primitive_cube_add(size=0.15, location=at)
+bpy.context.active_object.name = "Test_Crate"
+bpy.ops.wm.save_mainfile()
 """
 
 
@@ -40,6 +52,20 @@ def test_a_medium_wide_low_on_viktor_is_proposed_on_the_shot_camera(tmp_path):
     (tmp_path / SHOT).write_bytes(store.get_bytes(item["new"]))
     got = json.loads(next(l for l in run(tmp_path / SHOT, tmp_path / "probe.py").splitlines() if l.startswith("PROBE ")).split(" ", 1)[1])
     assert got["lens"] == pytest.approx(35.0) and got["location"] == pytest.approx(plan["location"], abs=1e-3)
+    # what's between the lens and him: the low angle's table edge crosses the left of the frame, not Viktor
+    # (renders checked 2026-12-23), so nothing is in the way, and the card says so
+    sl = item["checks"]["sightlines"]
+    assert sl["hits"] == {"Viktor": []} and sl["blocked"] == [], sl
+    assert "nothing between the lens and Viktor" in item["steps"]
+    # put a crate between the lens and his face on the proposed file: it's named, and the camera isn't moved
+    (tmp_path / "crate.py").write_text(CRATE)
+    run(tmp_path / SHOT, tmp_path / "crate.py")
+    m = tmp_path / "measure.json"
+    run(tmp_path / SHOT, SCRIPTS / "shot_camera.py", "measure", str(m))
+    (tmp_path / "subjects.json").write_text('["Viktor"]')
+    run(tmp_path / SHOT, SCRIPTS / "shot_camera.py", "sightlines", str(tmp_path / "sl.json"), str(m), str(tmp_path / "subjects.json"))
+    hits = json.loads((tmp_path / "sl.json").read_text())
+    assert cm.blockers(hits) == ["the test crate covers Viktor's face"], hits
 
 
 @staged

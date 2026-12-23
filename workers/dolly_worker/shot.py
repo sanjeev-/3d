@@ -115,6 +115,16 @@ def run_shot_camera(*, reporter, store, target: str, inputs: dict, mark: dict, r
             if not line:
                 raise BlenderError(out[-3000:])
             rep = json.loads(line.split(" ", 1)[1])
+            reporter.heartbeat("Looking for anything between the lens and the faces", progress=0.7)
+            subj = Path(td) / "subjects.json"
+            subj.write_text(json.dumps(plan["subjects"]))
+            sl = Path(td) / "sightlines.json"
+            try:
+                run(ws.blend, SCRIPTS / "shot_camera.py", "sightlines", str(sl), str(geo), str(subj), str(m.get("frame") or 0))
+                sightlines = json.loads(sl.read_text())
+            except (BlenderError, OSError, ValueError):     # report only: a failed check never loses the proposal
+                sightlines = None
+            blocked = cm.blockers(sightlines) if sightlines else []
             reporter.heartbeat("Rendering the after frame", progress=0.8)
             after = ws.preview("after", view="camera", size=size, frame=m.get("frame"))
             new, _ = store.put_file(ws.blend)
@@ -122,9 +132,12 @@ def run_shot_camera(*, reporter, store, target: str, inputs: dict, mark: dict, r
             summary = f"Camera from the script ({words}): {plan['reading']}, {plan['lens']:g} mm at {plan['distance_m']:.1f} m."
             steps = [f"{'added' if rep['created'] else 'moved'} {rep['camera']}: lens {plan['lens']:g} mm, "
                      f"at ({', '.join(f'{x:.2f}' for x in plan['location'])}), aimed at ({', '.join(f'{x:.2f}' for x in plan['aim'])})",
-                     *plan["notes"], *[f"guess: {g}" for g in plan["guesses"]]]
+                     *plan["notes"], *[f"guess: {g}" for g in plan["guesses"]],
+                     *[f"in the way: {b} (the camera wasn't moved for it)" for b in blocked],
+                     *(["nothing between the lens and " + " and ".join(plan["subjects"])] if sightlines is not None and not blocked else [])]
             item = {"path": target, "old": inputs[target], "new": new, "summary": summary, "steps": steps,
-                    "preview_before": store.put_file(before)[0], "preview_after": store.put_file(after)[0]}
+                    "preview_before": store.put_file(before)[0], "preview_after": store.put_file(after)[0],
+                    "checks": {"sightlines": {"blocked": blocked, "hits": sightlines}} if sightlines is not None else {}}
             reporter.emit("proposal", items=[item], summary=summary, message="Ready for review")
             return {"summary": summary, "plan": plan, "camera": rep["camera"], "created": rep["created"], "before": rep["before"]}
         finally:

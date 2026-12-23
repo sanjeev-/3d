@@ -51,6 +51,11 @@ export default function Review({ slug, target, job, compact = false }: { slug: s
           {it.motion_state === "failed" && <p className="muted" style={{ fontSize: 14, margin: "-6px 0 14px" }}>The before/after videos couldn't be rendered; the stills are above.</p>}
           {it.review && <ProposalCheck slug={slug} r={it.review} />}
           {it.checks?.motion && <MotionCheckPanel m={it.checks.motion} compact />}
+          {it.checks?.sightlines && it.checks.sightlines.blocked.length > 0 && (
+            <ul className="motion-issues" aria-label="In the way">
+              {it.checks.sightlines.blocked.map((b, i) => <li key={i}><span className="dot hollow" aria-hidden />
+                <span>In the way: {b}. The camera wasn't moved for it.</span></li>)}
+            </ul>)}
           {it.checks?.motion_tests && it.motion_state !== "ready" && Object.values(it.checks.motion_tests).map((t) => (
             <div key={t.action}><span className="label">{t.label.toUpperCase()} · MOTION CHECK</span><MotionCheckPanel m={t.motion} compact /></div>))}
           {it.steps.length > 0 && (

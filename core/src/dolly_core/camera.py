@@ -240,3 +240,33 @@ def plan_camera(mark: dict, subjects: list[dict], current: dict | None = None, r
             "aim": [round(float(x), 4) for x in aim], "distance_m": round(dist, 3), "frame_height_m": round(frame_h, 3),
             "subjects": [s["name"] for s in picked], "foreground": fg["name"] if fg else None,
             "notes": notes, "guesses": guesses, "reading": describe(dict(mark, subjects=[s["name"] for s in picked]))}
+
+
+_PART_ORDER = ("eyes", "head", "chest", "hips", "knees")
+
+
+def _thing(blocker: str, collection: str) -> str:
+    """A blocking object in plain words: another character by name, else the object's name tidied ("Table_Round.001"
+    -> "the table round")."""
+    if collection.startswith("CHAR"):
+        return collection.split("•")[-1].strip() if "•" in collection else collection.replace("CHAR", "").strip(" _-")
+    name = re.sub(r"\.\d{3}$", "", blocker)
+    name = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name).replace("_", " ").replace("-", " ")
+    name = re.sub(r"\s+", " ", name).strip().lower()
+    return f"the {name}" if name else "something"
+
+
+def blockers(sightlines: dict) -> list[str]:
+    """What's between the lens and each subject, in words: ["the table covers Viktor's chest and hips"]. Report only."""
+    out = []
+    for who, hits in sightlines.items():
+        by: dict[tuple, list] = {}
+        for h in hits:
+            by.setdefault((h["blocker"], h.get("collection", "")), []).append(h["part"])
+        for (b, coll), parts in by.items():
+            parts = sorted(set(parts), key=_PART_ORDER.index)
+            if "eyes" in parts and "head" in parts:
+                parts = ["face"] + [p for p in parts if p not in ("eyes", "head")]
+            words = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+            out.append(f"{_thing(b, coll)} covers {who}'s {words}")
+    return out
