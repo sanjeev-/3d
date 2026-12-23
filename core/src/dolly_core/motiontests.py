@@ -7,8 +7,9 @@ the walk (never replacing it), proposed as a change for the filmmaker to approve
 Each test is a body plan for ``blender/motion_tests.py`` (the same controls the walk keys, in the format
 ``dolly_core.retarget`` makes: it is built by forward kinematics on the rig's own skeleton and transferred with the
 retarget, so planted feet stay locked and nothing pops) plus, for the talk, ARKit face channels (jaw and mouth from the
-lip sync of a fixed line, brows on the stressed words, blinks). They are neutral, conventional tests, the same for
-every character, for judging the rig and the model, not a performance.
+lip sync of a fixed line, brows on the stressed words, blinks). Both get eyes that live (``dolly_core.eyes``: blinks
+and small eye movements, the eyes leading the head's turns), so neither stares. They are neutral, conventional tests,
+the same for every character, for judging the rig and the model, not a performance.
 
 - **turn**: standing, a 180° turn to the left over about 2 s in four steps (left, right, left, right), the weight
   shifting onto the standing foot before each step, the head leading the turn and the hips following.
@@ -21,6 +22,7 @@ import math
 
 import numpy as np
 
+from . import eyes as eyes_
 from . import retarget as rt
 from .performance import lipsync_channels
 
@@ -206,7 +208,7 @@ def talk_capture(skeleton: dict, fps: float = 30.0) -> tuple[dict, dict]:
     end = words[-1]["end"] + 0.6
     stress = [w["start"] for w in words if w["text"].strip(".,").lower() in ("every", "minute", "photos", "video", "complete", "report")]
     n = int(round(end * fps))
-    poses = []
+    poses, yaw = [], []
     for i in range(n):
         t = i / fps
         weight = 0.8 * _smoother((t - 1.2) / 0.8) * (1 - _smoother((t - 3.6) / 0.8))     # onto the left foot and back
@@ -216,6 +218,7 @@ def talk_capture(skeleton: dict, fps: float = 30.0) -> tuple[dict, dict]:
         hips = np.array([0.03 * weight, 0.0, hip_h])
         pelvis = rt.rot_axis([0, 1, 0], -math.radians(2.5) * weight)
         chest = rt.rot_axis([1, 0, 0], -lean) @ rt.rot_axis([0, 0, 1], math.radians(4) * math.sin(2 * math.pi * t / 5.0))
+        yaw.append(9 * math.sin(2 * math.pi * t / 4.4 + 0.6) + 4 * math.sin(2 * math.pi * t / 5.0))
         head = (rt.rot_axis([0, 0, 1], math.radians(9) * math.sin(2 * math.pi * t / 4.4 + 0.6))
                 @ rt.rot_axis([0, 1, 0], math.radians(4) * math.sin(2 * math.pi * t / 6.1))
                 @ rt.rot_axis([1, 0, 0], -math.radians(7) * beat))                    # nods on the stresses
@@ -231,7 +234,7 @@ def talk_capture(skeleton: dict, fps: float = 30.0) -> tuple[dict, dict]:
                 arm = P.arm(s, 0.0, 6 + 16 * l_join, 16 + 52 * l_join, out=9.0, swing_in=20 * l_join)
             pose[s] = {"ankle": ankle, "foot": foot, **arm}
         poses.append(pose)
-    return P.capture(poses, fps, "motion test: talk"), {"stress": stress, "words": words, "fps": fps}
+    return P.capture(poses, fps, "motion test: talk"), {"stress": stress, "words": words, "fps": fps, "yaw": np.radians(yaw)}
 
 
 def talk_face(fps: float, frames: int) -> dict:
@@ -266,9 +269,17 @@ def motion_tests(skeleton: dict, fps: float = 24.0, rig_name: str = "Zen") -> di
     names = action_names(rig_name)
     out = {}
     for key, make in (("turn", turn_capture), ("talk", talk_capture)):
-        cap, _ = make(skeleton, 30.0)
+        cap, truth = make(skeleton, 30.0)
         plan = rt.retarget(cap, skeleton, fps=fps)
-        face = talk_face(fps, plan["frames"]) if key == "talk" else None
+        n = plan["frames"]
+        face = talk_face(fps, n) if key == "talk" else {}
+        # eyes that live: the same layer Dolly proposes for shots, with the head's yaw (degrees) at the test's rate
+        t30 = np.arange(len(truth["yaw"])) / 30.0
+        head_yaw = np.degrees(np.interp(np.arange(n) / fps, t30, truth["yaw"])).tolist()
+        layer = eyes_.eye_layer({"frames": n, "face": face, "head_yaw": head_yaw}, fps=fps, seed=11)
+        for k, v in layer["channels"].items():
+            base = face.get(k, [0.0] * n)
+            face[k] = [round(min(1.0, a + b), 4) for a, b in zip(base, v)]
         out[key] = {"action": names[key], "label": TESTS[key]["label"], "about": TESTS[key]["about"],
                     "frames": plan["frames"], "body": plan, "face": face, "summary": rt.summary(plan)}
     return out

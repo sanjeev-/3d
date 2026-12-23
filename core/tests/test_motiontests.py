@@ -69,5 +69,16 @@ def test_the_talk_stands_and_speaks(tests):
     assert np.ptp(hand[:, 2]) > 0.05                                          # and the right hand gestures
 
 
-def test_the_turn_has_no_face_keys(tests):
-    assert tests["turn"]["face"] is None and "foot contacts" in tests["turn"]["summary"]
+def test_neither_test_stares(sk, tests):
+    """The eyes live in both (the turn's lead the head round; the talk's wander), so the stare check passes."""
+    from dolly_core import eyes
+    turn = tests["turn"]["face"]
+    assert not any(k.startswith(("jaw", "mouth")) for k in turn) and "foot contacts" in tests["turn"]["summary"]
+    _, truth = mt.turn_capture(sk, 30)
+    n = tests["turn"]["frames"]
+    yaw = np.degrees(np.interp(np.arange(n) / 24, np.arange(len(truth["yaw"])) / 30, truth["yaw"])).tolist()
+    assert eyes.stare_check(turn, yaw, 24) == [] and eyes.stare_check(turn, [0.0] * n, 24) == []
+    x = np.array(turn["eyeLookOutLeft"]) - np.array(turn["eyeLookInLeft"])
+    assert x.max() > 0.2                                                 # looking where it's turning (to its left)
+    talk = tests["talk"]["face"]
+    assert np.ptp(np.array(talk["eyeLookOutLeft"]) - np.array(talk["eyeLookInLeft"])) > 0.05

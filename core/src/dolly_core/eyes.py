@@ -42,7 +42,7 @@ DEFAULTS = {
     "saccade_x": 0.22, "saccade_y": 0.12,   # how far the eyes wander (look channel values)
     "saccade_frames": 2,
     "lead_s": 0.25,            # the eyes lead a head turn by this much ...
-    "turn_step": 8.0,          # ... jumping ahead whenever the head has this many degrees still to turn
+    "turn_step": 20.0,         # ... jumping ahead whenever the head has this many degrees still to turn
     "lead_gain": 1 / 35.0,     # look value per degree of head turn still to come (capped at 0.45)
     "lid_follow": 0.35,        # upper lids lower by this share of a downward look
 }
@@ -191,7 +191,7 @@ def eye_layer(sampled: dict, fps: float = 24.0, seed: int = 7, **options) -> dic
                 continue
             goal[i] = g
             i += 1
-        x = x + np.clip((goal - yaw) * o["lead_gain"], -0.45, 0.45)
+        x = x + 0.45 * np.tanh((goal - yaw) * o["lead_gain"] / 0.45)      # a soft cap: never pinned to one side
         report["eyes"] = "the take's eyes barely move: saccades and holds added, leading the head's turns"
         look = _to_channels(x, y)
         for k in LOOKS:
