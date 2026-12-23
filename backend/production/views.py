@@ -1412,3 +1412,41 @@ def reference_compare(request, slug, ref_id):
     c = StyleComparison.objects.create(reference=r, candidate=h, source_hash=str(request.data.get("source_hash", ""))[:64],
                                        metrics=metrics, heat_map=store.put_bytes(heat), created_by=request.user)
     return Response(comparison_dict(c), status=status.HTTP_201_CREATED)
+
+
+# ---------- Approved and Latest versions (production.latest) ----------
+@api_view(["GET"])
+def versions_of(request, slug):
+    """GET ?target=style/base/<type>: the Approved version (the file now) and the Latest (newest pending proposal)."""
+    from .latest import versions
+    p = project_for(request, slug)
+    target = request.query_params.get("target", "")
+    if not REVIEW_TARGET.match(target):
+        return Response({"detail": "target is style/base/<type> or characters/<slug>"}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(dict(versions(p, target), target=target))
+
+
+@api_view(["POST"])
+def versions_approve(request, slug):
+    """POST {"target", "item"}: make the Latest version the Approved one (and its look, if its review is done)."""
+    from .latest import approve_latest, versions
+    p = project_for(request, slug)
+    target = request.data.get("target") or ""
+    if not REVIEW_TARGET.match(target):
+        return Response({"detail": "target is style/base/<type> or characters/<slug>"}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        item = approve_latest(p, target, int(request.data.get("item")), request.user)
+    except (ChangesetItem.DoesNotExist, TypeError, ValueError) as err:
+        return Response({"detail": str(err) or "no such version"}, status=status.HTTP_400_BAD_REQUEST)
+    if item.state == ChangesetItem.State.CONFLICT:
+        return Response({"detail": "The file changed since this version was made; it can't be applied as is."},
+                        status=status.HTTP_409_CONFLICT)
+    return Response(dict(versions(p, target), target=target, state=item.state))
+
+
+@api_view(["POST"])
+def refresh_versions(request, slug):
+    """POST: propose Dolly's upgrades (dolly_core.upgrades) that each base model doesn't have yet, as Latest versions."""
+    from .latest import refresh
+    p = project_for(request, slug)
+    return Response({"results": refresh(p, user=request.user)})

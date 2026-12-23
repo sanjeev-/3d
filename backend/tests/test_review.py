@@ -125,7 +125,7 @@ def test_review_history_and_style_status(setup, spawned, store):
     up(b"BLENDER v1")
     base = c.get("/api/projects/poc/style/").json()["base_models"][0]
     assert base["review"] == {"latest_verdict": None, "latest_review": None, "current_verdict": None, "reviewed_current": False,
-                              "approved_current": False, "reviews": 0}
+                              "approved_current": False, "reviews": 0, "waiting": None}
     c.post("/api/projects/poc/reviews/", {"target": "style/base/adult"}, format="json")
     _finish(store, "not_yet", {"motion": 3})
     c.post("/api/projects/poc/reviews/", {"target": "style/base/adult"}, format="json")     # same version again

@@ -5,6 +5,7 @@ import { api, blobUrl, issueCounts, VERDICT, type IssueChanges, type Verdict } f
 import OpenInBlender from "../OpenInBlender";
 import Review from "../Review";
 import Versions from "../Versions";
+import LatestVersions from "../LatestVersions";
 import MotionCheckPanel from "../MotionCheck";
 import type { MotionCheck } from "../motion";
 import { useJobStream } from "../useJobStream";
@@ -62,6 +63,8 @@ export default function CharacterReview() {
       </div>
       <p className="muted" style={{ marginTop: 0 }}>Judged against the cel-shaded style, not photorealism: does it read as human, with studio polish?
         Fixes only happen if you choose them, and arrive as changes you review.</p>
+
+      <LatestVersions slug={slug} target={target} onOpenReview={(id) => { setSel(id); setCmp(null); }} />
 
       <section className="panel" style={{ padding: 16, marginBottom: 20, display: "grid", gridTemplateColumns: "1fr auto", gap: 12, alignItems: "center" }}>
         <textarea className="notes" style={{ minHeight: 44, margin: 0 }} placeholder="Notes for the reviewer (optional), e.g. “check the hands and the walk's foot contact”"

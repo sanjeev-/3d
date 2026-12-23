@@ -60,13 +60,20 @@ def start_proposal_review(item, job):
     from jobs.services import start_job
     from projects import settings as ps
     params = job.params or {}
-    if job.type != "agent.character" or not params.get("review") or not item.path.endswith(".blend"):
+    fix = job.type == "agent.character" and params.get("review")
+    upgrade = job.type == "character.motion_tests" and params.get("upgrade")      # a Latest version from the refresh
+    if not (fix or upgrade) or not item.path.endswith(".blend"):
         return None
     if item.path != blend_of(job.target) or not ps.get(job.project, "review_proposals"):
         return None
     from dolly_core.rounds import review_notes
-    asked = Review.objects.filter(project=job.project, pk=params["review"]).first()
-    notes = review_notes((asked.ai.get("issues") or []) if asked else [])
+    if fix:
+        asked = Review.objects.filter(project=job.project, pk=params["review"]).first()
+        notes = review_notes((asked.ai.get("issues") or []) if asked else [])
+    else:                                       # compare with the approved version's latest finished review
+        asked = next((r for r in Review.objects.filter(project=job.project, target=job.target, blend_hash=item.old_hash)
+                      .order_by("-created", "-id") if (r.ai or {}).get("verdict")), None)
+        notes = ""
     try:
         rj = start_job(job.project, "review.render", user=job.created_by, target=job.target, params={"item": item.id})
     except ValueError:
@@ -147,7 +154,18 @@ def status_of(project, target, current: str | None, approved_hash: str | None = 
     cur = next((r for r in reversed(done) if r.blend_hash == current), None)
     return {"latest_verdict": latest.ai["verdict"] if latest else None, "latest_review": latest.id if latest else None,
             "current_verdict": cur.ai["verdict"] if cur else None, "reviewed_current": cur is not None,
-            "approved_current": bool(current) and current == approved_hash, "reviews": len(done)}
+            "approved_current": bool(current) and current == approved_hash, "reviews": len(done),
+            "waiting": _waiting(project, target)}
+
+
+def _waiting(project, target) -> dict | None:
+    """The newest version waiting for approval (production.latest's Latest), in brief, for the Style card."""
+    from changes.models import ChangesetItem
+    it = (ChangesetItem.objects.filter(changeset__project=project, path=blend_of(target), state=ChangesetItem.State.PENDING)
+          .select_related("changeset").order_by("-id").first())
+    if it is None:
+        return None
+    return {"created": it.changeset.created, "summary": (it.summary or it.changeset.summary).split("\n")[0][:140]}
 
 
 def on_ai_done(job, data: dict) -> None:

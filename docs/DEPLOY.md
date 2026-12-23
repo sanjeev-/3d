@@ -11,7 +11,9 @@ load balancer, S3 and SQS) is Terraform, written separately and applied only by 
 | `backend` | `backend/Dockerfile` | Django under gunicorn (gthread: the event stream holds a thread per open tab). Runs migrations on start, serves the API and the admin's static files. Runs as an unprivileged user. Health check: `GET /api/health/` (no login; 200 when Postgres answers, 503 when not). |
 | `consumer` | `backend/Dockerfile` | `manage.py consume_events`: job events from SQS into Postgres. One copy is enough. |
 
-Workers stay on Modal (`modal deploy workers/app.py`); they never talk to the backend directly.
+Workers stay on Modal (`modal deploy workers/app.py`); they never talk to the backend directly. Deploy them with `tools/deploy-workers`: it runs that deploy, then `manage.py refresh_versions`, which proposes
+whatever the new code brings to each base model (`dolly_core.upgrades`) as a **Latest** version with its review, next
+to the **Approved** one. Nothing is applied until the filmmaker approves.
 
 On AWS (DOLLY.md section 10, [infra/terraform](../infra/terraform/README.md)) the `web` and `backend` containers run
 in one Fargate task, where nginx reaches the backend on localhost (`DOLLY_BACKEND=127.0.0.1:8000`; in docker compose

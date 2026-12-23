@@ -1,0 +1,11 @@
+#!/bin/zsh
+# Deploy Dolly's Modal workers, then propose what the new code brings to each base model as a Latest version to
+# review (production.latest.refresh: upgrades a file doesn't have yet; nothing is applied until you approve).
+# Needs Postgres up (tools/dolly-dev starts it); the proposals arrive while Dolly's event consumer runs.
+set -euo pipefail
+repo="$(cd "$(dirname "$0")/.." && pwd)"; cd "$repo"
+py="$repo/.venv-dolly/bin/python"
+(cd workers && "$py" -m modal deploy app.py)
+docker compose up -d db >/dev/null
+until docker exec dolly-db pg_isready -U dolly -d dolly >/dev/null 2>&1; do sleep 0.5; done
+(cd backend && "$py" manage.py migrate --noinput >/dev/null && "$py" manage.py refresh_versions)
