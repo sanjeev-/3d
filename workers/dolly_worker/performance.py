@@ -207,10 +207,17 @@ def run_apply(*, reporter, store, target: str, inputs: dict, kind: str, characte
             reporter.heartbeat("Rendering the after frame", progress=0.8)
             after = ws.preview("after", view="camera", size=(960, 540), frame=mid)
             new, _ = store.put_file(ws.blend)
+            lips = []
+            if kind == "lipsync":
+                lr = perf.lipsync_report(words or [], fps, plan["face"]["channels"])
+                lips = [f"lips close on {lr['closed']} of {len(lr['closures'])} M/B/P sounds; the most any mouth shape moves "
+                        f"in a frame is {lr['max_step']:.2f} (shapes blend into each other, the jaw leads the lips)"]
             item = {"path": target, "old": inputs[target], "new": new, "summary": summary,
                     "steps": [f"keyed {len(rep['meshes'])} face mesh(es)", *(["keyed the head"] if rep["head"] else []),
-                              *([f"added sound strip {rep['sound']}"] if rep["sound"] else [])],
+                              *([f"added sound strip {rep['sound']}"] if rep["sound"] else []), *lips],
                     "preview_before": store.put_file(before)[0], "preview_after": store.put_file(after)[0]}
+            if kind == "lipsync":
+                item["checks"] = {"lipsync": lr}
             reporter.emit("proposal", items=[item], summary=summary, message="Ready for review")
             return {"summary": summary, "frames": frames, **rep}
         finally:

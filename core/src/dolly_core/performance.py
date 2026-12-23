@@ -115,29 +115,103 @@ def phoneme_events(words: list[dict]) -> list[tuple[float, float, str]]:
     return events
 
 
-def lipsync_channels(words: list[dict], fps: float, *, gap: float = 0.12, smooth: int = 1) -> tuple[int, dict]:
-    """Per-frame ARKit mouth channel values from t=0 (the audio's first sample) to its last word.
-    Returns (frames, {channel: [values]}). The mouth rests in pauses longer than ``gap`` seconds."""
+# How strongly each mouth shape holds against its neighbours (coarticulation) and how far its influence spreads (s),
+# after Cohen & Massaro's dominance model: lip closures and lip-teeth contacts win, rounding spreads to the sounds
+# around it, and tongue consonants (L, S, TH, ...) mostly take the shape of the vowels beside them.
+DOMINANCE = {"MBP": (6.0, 0.035), "FV": (3.0, 0.04), "WQ": (1.6, 0.08), "U": (1.3, 0.07), "O": (1.2, 0.07),
+             "AI": (1.0, 0.06), "E": (1.0, 0.06), "L": (0.45, 0.035), "S": (0.5, 0.035), "TH": (0.6, 0.035),
+             "etsh": (0.7, 0.04), "REST": (1.0, 0.09)}
+JAW_LEAD = 0.04          # s: the jaw moves ahead of the lips
+MAX_STEP = 0.35          # most any mouth shape changes in one frame (24 fps), so nothing snaps
+CLOSED = {"jawOpen": 0.03}                                   # at an M, B or P: the jaw nearly shut ...
+OPENERS = ("mouthLowerDownLeft", "mouthLowerDownRight", "mouthUpperUpLeft", "mouthUpperUpRight", "mouthFunnel",
+           "mouthStretchLeft", "mouthStretchRight", "tongueOut", "mouthShrugUpper")   # ... and nothing parting the lips
+
+
+def _segments(words: list[dict], gap: float) -> list[tuple[float, float, str]]:
+    """Phoneme events with rests in the pauses longer than ``gap`` (and before the first word and after the last)."""
     events = phoneme_events(words)
     if not events:
+        return []
+    out = [(max(0.0, events[0][0] - 0.4), events[0][0], "REST")]
+    for ev, nxt in zip(events, events[1:] + [None]):
+        out.append(ev)
+        if nxt is None:
+            out.append((ev[1], ev[1] + 0.4, "REST"))
+        elif nxt[0] - ev[1] > gap:
+            out.append((ev[1], nxt[0], "REST"))
+    return out
+
+
+def _blend(segs, ts, channel_targets):
+    """Each channel at times ts: the dominance-weighted mix of every sound's target (they overlap: coarticulation)."""
+    import numpy as np
+    num = {c: np.zeros(len(ts)) for c in MOUTH_CHANNELS}
+    den = np.full(len(ts), 1e-6)
+    for (s0, e0, vis), tgt in zip(segs, channel_targets):
+        a, tau = DOMINANCE.get(vis, (1.0, 0.05))
+        c0, half = (s0 + e0) / 2, max(0.0, (e0 - s0) / 2)
+        d = np.maximum(0.0, np.abs(ts - c0) - half * 0.6)        # full strength across most of the sound itself
+        dom = a * np.exp(-(d / (tau + 0.25 * half)) ** 2)
+        den += dom
+        for c, v in tgt.items():
+            num[c] += dom * v
+    return {c: num[c] / den for c in MOUTH_CHANNELS}
+
+
+def lipsync_channels(words: list[dict], fps: float, *, gap: float = 0.12, smooth: int = 1) -> tuple[int, dict]:
+    """Per-frame ARKit mouth channel values from t=0 (the audio's first sample) to its last word.
+    Returns (frames, {channel: [values]}).
+
+    Reads as speech, not a sequence of poses: each sound's shape blends into its neighbours (a dominance model:
+    closures and lip contacts hold, tongue consonants borrow the vowels around them), the jaw leads the lips by
+    ``JAW_LEAD``, every M, B and P closes the lips fully on its sound, the mouth relaxes to rest through pauses
+    longer than ``gap`` seconds, and no shape changes by more than ``MAX_STEP`` in a frame. ``smooth`` is kept for
+    callers; the blend itself is the smoothing."""
+    import numpy as np
+    segs = _segments(words, gap)
+    if not segs:
         return 0, {}
-    frames = int(events[-1][1] * fps) + int(0.3 * fps)
-    raw = {c: [0.0] * frames for c in MOUTH_CHANNELS}
-    j = 0
-    for k in range(frames):
-        t = k / fps
-        while j + 1 < len(events) and events[j][1] <= t:
-            j += 1
-        s, e, vis = events[j]
-        if t < s - gap or t > e + gap:
-            vis = "REST"                                     # a pause
-        for c, v in _expand(VISEME_ARKIT.get(vis, {})).items():
-            raw[c][k] = v
-    if smooth:                                               # coarticulation: blend each frame with its neighbours
-        for c, vals in raw.items():
-            raw[c] = [sum(vals[max(0, k - smooth):k + smooth + 1]) / len(vals[max(0, k - smooth):k + smooth + 1])
-                      for k in range(frames)]
-    return frames, raw
+    frames = int(segs[-2][1] * fps) + int(0.3 * fps)
+    ts = np.arange(frames) / fps
+    targets = [_expand(VISEME_ARKIT.get(vis, {})) for _, _, vis in segs]
+    lips = _blend(segs, ts, targets)
+    jaw = _blend(segs, ts + JAW_LEAD, targets)["jawOpen"]        # the jaw arrives first
+    ch = dict(lips, jawOpen=jaw)
+    # closures: the lips meet on every M, B, P (at the frame nearest its middle), and the shapes that part them
+    # can only rise from there as fast as MAX_STEP allows
+    for s0, e0, vis in segs:
+        if vis != "MBP":
+            continue
+        k = min(frames - 1, int(round((s0 + e0) / 2 * fps)))
+        dist = np.abs(np.arange(frames) - k)
+        for c, closed in list(CLOSED.items()) + [(c, 0.0) for c in OPENERS]:
+            ch[c] = np.minimum(ch[c], closed + MAX_STEP * 0.85 * dist)
+        for c in ("mouthPressLeft", "mouthPressRight"):
+            ch[c] = np.maximum(ch[c], np.clip(0.6 - MAX_STEP * 0.85 * dist, 0, None))
+    out = {}
+    for c in MOUTH_CHANNELS:
+        v = np.clip(ch[c], 0.0, 1.0)
+        for k in range(1, frames):                              # no snapping, whatever the speed of the speech
+            v[k] = min(max(v[k], v[k - 1] - MAX_STEP), v[k - 1] + MAX_STEP)
+        v[v < 0.004] = 0.0
+        out[c] = [round(float(x), 4) for x in v]
+    return frames, out
+
+
+def lipsync_report(words: list[dict], fps: float, channels: dict, offset: int = 0) -> dict:
+    """How the lip sync reads: each M/B/P and whether the lips close on it (the frame of its sound, within a frame),
+    and the biggest change of any shape in one frame. ``offset``: frame index of t=0 in ``channels``."""
+    closures = []
+    for s0, e0, vis in phoneme_events(words):
+        if vis != "MBP":
+            continue
+        k = offset + int(round((s0 + e0) / 2 * fps))
+        near = [j for j in (k - 1, k, k + 1) if 0 <= j < len(channels["jawOpen"])]
+        shut = [j for j in near if channels["jawOpen"][j] <= 0.05 and min(channels["mouthPressLeft"][j], channels["mouthPressRight"][j]) >= 0.4]
+        closures.append({"frame": k, "closed": bool(shut), "off_by": min((abs(j - k) for j in shut), default=None)})
+    step = max((abs(b - a) for v in channels.values() for a, b in zip(v, v[1:])), default=0.0)
+    return {"closures": closures, "closed": sum(c["closed"] for c in closures), "max_step": round(step, 3)}
 
 
 # ---------- face takes (Live Link Face) ----------
