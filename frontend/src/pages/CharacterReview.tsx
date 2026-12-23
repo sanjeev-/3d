@@ -25,7 +25,8 @@ type HistoryPoint = { review: number; blend_hash: string; created: string; verdi
 type RoundRow = { review: number; item: number; state: "pending" | "approved" | "rejected" | "conflict"; verdict: Verdict; scores: Record<string, number>; summary: string };
 type RoundsJob = { job: string; status: string; message: string; progress: number | null; created: string; review: number; focus: string[];
   cap: { rounds?: number; gpu_minutes?: number; usage_usd?: number }; stopped: string | null; stopped_text: string | null; error: string;
-  cost_usd: number | null; rounds: RoundRow[] };
+  cost_usd: number | null; rounds: RoundRow[]; control?: "scripts" | "computer_use";
+  campaign?: { run: number; target: number; ended: string | null; next: string | null } | null };
 type Data = { target: string; current: string | null; reviews: ReviewRow[]; history: HistoryPoint[]; rounds: RoundsJob[] };
 const BUSY = ["rendering", "reviewing"];
 const RUNNING = ["queued", "running", "stuck"];
@@ -300,7 +301,8 @@ function Rounds({ runs, reviews, onOpen }: { runs: RoundsJob[]; reviews: ReviewR
           <div key={j.job} style={{ borderTop: "var(--hairline)", paddingTop: 10, marginTop: 10 }}>
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
               <span className="mono" style={{ fontSize: 12 }}>{new Date(j.created).toLocaleString()} · focus {j.focus.length ? j.focus.map((a) => a.replace(/_/g, " ")).join(", ") : "all"}
-                {j.cap.rounds ? ` · up to ${j.cap.rounds} rounds` : ""}</span>
+                {j.cap.rounds ? ` · up to ${j.cap.rounds} rounds` : ""}{j.control === "computer_use" ? " · computer use" : " · scripts"}
+                {j.campaign ? ` · run ${j.campaign.run} until every score is ${j.campaign.target}+${j.campaign.ended ? ` (ended: ${j.campaign.ended.replace(/_/g, " ")})` : ""}` : ""}</span>
               {running ? <span className="chip"><span className="dot ink pulse" />{j.message || "Queued"}</span>
                 : j.status === "failed" ? <span className="chip"><span className="dot" />Failed</span>
                 : <span className="chip"><span className="dot ink" />Stopped: {j.stopped_text ?? j.stopped ?? "done"}</span>}

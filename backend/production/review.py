@@ -236,5 +236,9 @@ def rounds_of(project, target) -> list[dict]:
         out.append({"job": j.id, "status": j.status, "message": j.last_message, "progress": j.progress, "created": j.created,
                     "review": p.get("review"), "focus": p.get("focus") or [], "cap": p.get("cap") or {},
                     "stopped": res.get("stopped"), "stopped_text": res.get("stopped_text"), "error": j.error,
-                    "cost_usd": float(j.cost_usd) if j.cost_usd is not None else None, "rounds": rows})
+                    "cost_usd": float(j.cost_usd) if j.cost_usd is not None else None, "rounds": rows,
+                    "control": p.get("control") or "scripts",
+                    "campaign": ({"run": len((p["campaign"].get("history") or [])) + 1, "target": p["campaign"].get("target"),
+                                  "ended": p["campaign"].get("ended"), "next": p["campaign"].get("next")}
+                                 if p.get("campaign") else None)})
     return out

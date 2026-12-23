@@ -350,7 +350,8 @@ def rounds_renders(target: str, inputs: dict) -> dict:
 @app.function(image=blender, secrets=[AWS, ANTHROPIC, OPENAI, CLAUDE_OAUTH], cpu=2.0, memory=4096, timeout=24 * 3600,
               env={"DOLLY_REMOTE_RENDER": "1"})
 def character_rounds(job_id: str, target: str, inputs: dict, start_review: dict, focus: list, cap: dict, kind_label: str,
-                     spec: dict, style_guide: str = "", provider: dict | None = None, refs: list | None = None, name: str = ""):
+                     spec: dict, style_guide: str = "", provider: dict | None = None, refs: list | None = None, name: str = "",
+                     control: str = "scripts", old: str | None = None):
     """Fix rounds overnight: fix agent -> review renders (rounds_renders, GPU) -> AI review -> the next round, until
     the reviewer says it reads as human, the focus scores stop improving, or a cap. Each round is a proposal."""
     from dolly_core.config import store_from_env
@@ -359,7 +360,7 @@ def character_rounds(job_id: str, target: str, inputs: dict, start_review: dict,
     with job(job_id, target=target) as r:
         r.result = run_rounds(reporter=r, store=store_from_env(), target=target, inputs=inputs, start_review=start_review,
                               focus=focus, cap=cap, kind_label=kind_label, spec=spec, style_guide=style_guide,
-                              provider=provider, refs=refs, name=name,
+                              provider=provider, refs=refs, name=name, control=control, old=old,
                               renders=lambda t, ins, beat: _wait(rounds_renders.spawn(t, ins), beat, r))
 
 

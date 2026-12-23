@@ -168,6 +168,9 @@ def apply_event(ev: dict) -> bool:
     elif kind == "cancelled":
         job.status, job.finished = Job.Status.CANCELLED, ts
     job.save()
+    if job.type == "character.rounds" and kind in ("done", "failed") and (job.params or {}).get("campaign"):
+        from production.campaign import on_rounds_finished
+        transaction.on_commit(lambda: on_rounds_finished(Job.objects.get(pk=job.pk)))
     return True
 
 

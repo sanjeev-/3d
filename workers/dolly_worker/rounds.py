@@ -43,17 +43,21 @@ def images_of(renders: dict) -> dict:
 
 def run_rounds(*, reporter, store, target: str, inputs: dict, start_review: dict, focus: list[str], cap: dict,
                kind_label: str, spec: dict, style_guide: str = "", provider: dict | None = None, refs: list | None = None,
-               name: str = "", agent=None, renders=None, ai_review=None, clock=time.monotonic) -> dict:
+               name: str = "", agent=None, renders=None, ai_review=None, clock=time.monotonic,
+               control: str = "scripts", old: str | None = None) -> dict:
     """start_review: {"id", "ai"} (the review the rounds start from). agent(reporter, inputs, instructions) ->
     run_agent_job's result (its proposal goes to the reporter); renders(target, inputs, beat) -> run_review_renders'
     result (beat() keeps the job's heartbeat going while it waits);
-    ai_review(images, refs, name, notes) -> the review. Defaults run them in this process."""
+    ai_review(images, refs, name, notes) -> the review. Defaults run them in this process.
+    control: the agent's "scripts" or "computer_use" (a live Blender on a virtual screen too). old: the file each
+    proposal replaces, when the rounds start from a version that isn't the project's (a run continuing from another
+    run's best round); by default the file they start from."""
     if agent is None:
         from .agent import run_agent_job
 
         def agent(rep, ins, text):
             return run_agent_job(reporter=rep, store=store, kind="character_fix", target=target, inputs=ins, spec=spec,
-                                 instructions=text, style_guide=style_guide, provider=provider)
+                                 instructions=text, style_guide=style_guide, provider=provider, control=control)
     if renders is None:
         from .review import run_review_renders
 
@@ -99,13 +103,13 @@ def run_rounds(*, reporter, store, target: str, inputs: dict, start_review: dict
         score = R.focus_score(review, focus)
         summary = f"Round {n}: {item.get('summary') or 'the agent’s fixes'}"
         reporter.emit("proposal", summary=summary, message=f"{label}: ready for review",
-                      items=[dict(item, old=original, summary=summary)],
+                      items=[dict(item, old=old or original, summary=summary)],
                       round={"n": n, "fixes": issues, "renders": rendered, "review": review, "focus_score": score})
         history.append({"review": review, "file": item["new"]})
         done.append({"round": n, "new": item["new"], "verdict": review.get("verdict"), "scores": review.get("scores") or {},
                      "focus_score": score, "agent_cost_usd": round(float(out.get("cost_usd") or 0), 4)})
         stopped = R.should_stop(history, focus, cap, spent)
-    return {"rounds": done, "stopped": stopped, "stopped_text": R.STOP_TEXT.get(stopped, stopped), "focus": focus,
+    return {"control": control, "rounds": done, "stopped": stopped, "stopped_text": R.STOP_TEXT.get(stopped, stopped), "focus": focus,
             "start_score": R.focus_score(start_review["ai"], focus), "cap": cap,
             "best_round": R.best_index(history, focus) if cap.get("target") is not None else None,
             "gpu_seconds": round(spent["gpu_minutes"] * 60, 1), "cost_usd": round(spent["usage_usd"], 4)}

@@ -399,20 +399,28 @@ def character_rounds(project, target, params):
     from dolly_core.rounds import ASPECTS, in_focus, normalise_cap
     from .models import Review
     from .review import blend_of, inputs_for_target, kind_label, name_of, refs_for
-    r = Review.objects.filter(project=project, pk=params.get("review"), target=target).first()
+    r = Review.objects.filter(project=project, pk=params.get("review"), target=target).select_related("item").first()
     if r is None or not (r.ai or {}).get("verdict"):
         raise ValueError("Start the rounds from a finished review of this file.")
     files = files_at(project)
     path = blend_of(target)
-    if files.get(path) != r.blend_hash:
+    old = None
+    if r.item is not None and r.item.state == "pending" and r.item.old_hash == files.get(path):
+        old = files[path]          # continuing from another run's round: its proposals still replace the project's file
+    elif files.get(path) != r.blend_hash:
         raise ValueError("The file changed since this review; review the current version first.")
+    control = params.get("control") or "scripts"
+    if control not in ("scripts", "computer_use"):
+        raise ValueError("control is scripts or computer_use")
     focus = [a for a in (params.get("focus") or []) if a in ASPECTS]
     if not in_focus(r.ai, focus):
         raise ValueError("That review has no issues in the chosen focus.")
     cap = normalise_cap(params.get("cap"), params.get("rounds") or 3)
     _, _, store, _, entry = _resolve(project, target)
-    params.update(focus=focus, cap=cap, rounds=cap["rounds"], base_revision=project.head_revision, blend_hash=r.blend_hash)
-    return {"target": path, "inputs": inputs_for_target(files, target), "start_review": {"id": r.id, "ai": r.ai},
+    params.update(focus=focus, cap=cap, rounds=cap["rounds"], base_revision=project.head_revision, blend_hash=r.blend_hash,
+                  control=control)
+    inputs = dict(inputs_for_target(files, target), **{path: r.blend_hash})
+    return {"target": path, "inputs": inputs, "start_review": {"id": r.id, "ai": r.ai}, "control": control, "old": old,
             "focus": focus, "cap": cap, "kind_label": kind_label(target), "spec": entry["spec"],
             "style_guide": style_guide(files, store), "provider": params.get("provider") or {"kind": "claude_code"},
             "refs": refs_for(files, target), "name": name_of(target)}
