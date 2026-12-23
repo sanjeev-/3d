@@ -107,7 +107,7 @@ report["height_m"] = round(height, 3)
 # --- motion: a walk, from the rig's own animation (the base's walk cycle), side on, tracked ---
 walk = rig.animation_data.action if rig and rig.animation_data and rig.animation_data.action else None
 if walk is None and rig:
-    walk = next((a for a in bpy.data.actions if any(fc.data_path.startswith("pose.bones")
+    walk = next((a for a in bpy.data.actions if not a.name.endswith("motion test") and any(fc.data_path.startswith("pose.bones")
                  for fc in getattr(a, "fcurves", []) or [])), None)
     if walk:
         rig.animation_data_create().action = walk

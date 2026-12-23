@@ -1,9 +1,12 @@
 """Runs inside Blender. Render the file's motion as a short PNG sequence, for before/after videos of a proposed change.
 
-    blender -b x.blend --python motion_preview.py -- outdir [max_frames]
+    blender -b x.blend --python motion_preview.py -- outdir [max_frames] [action] [framing]
 
 A character (an armature with body animation): side on, a camera that tracks the hips, like the review walk.
 A shot (a scene camera and a frame range): through the scene camera. Anything else: prints DOLLY_MOTION_NONE.
+action: one of the file's actions to play on the rig instead (a motion test, e.g. "Zen • talk — motion test"; its
+" (face)" action, if there is one, plays on the face's shape keys); framing: "track" (default), "full" (the whole body
+from the front three-quarters, still: a turn in place) or "close" (waist up, from the front three-quarters: a talk).
 Writes outdir/####.png and prints DOLLY_MOTION {"first", "last", "mode"}. Nothing is saved back to the .blend.
 """
 import json
@@ -17,6 +20,8 @@ from mathutils import Vector
 args = sys.argv[sys.argv.index("--") + 1:]
 out = args[0]
 max_frames = int(args[1]) if len(args) > 1 else 120
+pick = args[2] if len(args) > 2 else ""
+framing = (args[3] if len(args) > 3 else "") or "track"
 s = bpy.context.scene
 s.render.engine = "BLENDER_EEVEE"
 s.render.film_transparent = False
@@ -40,11 +45,24 @@ def body_action(a):
 
 is_shot = "/scenes/" in bpy.data.filepath.replace("\\", "/")
 rig = None
-if not is_shot:
+if pick:
+    act = bpy.data.actions.get(pick)
+    arm = next((o for o in s.objects if o.type == "ARMATURE" and "C Hips 1" in o.data.bones), None) \
+        or next((o for o in s.objects if o.type == "ARMATURE"), None)
+    if act is None or arm is None:
+        print("DOLLY_MOTION_NONE")
+        raise SystemExit(0)
+    arm.animation_data_create().action = act
+    rig, is_shot = arm, False
+    face = bpy.data.actions.get(pick + " (face)")
+    for o in s.objects:
+        if face and o.type == "MESH" and o.data.shape_keys and "jawOpen" in o.data.shape_keys.key_blocks:
+            o.data.shape_keys.animation_data_create().action = face
+if not is_shot and rig is None:
     rig = next((o for o in s.objects if o.type == "ARMATURE" and o.animation_data and body_action(o.animation_data.action)), None)
     if rig is None:                              # the walk kept as an unassigned action (as character_from_base leaves it)
         arm = next((o for o in s.objects if o.type == "ARMATURE"), None)
-        act = next((a for a in bpy.data.actions if body_action(a)), None)
+        act = next((a for a in bpy.data.actions if body_action(a) and not a.name.endswith("motion test")), None)
         if arm and act:
             arm.animation_data_create().action = act
             rig = arm
@@ -78,7 +96,16 @@ elif rig:
     cam.data.lens, cam.data.sensor_fit, cam.data.sensor_height = 40, "VERTICAL", 24
     s.camera = cam
     hips_name = next((n for n in ("C Hips 1", "hips", "Hips", "pelvis") if n in rig.pose.bones), None)
-    for f in range(first, last + 1):
+    if framing in ("full", "close"):               # still, from the front three-quarters (the rig faces -Y)
+        mode = framing
+        cx, cy = rig.matrix_world.translation.x, rig.matrix_world.translation.y
+        if framing == "full":
+            aim_at, dist = Vector((cx, cy, lo + height * 0.5)), height * 1.75
+        else:                                      # waist up, so the hands are in it
+            aim_at, dist = Vector((cx, cy, lo + height * 0.7)), height * 1.2
+        cam.location = aim_at + Vector((0.55, -1.0, 0.12)).normalized() * dist
+        cam.rotation_euler = (aim_at - cam.location).to_track_quat("-Z", "Y").to_euler()
+    for f in range(first, last + 1) if mode == "track" else ():
         s.frame_set(f)
         hips = rig.matrix_world @ rig.pose.bones[hips_name].head if hips_name else rig.matrix_world.translation
         cam.location = (hips.x + height * 1.9, hips.y, lo + height * 0.55)

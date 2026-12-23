@@ -1125,6 +1125,21 @@ def reviews(request, slug):
 
 
 @api_view(["POST"])
+def motion_tests(request, slug):
+    """POST {"target": style/base/<type> | characters/<slug>}: propose a turn in place and a talk on its rig, next to
+    its walk (a change to review)."""
+    p = project_for(request, slug)
+    target = request.data.get("target") or ""
+    if not REVIEW_TARGET.match(target):
+        return Response({"detail": "target is style/base/<type> or characters/<slug>"}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        job = start_job(p, "character.motion_tests", user=request.user, target=target)
+    except ValueError as err:
+        return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
 def review_approve(request, slug, review_id):
     from .models import Review
     from .review import approve

@@ -237,3 +237,42 @@ def test_issues_across_versions_fixed_still_there_or_new(setup, spawned, store):
     card = c.get("/api/projects/poc/changesets/?target=style/base/adult").json()[0]["items"][0]["review"]
     assert card["issues"]["against"] == row["id"] and card["issues"]["counts"] == {"fixed": 1, "still": 1, "new": 0}
     assert card["issues"]["fixed"][0]["what"] == "the knee is still bent in the stride"
+
+
+def test_motion_tests_are_proposed_next_to_the_walk_and_each_filmed(setup, spawned, store):
+    c, p, _ = setup
+    assert c.post("/api/projects/poc/motion-tests/", {"target": "style/base/adult"}, format="json").status_code == 400  # no file yet
+    c.post("/api/projects/poc/style/base/", {"type": "adult", "file": SimpleUploadedFile("b.blend", b"BLENDER base v1")})
+    assert c.post("/api/projects/poc/motion-tests/", {"target": "../etc"}, format="json").status_code == 400
+    r = c.post("/api/projects/poc/motion-tests/", {"target": "style/base/adult"}, format="json")
+    assert r.status_code == 201, r.json()
+    call = spawned[-1]
+    assert call["fn"] == "motion_tests" and call["target"] == "style/base/adult.blend"
+    assert all(k.startswith("style/") for k in call["inputs"])
+    job = Job.objects.get(pk=r.json()["id"])
+    assert job.type == "character.motion_tests" and job.target == "style/base/adult"
+    # the worker proposes the file with the tests in it; the motion videos film each test too
+    p.refresh_from_db()
+    old, new = files_at(p)["style/base/adult.blend"], store.put_bytes(b"BLENDER base v1 + tests")
+    tests = {"turn": {"action": "Zen • turn in place — motion test", "label": "Turn in place", "frames": 72, "motion": {"ok": True}},
+             "talk": {"action": "Zen • talk — motion test", "label": "Talk", "frames": 177, "motion": {"ok": True}}}
+    apply_event(ev(job, 1, "proposal", summary="Motion tests", items=[{"path": "style/base/adult.blend", "old": old, "new": new,
+                                                                      "checks": {"motion_tests": tests}}]))
+    mo = next(x for x in reversed(spawned) if x["fn"] == "change_motion")
+    assert mo["tests"] == {"turn": "Zen • turn in place — motion test", "talk": "Zen • talk — motion test"}
+    mjob = Job.objects.filter(type="change.motion").latest("created")
+    videos = {"turn": store.put_bytes(b"turn mp4"), "talk": store.put_bytes(b"talk mp4")}
+    apply_event(ev(mjob, 1, "done", before=store.put_bytes(b"b"), after=store.put_bytes(b"a"), tests=videos))
+    item = c.get("/api/projects/poc/changesets/?target=style/base/adult").json()[0]["items"][0]
+    assert item["motion_tests"] == videos and item["checks"]["motion_tests"]["talk"]["frames"] == 177
+    assert item["motion_state"] == "ready"
+
+
+def test_an_ordinary_change_is_filmed_without_tests(setup, spawned, store):
+    c, p, _ = setup
+    rid = _reviewed_base(c, store, spawned, {"motion": 3})
+    fix = Job.objects.get(pk=c.post(f"/api/projects/poc/reviews/{rid}/fix/", {"issues": [0]}, format="json").json()["id"])
+    p.refresh_from_db()
+    apply_event(ev(fix, 1, "proposal", summary="x", items=[{"path": "style/base/adult.blend", "old": files_at(p)["style/base/adult.blend"],
+                                                            "new": store.put_bytes(b"v2")}]))
+    assert "tests" not in next(x for x in reversed(spawned) if x["fn"] == "change_motion")

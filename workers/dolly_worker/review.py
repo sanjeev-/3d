@@ -12,21 +12,16 @@ import json
 import tempfile
 from pathlib import Path
 
+from dolly_core.motiontests import TALK_LINE, talk_words      # the same line as the talk motion test
 from dolly_core.performance import lipsync_channels
 
 from .blender import SCRIPTS, BlenderError, run
 from .motion import motion_check
 from .performance import _ffmpeg
 
-TALK_LINE = "Every step of him, almost every minute. Photos, some video. A complete report."
-
 
 def talk_plan(fps: int = 24) -> dict:
-    words, t = [], 0.3
-    for w in TALK_LINE.split():
-        d = 0.12 + 0.055 * len(w.strip(".,"))
-        words.append({"text": w, "start": round(t, 3), "end": round(t + d, 3)})
-        t += d + (0.28 if w.endswith((",", ".")) else 0.06)
+    words = talk_words()
     frames, ch = lipsync_channels(words, fps)
     return {"channels": ch, "frames": frames, "line": TALK_LINE}
 

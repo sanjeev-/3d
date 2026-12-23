@@ -73,6 +73,8 @@ export default function CharacterReview() {
           roughly $0.15–0.25 on Modal), then Claude reviews them against your references.</span>
       </section>
 
+      {d.current && <MotionTests slug={slug} target={target} />}
+
       {d.history.length > 1 && <ScoreHistory points={d.history} onPick={(id) => { setSel(id); setCmp(null); }} />}
       {(d.rounds ?? []).length > 0 && <Rounds runs={d.rounds} reviews={d.reviews} onOpen={(id) => { setSel(id); setCmp(null); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
       {!r ? <p className="muted">No reviews yet.</p> : <>
@@ -103,6 +105,29 @@ export default function CharacterReview() {
       <div style={{ marginTop: 24 }}><Review slug={slug} target={target} /></div>
       <Versions slug={slug} path={type ? `${target}.blend` : `${target}/${item}.blend`} />
     </div>
+  );
+}
+
+/** Turn and talk tests next to the walk, proposed on the rig's own controls; they arrive as a change to review below. */
+function MotionTests({ slug, target }: { slug: string; target: string }) {
+  const qc = useQueryClient();
+  const budget = useBudget(slug).data;
+  const m = useMutation({ mutationFn: () => api<{ id: string }>(`/projects/${slug}/motion-tests/`, { json: { target } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["changesets"] }) });
+  return (
+    <section className="panel" style={{ padding: 16, marginBottom: 20, display: "grid", gridTemplateColumns: "1fr auto", gap: 12, alignItems: "center" }}>
+      <div>
+        <span className="label">MOTION TESTS</span>
+        <p style={{ margin: "2px 0 0" }}>A turn in place (180° over about 2 s, weight shifting foot to foot) and a talk (head, brows, jaw and
+          hands as it speaks a line), keyed on the rig's own controls as new actions next to the walk, which stays as it is.</p>
+      </div>
+      <button className="btn btn-secondary" disabled={m.isPending || m.isSuccess}
+        onClick={() => okToSpend(budget, "motion tests (keyed on the CPU, then filmed on a GPU)") && m.mutate()}>Propose turn and talk tests</button>
+      {(m.error as Error | null) && <p className="error" style={{ gridColumn: "1 / 3", margin: 0 }}>{(m.error as Error).message}</p>}
+      <span className="muted" style={{ fontSize: 13, gridColumn: "1 / 3" }}>
+        {m.isSuccess ? "Started: the change appears below with a video of each test and its motion check (a few minutes). Nothing changes until you approve it."
+          : "Each test is measured by the motion check (foot slide, pops, knees) and filmed; about $0.05 on Modal."}</span>
+    </section>
   );
 }
 

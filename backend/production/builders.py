@@ -366,7 +366,22 @@ def change_motion(project, target, params):
     else:
         raise ValueError(f"no motion preview for {path}")
     inputs = dict(inputs, **{path: item.old_hash or item.new_hash})
-    return {"target": path, "inputs": inputs, "old": item.old_hash, "new": item.new_hash}
+    out = {"target": path, "inputs": inputs, "old": item.old_hash, "new": item.new_hash}
+    tests = {k: t["action"] for k, t in ((item.checks or {}).get("motion_tests") or {}).items() if t.get("action")}
+    if tests:                                    # a motion-tests proposal: each test is filmed too
+        out["tests"] = tests
+    return out
+
+
+def motion_tests(project, target, params):
+    """character.motion_tests: a turn in place and a talk proposed on a base model (style/base/<type>) or a character
+    (characters/<slug>), next to its walk."""
+    from .review import blend_of, inputs_for_target
+    files = files_at(project)
+    path = blend_of(target)
+    if path not in files:
+        raise ValueError(f"{target} has no .blend file yet.")
+    return {"target": path, "inputs": inputs_for_target(files, target)}
 
 
 def character_rounds(project, target, params):

@@ -50,7 +50,7 @@ def start_motion(item: ChangesetItem, by_job: Job | None = None):
 
 def on_motion_done(job: Job, data: dict):
     ChangesetItem.objects.filter(pk=(job.params or {}).get("item")).update(
-        motion_before=data.get("before") or "", motion_after=data.get("after") or "")
+        motion_before=data.get("before") or "", motion_after=data.get("after") or "", motion_tests=data.get("tests") or {})
 
 
 def _close_if_done(cs: Changeset):

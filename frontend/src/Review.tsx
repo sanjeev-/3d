@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, blobUrl, issueCounts, reviewPage, VERDICT, type Changeset, type ChangeItem, type ProposalReview } from "./api";
 import MotionCheckPanel from "./MotionCheck";
+import { TakeCircle } from "./doodles";
 import { ago } from "./time";
 
 const STATE: Record<string, string> = { pending: "Waiting for you", approved: "Approved", rejected: "Rejected", conflict: "Conflict" };
@@ -50,6 +51,8 @@ export default function Review({ slug, target, job, compact = false }: { slug: s
           {it.motion_state === "failed" && <p className="muted" style={{ fontSize: 14, margin: "-6px 0 14px" }}>The before/after videos couldn't be rendered; the stills are above.</p>}
           {it.review && <ProposalCheck slug={slug} r={it.review} />}
           {it.checks?.motion && <MotionCheckPanel m={it.checks.motion} compact />}
+          {it.checks?.motion_tests && it.motion_state !== "ready" && Object.values(it.checks.motion_tests).map((t) => (
+            <div key={t.action}><span className="label">{t.label.toUpperCase()} · MOTION CHECK</span><MotionCheckPanel m={t.motion} compact /></div>))}
           {it.steps.length > 0 && (
             <details style={{ marginBottom: 14 }}><summary className="muted" style={{ cursor: "pointer", fontSize: 14 }}>{it.steps.length} step{it.steps.length === 1 ? "" : "s"}</summary>
               <ol style={{ margin: "8px 0 0", paddingLeft: 20, fontSize: 14 }}>{it.steps.map((s, i) => <li key={i}>{s}</li>)}</ol></details>
@@ -70,12 +73,35 @@ export default function Review({ slug, target, job, compact = false }: { slug: s
   );
 }
 
-/** Before and after videos of a change, played together. */
+/** Before and after videos of a change, played together. A change that adds motion tests (a turn, a talk) offers
+ *  a choice: the file's own motion (the walk) before and after, or one test, which is new in this version. */
 function MotionCompare({ slug, it }: { slug: string; it: ChangeItem }) {
-  return <SyncedVideos slug={slug} sides={[
-    { label: "Before", mp4: it.motion_before, poster: it.preview_before, empty: "new file" },
-    { label: "After", mp4: it.motion_after, poster: it.preview_after, empty: "no video" },
-  ]} />;
+  const tests = it.checks?.motion_tests ?? {};
+  const keys = Object.keys(it.motion_tests ?? {}).filter((k) => tests[k]);
+  const [pick, setPick] = useState(keys[0] ?? "");
+  const t = pick ? tests[pick] : undefined;
+  return <>
+    {keys.length > 0 && (
+      <div className="tabs" role="tablist" aria-label="Motion test" style={{ marginBottom: 8 }}>
+        {[["", "Walk"] as const, ...keys.map((k) => [k, tests[k].label] as const)].map(([k, label]) => (
+          <button key={k || "walk"} role="tab" aria-selected={pick === k} className={pick === k ? "on" : ""} onClick={() => setPick(k)}>
+            {pick === k && <TakeCircle />}<span style={{ position: "relative" }}>{label}</span>
+          </button>
+        ))}
+      </div>
+    )}
+    {t ? <>
+      <p className="muted" style={{ fontSize: 13, margin: "0 0 8px" }}>{t.about}: the action “{t.action}”, {t.frames} frames, next to the walk.</p>
+      <SyncedVideos key={pick} slug={slug} sides={[
+        { label: "Before", mp4: "", empty: "not in this version" },
+        { label: t.label, mp4: it.motion_tests?.[pick] ?? "", poster: it.preview_after, empty: "no video" },
+      ]} />
+      <MotionCheckPanel m={t.motion} compact />
+    </> : <SyncedVideos key="walk" slug={slug} sides={[
+      { label: "Before", mp4: it.motion_before, poster: it.preview_before, empty: "new file" },
+      { label: "After", mp4: it.motion_after, poster: it.preview_after, empty: "no video" },
+    ]} />}
+  </>;
 }
 
 export type VideoSide = { label: string; mp4: string; poster?: string | null; empty?: string };

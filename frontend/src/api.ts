@@ -88,9 +88,12 @@ export type ChangeItem = {
   decided_by: string | null; decided_at: string | null; applied_revision: number | null;
   /** Dolly's automatic review of this proposed version (an agent's fix from a review), against the review that asked for it. */
   review?: ProposalReview | null;
-  /** Measurements of the proposed version, report only: the motion check of a body take. */
-  checks?: { motion?: MotionCheck };
+  /** Measurements of the proposed version, report only: the motion check of a body take, and of each motion test. */
+  checks?: { motion?: MotionCheck; motion_tests?: Record<string, MotionTest> };
+  /** Motion tests the proposed version adds (a turn, a talk), each filmed: {key: video}. */
+  motion_tests?: Record<string, string>;
 };
+export type MotionTest = { action: string; label: string; about: string; frames: number; motion: MotionCheck };
 export type ProposalReview = {
   id: number; state: "rendering" | "reviewing" | "reviewed" | "approved" | "failed"; message: string; error: string;
   fix_of: number | null; target: string; verdict_before?: Verdict | null; verdict_after?: Verdict | null;

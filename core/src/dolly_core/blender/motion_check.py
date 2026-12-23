@@ -5,11 +5,12 @@ joint, carried by the toe bone), found from the floor in the rest pose (the lowe
 A foot rolling heel to toe moves its ankle a lot while those points stay put, so slide is measured on them. Reads
 only; nothing is changed or saved.
 
-    blender -b file.blend --python motion_check.py -- out.json [character] [first] [last] [max_frames]
+    blender -b file.blend --python motion_check.py -- out.json [character] [first] [last] [max_frames] [action]
 
 character: the CHAR collection in a shot (e.g. "CHAR • Viktor"); empty in a character or base-model file.
 first/last: the frames to sample (0 = the rig's action's range, else the scene's); max_frames caps the count (0 = no
 cap). With no action on the rig, the file's first body action is used, as the review renders do for the walk.
+action: one of the file's actions to measure instead (a motion test), played on the rig over its own range.
 Writes {"fps", "first", "joints": {name: [[x, y, z], ...]}, "rig", "action"} to out.json and prints
 DOLLY_MOTION_CHECK {rig, action, frames} (or {skipped: reason}).
 """
@@ -25,6 +26,7 @@ character = args[1] if len(args) > 1 else ""
 first = int(args[2]) if len(args) > 2 and args[2] else 0
 last = int(args[3]) if len(args) > 3 and args[3] else 0
 cap = int(args[4]) if len(args) > 4 and args[4] else 0
+pick = args[5] if len(args) > 5 else ""
 s = bpy.context.scene
 
 BONES = {"hips": "C Hips 1"}
@@ -80,10 +82,14 @@ def main():
     have = {k: b for k, b in BONES.items() if b in rig.pose.bones}
     soles = sole_points(rig, objs, have)
 
+    if pick:
+        if bpy.data.actions.get(pick) is None:
+            return {"skipped": f"no action {pick!r} in this file"}
+        rig.animation_data_create().action = bpy.data.actions[pick]
     ad = rig.animation_data
     action = ad.action if ad and ad.action else None
     if action is None:
-        action = next((a for a in bpy.data.actions if any(fc.data_path.startswith("pose.bones")
+        action = next((a for a in bpy.data.actions if not a.name.endswith("motion test") and any(fc.data_path.startswith("pose.bones")
                        for fc in getattr(a, "fcurves", []) or [])), None)
         if action is not None and not character:
             rig.animation_data_create().action = action

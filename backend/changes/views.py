@@ -14,6 +14,7 @@ def item_payload(i: ChangesetItem) -> dict:
     return {"id": i.id, "path": i.path, "summary": i.summary, "steps": i.steps, "state": i.state,
             "preview_before": i.preview_before, "preview_after": i.preview_after, "old_hash": i.old_hash,
             "motion_before": i.motion_before, "motion_after": i.motion_after, "checks": i.checks or {},
+            "motion_tests": i.motion_tests or {},
             "motion_state": ("" if not i.motion_job else "ready" if i.motion_after else
                              "failed" if i.motion_job.status == "failed" else
                              "none" if i.motion_job.status == "done" else "rendering"),

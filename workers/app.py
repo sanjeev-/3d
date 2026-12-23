@@ -160,13 +160,25 @@ def apply_scene(job_id: str, target: str, inputs: dict, edits: list, base_sheet:
 
 
 @app.function(image=blender, secrets=[AWS], gpu=["L4", "A10G", "L40S"], timeout=3600)
-def change_motion(job_id: str, target: str, inputs: dict, old: str, new: str):
-    """Before/after videos of a proposed change to an animated file (EEVEE on the GPU)."""
+def change_motion(job_id: str, target: str, inputs: dict, old: str, new: str, tests: dict | None = None):
+    """Before/after videos of a proposed change to an animated file (EEVEE on the GPU); ``tests`` ({key: action}):
+    motion tests in the new version, each filmed too."""
     from dolly_core.config import store_from_env
     from dolly_worker.events import job
     from dolly_worker.motion import run_change_motion
     with job(job_id, target=target) as r:
-        r.result = run_change_motion(reporter=r, store=store_from_env(), target=target, inputs=inputs, old=old, new=new)
+        r.result = run_change_motion(reporter=r, store=store_from_env(), target=target, inputs=inputs, old=old, new=new,
+                                     tests=tests)
+
+
+@app.function(image=blender, secrets=[AWS], cpu=4.0, memory=8192, timeout=2400, env={"DOLLY_REMOTE_RENDER": "1"})
+def motion_tests(job_id: str, target: str, inputs: dict):
+    """A turn in place and a talk on a base model or a character, next to its walk; the result is a change to review."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.events import job
+    from dolly_worker.motion import run_motion_tests
+    with job(job_id, target=target) as r:
+        r.result = run_motion_tests(reporter=r, store=store_from_env(), target=target, inputs=inputs)
 
 
 @app.function(image=blender, secrets=[AWS], gpu="L4", timeout=900, scaledown_window=600)

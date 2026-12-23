@@ -42,6 +42,8 @@ class ChangesetItem(models.Model):
     motion_before = models.CharField(max_length=64, blank=True)
     motion_after = models.CharField(max_length=64, blank=True)
     motion_job = models.ForeignKey(Job, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # motion tests the proposed version adds (a turn, a talk), each filmed by the same job: {key: video hash}
+    motion_tests = models.JSONField(default=dict, blank=True)
     # measurements the worker made of the proposed version, report only (e.g. {"motion": dolly_core.motioncheck.compact})
     checks = models.JSONField(default=dict, blank=True)
     state = models.CharField(max_length=10, choices=State.choices, default=State.PENDING)
