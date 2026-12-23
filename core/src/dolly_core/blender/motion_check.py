@@ -10,7 +10,8 @@ only; nothing is changed or saved.
 character: the CHAR collection in a shot (e.g. "CHAR • Viktor"); empty in a character or base-model file.
 first/last: the frames to sample (0 = the rig's action's range, else the scene's); max_frames caps the count (0 = no
 cap). With no action on the rig, the file's first body action is used, as the review renders do for the walk.
-action: one of the file's actions to measure instead (a motion test), played on the rig over its own range.
+action: one of the file's actions to measure instead (a motion test), played on the rig over its own range, with its
+" (face)" action on the face's shape keys if it has one.
 The face too, when the character has ARKit eye shape keys: the eye channels as they evaluate (the take and any layer
 on top) and the head's yaw in degrees, for the stare check.
 Writes {"fps", "first", "joints": {name: [[x, y, z], ...]}, "face": {channel: [...]}, "head_yaw": [...], "rig",
@@ -93,6 +94,10 @@ def main():
         if bpy.data.actions.get(pick) is None:
             return {"skipped": f"no action {pick!r} in this file"}
         rig.animation_data_create().action = bpy.data.actions[pick]
+        face = bpy.data.actions.get(pick + " (face)")          # a motion test's face plays with it
+        for o in objs if face else ():
+            if o.type == "MESH" and o.data.shape_keys and "jawOpen" in o.data.shape_keys.key_blocks:
+                o.data.shape_keys.animation_data_create().action = face
     ad = rig.animation_data
     action = ad.action if ad and ad.action else None
     if action is None:
