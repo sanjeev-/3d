@@ -20,20 +20,38 @@ created automatically).
 
 ## Ready (top first)
 
-1. **Body capture: land on the heel, no knee pop at landing.** VISION.md's realism bar ("no popping"). Lift-off is
+1. **Every night's work arrives as a new version to review: Approved vs Latest.** Owner's request (2026-12-23),
+   VISION.md's propose → approve. Today overnight work lands as code only, so the base models in Dolly never change
+   and the owner can't tell what's new. Make each base model (and later each character) show two versions:
+   **Approved** (the file in the project's current revision: what the owner approved) and **Latest** (the newest
+   pending proposal for that file, with its review), side by side on the review page with Approve / Reject, and a
+   "Latest: <date> · <what's new>" line on the Style card. Keep older pending proposals reachable, not hidden.
+   Producer: a **refresh** job in `workers/app.py` (`refresh_bases`) that reads the current files from the S3
+   manifest (`manifests/<project>.json`), applies every *upgrade* the worker code now has that the file doesn't
+   (a small registry, each with an id and version, recorded in the .blend's custom properties: e.g. turn and talk
+   motion tests, the eyes layer on the motion tests), and, if anything changed, sends one proposal through the
+   existing events queue (`from_proposal`, the summary listing each upgrade in plain words) and then starts the
+   review renders + AI review on it, so the Latest version always comes with its review. Nothing changes if no
+   upgrade applies (no empty versions). It runs after each deploy: add `tools/deploy-workers` (runs `modal deploy
+   app.py`, then spawns `refresh_bases` for each project) and a Modal cron fallback at 7:45 AM America/New_York.
+   Never applies anything: the owner approves. Budget: counts against the budget meter; skip if over it. Verify:
+   backend tests for Approved/Latest and from_proposal, worker tests with moto S3 and a fake queue, the upgrade
+   registry on the real base models on Modal via `::script` (applied once, idempotent), and the review page in the
+   browser (screenshot). Document the new deploy command in docs/DEPLOY.md and the report.
+2. **Body capture: land on the heel, no knee pop at landing.** VISION.md's realism bar ("no popping"). Lift-off is
    fixed (2026-12-23), but a foot that lands flat on a straight leg still pops the knee at 24 fps (the motion check on
    the keyed synthetic walk: one 14–16° knee pop at a landing). In `dolly_core.retarget`, mirror tonight's ball-of-foot
    roll at landing: while the heel is down and the toes still up, hold the heel and roll the ankle over it into the
    flat plant; give `synthetic_capture`'s walk a heel strike (toes up 10–15°, flat after ~12% of the stance) so the
    test motion itself doesn't pop. Keep planted feet at ≤ 0.5 mm and the lift-off tests passing. Verify: core tests at
    24/30/60 fps, and on Modal `workers/tests/test_motion_check.py` asserting no `joint_pop` anywhere on the keyed walk.
-2. **Motion check: hands that pass through the body.** VISION.md's realism bar and milestone 2 (review tools that
+3. **Motion check: hands that pass through the body.** VISION.md's realism bar and milestone 2 (review tools that
    prove it). A hand inside the torso or a thigh reads as amateur. In `blender/motion_check.py` sample a few body
    capsules from the rig's bones (spine, thighs) and in `dolly_core.motioncheck` flag a wrist or fingertip inside one
    for more than a frame ("left hand inside the torso, frames 40–52"), report only, shown wherever the check is
    (review renders, body changes, motion tests, the timeline). Verify on Modal: the base walk and the talk test
    (none expected), and a deliberately crossed arm keyed by a `::script` (flagged); core tests.
-3. **Review renders include the turn and talk tests.** VISION.md, Characters ("short motion tests ... for review").
+4. **Review renders include the turn and talk tests.** VISION.md, Characters ("short motion tests ... for review").
    When a base model or character has motion tests (`Zen • turn in place — motion test`, `Zen • talk — motion test`),
    `review_renders.py` renders them too (full body for the turn, waist up for the talk, as `motion_preview.py` frames
    them), the Review page shows them next to the walk, each with its motion check, and their stills go to the AI
