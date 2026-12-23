@@ -35,7 +35,8 @@ def test_tpose_comes_back_as_the_rest_pose(sk):
     for c in rt.CONTROLS:
         loc = np.array(plan["controls"][c]["location"])
         q = np.array(plan["controls"][c]["rotation_quaternion"])
-        assert np.abs(loc).max() < 0.005, c                    # millimetres (the hips settle so legs aren't locked straight)
+        assert np.abs(loc).max() < 0.01, c                     # millimetres (the hips settle so legs aren't locked straight:
+                                                                # a straight leg is a soft limit, approached, never reached)
         assert np.abs(q - [1, 0, 0, 0]).max() < 1e-3, c
     assert plan["report"]["travel_m"] == 0 and plan["report"]["contacts"] == {"L": 1, "R": 1}
 
@@ -61,7 +62,10 @@ def test_contacts_match_the_steps_and_planted_feet_never_move(walk):
             found[a:b + 1] = True
             seg = np.array(plan["targets"][f"{s} foot"][a:b + 1])
             assert np.abs(seg - seg[0]).max() == 0                  # locked: no sliding at all
-        assert (found == truth["planted"][s]).mean() > 0.95
+        assert found[truth["planted"][s]].mean() > 0.95             # every flat-footed frame is a plant ...
+        for a, b in plan["contacts"][s]:                            # ... and the foot is down: at most the frame it
+            assert truth["swing"][s][a:b + 1].sum() <= 1            # touches (the lock may hold into the first frames
+                                                                    # of the heel rising, never into the swing)
     assert plan["report"]["max_planted_slide_m"] == 0
     assert plan["report"]["contacts"]["L"] >= 3 and plan["report"]["contacts"]["R"] >= 3
 
@@ -204,3 +208,62 @@ def test_a_trim_past_the_end_is_refused(sk, walk):
     cap, _, _ = walk
     with pytest.raises(ValueError, match="at most 120"):
         rt.retarget(cap, sk, fps=30, trim=[1, 500])
+
+
+def _leg_joints(plan, skeleton):
+    """The hips, hip joints, knees and ankles the rig would show: the knee from a two-bone IK onto each foot target,
+    bending towards where the plan's knee is (as the pole does), so the motion check can measure the plan itself."""
+    rig = rt._Rig(skeleton)
+    pts = plan["preview"]["points"]
+    J = {"hips": plan["targets"]["hips"]}
+    for s in "LR":
+        H, T = np.array(pts[f"{s} hip"]), np.array(plan["targets"][f"{s} foot"])
+        K0 = np.array(plan["targets"][f"{s} knee"])
+        a, b = rig.len[s, "thigh"], rig.len[s, "shin"]
+        knees = []
+        for h, t, k0 in zip(H, T, K0):
+            u = (t - h) / np.linalg.norm(t - h)
+            d = min(np.linalg.norm(t - h), 0.9999 * (a + b))
+            w = k0 - (h + t) / 2
+            w = w - np.dot(w, u) * u
+            w /= np.linalg.norm(w)
+            x = (a * a - b * b + d * d) / (2 * d)
+            knees.append(h + u * x + w * np.sqrt(max(a * a - x * x, 0.0)))
+        J.update({f"{s} hip": H, f"{s} knee": np.array(knees), f"{s} ankle": T})
+    return J
+
+
+@pytest.mark.parametrize("fps", [24.0, 30.0, 60.0])
+def test_feet_lift_off_and_land_without_popping(sk, fps):
+    """The lock used to let go towards where the free foot had been, and the 30 -> 24 fps resample kinked the swing:
+    every lift-off jumped the foot 30-38 mm off its path (motion check, 2026-12-22). Planted feet stay at 0 mm."""
+    from dolly_core import motioncheck as mc
+    cap, _ = rt.synthetic_capture(sk, "walk", seconds=4, fps=30)
+    plan = rt.retarget(cap, sk, fps=fps)
+    r = mc.check({"fps": fps, "first": 1, "joints": _leg_joints(plan, sk)})
+    assert not [i for i in r["issues"] if i["kind"] in ("position_pop", "foot_slide")], r["issues"]
+    lift = lambda s, f: any(b + 1 <= f <= b + 1 + round(6 * fps / 24) for _, b in plan["contacts"][s])   # 1-based
+    assert not [i for i in r["issues"] if i["kind"] == "joint_pop" and lift(i["joint"][0], i["frame"])], r["issues"]
+    assert plan["report"]["max_planted_slide_m"] == 0
+    assert min(plan["report"]["contacts"].values()) >= 3
+
+
+def test_a_foot_still_low_but_already_swinging_isnt_planted(sk):
+    """Contacts end when the foot starts to move against the body, not only when it rises: a plant held while the foot
+    swings forward squeezes the swing into fewer frames, and it snaps."""
+    cap, truth = rt.synthetic_capture(sk, "walk", seconds=4, fps=30)
+    plan = rt.retarget(cap, sk, fps=24)
+    for s in "LR":
+        swinging = [i for i in range(plan["frames"]) if truth["swing"][s][min(round(i * 30 / 24), 119)]]
+        for a, b in plan["contacts"][s]:
+            assert len([i for i in swinging if a <= i <= b]) <= 1, (s, a, b)    # at most a frame into the swing
+
+
+def test_resampling_follows_a_curve_not_straight_lines():
+    t = np.arange(0, 1.0001, 1 / 30)
+    pts = np.zeros((len(t), 33, 3))
+    pts[:, :, 0] = np.sin(2 * np.pi * t)[:, None]
+    out = rt._resample(t, pts, 24.0)
+    tt = np.arange(len(out)) / 24.0
+    assert np.abs(out[:, 0, 0] - np.sin(2 * np.pi * tt)).max() < 0.002        # linear would be off by ~0.005
+    assert out.shape == (25, 33, 3) and out[0, 0, 0] == pytest.approx(0.0) and out[-1, 0, 0] == pytest.approx(0, abs=1e-9)

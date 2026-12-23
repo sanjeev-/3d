@@ -43,9 +43,9 @@ print("DOLLY_HELD")
 """
 
 
-def _keyed_walk(tmp_path, hold_object: bool):
+def _keyed_walk(tmp_path, hold_object: bool, capture_fps: float = 24):
     sk = rt.rig_skeleton()
-    cap, _ = rt.synthetic_capture(sk, "walk", seconds=4, fps=24)
+    cap, _ = rt.synthetic_capture(sk, "walk", seconds=4, fps=capture_fps)
     plan = rt.retarget(cap, sk, fps=24)
     blend = tmp_path / "male.blend"
     blend.write_bytes((ROOT / BASE).read_bytes())
@@ -75,6 +75,18 @@ def test_a_synthetic_walk_keyed_onto_the_travelling_base_rig_has_no_slide(tmp_pa
     for s in "LR":
         assert r["feet"][s]["max_slide_mm"] < 3 and len(r["feet"][s]["contacts"]) >= len(plan["contacts"][s]) - 1
     assert r["hips"]["net_m"] > 2.0                    # it still walks: the capture's own travel
+
+
+@staged
+@pytest.mark.parametrize("hold_object", [True, False], ids=["still rig", "travelling base rig"])
+def test_a_keyed_walk_has_no_pops_at_lift_off(tmp_path, hold_object):
+    """Each foot used to snap as it lifted off (a knee 18-24 degrees in one frame, the foot 30-38 mm off its path,
+    2026-12-22): the lock let go towards where the foot had been, and the 30 -> 24 fps resample kinked the swing."""
+    plan, r = _keyed_walk(tmp_path, hold_object=hold_object, capture_fps=30)     # resampled 30 -> 24 fps
+    lift = lambda s, f: any(b + 1 <= f <= b + 7 for _, b in plan["contacts"][s])      # frames are 1-based
+    pops = [i for i in r["issues"] if i["kind"] == "position_pop" or (i["kind"] == "joint_pop" and lift(i["joint"][0], i["frame"]))]
+    assert not pops, (pops, r["issues"])
+    assert not [i for i in r["issues"] if i["kind"] == "ik_flip"]
 
 
 @staged
