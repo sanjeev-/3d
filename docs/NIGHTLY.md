@@ -20,7 +20,22 @@ created automatically).
 
 ## Ready (top first)
 
-1. **Body capture: no pops at lift-off.** VISION.md's realism bar ("no popping"). The motion check (2026-12-22) finds,
+1. **Turn and talk motion tests on the base models.** VISION.md, Characters: "short motion tests (walk, turn, talk)";
+   today only the walk exists. Add a turn-in-place (a 180° turn over about 2 s, weight shifting foot to foot) and a
+   talk test (standing, a few seconds of the head, brows, jaw and hands moving as if speaking, no audio needed) as
+   proposals on `style/base/male.blend` and `female.blend`, the same way the walk was built: the rig's own controls
+   (`core/src/dolly_core/rigs/zen_base.json`), as actions next to the walk, never replacing it. Show them in the
+   motion video (`motion_preview.py`) with a choice of test. They must pass the motion check (`motioncheck.py`: no
+   slide on planted feet, no pops). Verify on Modal: `::script` to build and render each test from the real bases
+   and look at the frames; worker tests. Lands as code; the owner approves the actions in Dolly.
+2. **Eyes that look alive: blinks and eye movement, and a stare check.** VISION.md's realism bar ("no dead eyes").
+   (a) A proposed change on a character that adds natural blinks (irregular, every 2–6 s, faster close than open,
+   lids following the gaze) and small eye movements (saccades and holds) to a shot or motion test, using the face
+   rig's own eye and lid controls; layered on top of existing face takes, never overwriting keys the filmmaker set.
+   (b) The motion check flags a dead stare: no blink for more than ~8 s, or eyes fixed while the head turns.
+   Verify on Modal: `::script` on a base model and on Viktor in sh010, render frames across a blink and check the
+   lids close fully and the eyes track; core tests for the timing, worker tests.
+3. **Body capture: no pops at lift-off.** VISION.md's realism bar ("no popping"). The motion check (2026-12-22) finds,
    on every keyed body capture (the synthetic walk on `style/base/male.blend`, default and tuned), a knee that snaps
    18–24° in one frame and a foot that jumps 30–38 mm off its path as each foot lifts off: the foot lock's release
    in `dolly_core.retarget` (the eased blend back to the free foot) and the 30→24 fps resample of a fast swing.
@@ -28,13 +43,19 @@ created automatically).
    resample a fast swing without aliasing), keeping planted feet at 0 mm. Verify with the motion check: core tests on
    the synthetic walk at 24, 30 and 60 fps, and on Modal `workers/tests/test_motion_check.py` asserting no
    `joint_pop` / `position_pop` on the keyed walk (worker tests with real Blender).
-2. **Motion check for every character in a shot, on the timeline.** VISION.md milestone 2 ("review tools that prove
+4. **More natural lip sync.** VISION.md gap 3 ("natural lip sync"). Today's lip sync places mouth shapes per sound;
+   make it read as speech: shapes that blend into their neighbours (co-articulation, no snapping between visemes),
+   the jaw leading the lips, closures (M/B/P) that fully close, and holds that relax during pauses. Work in the
+   existing lip sync code (`dolly_core.performance`, `apply_performance.py`). Verify against the recorded takes in
+   the project: on Modal `::script`, render a line of dialogue and check closures land on their sounds (within a
+   frame) and no shape changes by more than a set amount in one frame; core and worker tests.
+5. **Motion check for every character in a shot, on the timeline.** VISION.md milestone 2 ("review tools that prove
    it shot by shot"). Run the motion check (`dolly_worker.motion.motion_check`, per CHAR collection, over the shot's
    frame range) when a shot's Scene sheet is derived (`derive.scene`, CPU) and show each issue as a mark at its frame
    on that character's lane in the scene workspace timeline ("left foot slides 14 mm", "right knee pops"), with a
    count per shot on the Board. Report only. Verify on Modal with sh010 (seated Viktor: no slide expected) via
    `::script`, and a worker test.
-3. **Camera proposals: say when something blocks the face.** VISION.md's propose → approve. A proposed set-up can put
+6. **Camera proposals: say when something blocks the face.** VISION.md's propose → approve. A proposed set-up can put
    furniture between the lens and the subject (sh010's low angle has the table edge across the frame, 2026-12-22).
    In `shot_camera.py`, after placing, cast rays from the camera to each subject's eyes and head top (and a few points
    down the body for wider sizes) and list what's in the way on the change card ("the table covers Viktor's chest").
