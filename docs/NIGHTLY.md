@@ -26,20 +26,13 @@ this way is invisible to the owner.
 
 ## Ready (top first)
 
-1. **Body capture: land on the heel, no knee pop at landing.** VISION.md's realism bar ("no popping"). Lift-off is
-   fixed (2026-12-23), but a foot that lands flat on a straight leg still pops the knee at 24 fps (the motion check on
-   the keyed synthetic walk: one 14–16° knee pop at a landing). In `dolly_core.retarget`, mirror tonight's ball-of-foot
-   roll at landing: while the heel is down and the toes still up, hold the heel and roll the ankle over it into the
-   flat plant; give `synthetic_capture`'s walk a heel strike (toes up 10–15°, flat after ~12% of the stance) so the
-   test motion itself doesn't pop. Keep planted feet at ≤ 0.5 mm and the lift-off tests passing. Verify: core tests at
-   24/30/60 fps, and on Modal `workers/tests/test_motion_check.py` asserting no `joint_pop` anywhere on the keyed walk.
-2. **Motion check: hands that pass through the body.** VISION.md's realism bar and milestone 2 (review tools that
+1. **Motion check: hands that pass through the body.** VISION.md's realism bar and milestone 2 (review tools that
    prove it). A hand inside the torso or a thigh reads as amateur. In `blender/motion_check.py` sample a few body
    capsules from the rig's bones (spine, thighs) and in `dolly_core.motioncheck` flag a wrist or fingertip inside one
    for more than a frame ("left hand inside the torso, frames 40–52"), report only, shown wherever the check is
    (review renders, body changes, motion tests, the timeline). Verify on Modal: the base walk and the talk test
    (none expected), and a deliberately crossed arm keyed by a `::script` (flagged); core tests.
-3. **Review renders include the turn and talk tests.** VISION.md, Characters ("short motion tests ... for review").
+2. **Review renders include the turn and talk tests.** VISION.md, Characters ("short motion tests ... for review").
    When a base model or character has motion tests (`Zen • turn in place — motion test`, `Zen • talk — motion test`),
    `review_renders.py` renders them too (full body for the turn, waist up for the talk, as `motion_preview.py` frames
    them), the Review page shows them next to the walk, each with its motion check, and their stills go to the AI
@@ -66,6 +59,7 @@ this way is invisible to the owner.
 - **Overnight work arrives as a Latest version (Approved vs Latest).** 2026-12-23, done in the day. `dolly_core.upgrades`
   (each upgrade versioned by its code), `production.latest` (refresh, Approved/Latest, approve), `tools/deploy-workers`
   (deploy, then refresh). When a task adds an improvement a base model should get, add it to `UPGRADES`.
+- 2026-12-24 · `d3dafb8` · **Body capture: land on the heel, no knee pop at landing.** While the heel is down and the toes up, the heel is held and the ankle rolls over it into a flat plant; the synthetic walk lands on its heel. Keyed walk on the base male: no pop anywhere (was 14–16° knee pops at landings); heel and ball ≤ 1.1 mm. Needs `modal deploy` (`perf_retarget`, `motion_tests`).
 - 2026-12-23 · `4d5ed64` · **Camera proposals say what's in the way.** After placing, rays from the lens to each subject's eyes, head and body; the change card names what they meet ("the table covers Viktor's chest"). sh010's low angle: nothing in front of Viktor (checked on renders); a crate in front of his face is named. Needs `modal deploy` (`shot_camera`).
 - 2026-12-23 · `65b087f` · **Motion check for every character, on the timeline.** Measured with each Scene sheet; rings on each character's lane at the issue's frame (click to go there), a count per shot on the Board. Needs `modal deploy` (`derive_scene`, `apply_scene`).
 - 2026-12-23 · `1db40e7` · **More natural lip sync.** Coarticulation (a dominance model), the jaw leading by 40 ms, every M/B/P closed on its frame, pauses easing to rest, no step over 0.35 a frame. sh010's recorded line on Viktor: 8/8 closures on their frame. Needs `modal deploy` (`perf_apply`).
