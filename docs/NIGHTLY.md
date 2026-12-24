@@ -26,12 +26,27 @@ this way is invisible to the owner.
 
 ## Ready (top first)
 
-1. **Review renders include the turn and talk tests.** VISION.md, Characters ("short motion tests ... for review").
-   When a base model or character has motion tests (`Zen • turn in place — motion test`, `Zen • talk — motion test`),
-   `review_renders.py` renders them too (full body for the turn, waist up for the talk, as `motion_preview.py` frames
-   them), the Review page shows them next to the walk, each with its motion check, and their stills go to the AI
-   reviewer with the others. Verify on Modal: review renders of the base male with tests added (`::script`), frames
-   looked at; worker tests (`test_review.py`). No AI call is needed to verify the renders.
+1. **Motion check: stiff joints.** VISION.md's realism bar ("no stiff joints") and milestone 2. A limb that stays
+   frozen while the body moves (an arm that doesn't swing in a walk, a spine or neck locked through a turn) reads as a
+   default rig. In `dolly_core.motioncheck`, from the samples it already has, measure each knee, elbow, the spine
+   (hips → chest → neck) and the head's turn against the hips' travel and turn; flag a joint that barely moves for
+   more than ~1 s while the body does ("left arm doesn't swing, frames 20–68"), report only, shown wherever the check
+   is. Verify: core tests; on Modal the base walk and the turn and talk tests (none expected) and the walk with one
+   arm's keys removed by a `::script` (flagged).
+2. **Body capture: keep the hands out of the body.** VISION.md's realism bar and "body mocap must become keyframes on
+   the rig". A performer whose proportions differ from the rig's puts a hand on their belly and the rig's hand goes
+   inside it (the motion check now names this). In `dolly_core.retarget`, when the capture's wrist would end up inside
+   the rig's torso or a thigh (capsules from the skeleton, sized like `motion_check.py`'s), push the hand target out to
+   just above the surface along the capsule's normal, eased in and out like the foot lock; a tuning option ("keep the
+   hands off the body", default on) recorded in the plan. Verify: core tests on a synthetic capture with hands on the
+   belly and a deeper torso than the rig's; on Modal, keyed onto the base male: the motion check shows no
+   `hand_in_body`.
+3. **The AI reviewer reads the motion check.** VISION.md: an AI reviewer "that names what's off (and where, and
+   when)". Give `run_ai_review` the motion check of the walk and each test as plain text next to the stills (slides,
+   pops, hands inside, dead stare, with frames), so its issues can name the frame ("the left knee pops at frame 26")
+   and its motion score agrees with the numbers; the prompt says the numbers are measured, the stills are for look.
+   Verify: worker tests of the prompt built for a review with issues (no AI call needed), and a fake reviewer in the
+   backend test seeing the text.
 
 ## Not overnight (needs the Mac or a decision)
 
@@ -53,6 +68,7 @@ this way is invisible to the owner.
 - **Overnight work arrives as a Latest version (Approved vs Latest).** 2026-12-23, done in the day. `dolly_core.upgrades`
   (each upgrade versioned by its code), `production.latest` (refresh, Approved/Latest, approve), `tools/deploy-workers`
   (deploy, then refresh). When a task adds an improvement a base model should get, add it to `UPGRADES`.
+- 2026-12-24 · `e4e0e90` · **Review renders include the turn and talk tests.** When the file has them, the turn (full body) and the talk (waist up, with its face) are filmed and motion-checked in the review, and their stills go to the AI reviewer; Review page → Walk / Turn in place test / Talk test tabs, the motion check following the tab. Base male with tests: both filmed and clean. Needs `modal deploy` (`review_render`, `character_rounds`).
 - 2026-12-24 · `b04e393` · **Motion check: hands that pass through the body.** The torso and thighs as capsules sized from the mesh; a wrist 2 cm or a fingertip 3.5 cm inside for more than a frame is named ("left hand inside the torso, frames 40–52"), wherever the check shows. Base walk, turn and talk: clear; a hand keyed into the belly: named; sh010: Viktor's resting right hand clear, his left hand in his lap (frames 216–247) named. Needs `modal deploy` (every job that runs the motion check).
 - 2026-12-24 · `d3dafb8` · **Body capture: land on the heel, no knee pop at landing.** While the heel is down and the toes up, the heel is held and the ankle rolls over it into a flat plant; the synthetic walk lands on its heel. Keyed walk on the base male: no pop anywhere (was 14–16° knee pops at landings); heel and ball ≤ 1.1 mm. Needs `modal deploy` (`perf_retarget`, `motion_tests`).
 - 2026-12-23 · `4d5ed64` · **Camera proposals say what's in the way.** After placing, rays from the lens to each subject's eyes, head and body; the change card names what they meet ("the table covers Viktor's chest"). sh010's low angle: nothing in front of Viktor (checked on renders); a crate in front of his face is named. Needs `modal deploy` (`shot_camera`).
