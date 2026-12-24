@@ -2,8 +2,11 @@
 them against the filmmaker's references and the "reads as human" bar.
 
 Renders (one GPU container, so EEVEE compiles its shaders once): a turntable (video + 8 angle stills), an expression
-sheet from the ARKit face keys, a walk from the file's own walk cycle, and a talking close-up with lip sync and a
-blink. The walk is also measured (the motion check: foot slide, pops, flipped knees). The reviewer names what's off and where, and proposes fixes; the filmmaker approves any fix like any change.
+sheet from the ARKit face keys, a walk from the file's own walk cycle, a talking close-up with lip sync and a blink,
+and the file's motion tests when it has them (a turn in place and a talk, dolly_core.motiontests: ``test_turn`` and
+``test_talk``). The walk and each test are also measured (the motion check: foot slide, pops, flipped knees, hands
+through the body). The reviewer names what's off and where, and proposes fixes; the filmmaker approves any fix like
+any change.
 """
 from __future__ import annotations
 
@@ -12,7 +15,7 @@ import json
 import tempfile
 from pathlib import Path
 
-from dolly_core.motiontests import TALK_LINE, talk_words      # the same line as the talk motion test
+from dolly_core.motiontests import TALK_LINE, TESTS, talk_words      # the same line as the talk motion test
 from dolly_core.performance import lipsync_channels
 
 from .blender import SCRIPTS, BlenderError, run
@@ -42,8 +45,9 @@ def run_review_renders(*, reporter, store, target: str, inputs: dict, turntable_
             raise BlenderError(log[-3000:])
         rep = json.loads(line.split(" ", 1)[1])
         reporter.heartbeat("Encoding the videos", progress=0.85)
-        res = {"report": rep, "videos": {}, "stills": {}, "expressions": {}, "talk_line": talk["line"]}
-        for name in ("turntable", "walk", "talk"):
+        res = {"report": rep, "videos": {}, "stills": {}, "expressions": {}, "talk_line": talk["line"], "tests": {}}
+        tests = rep.get("tests") or {}
+        for name in ("turntable", "walk", "talk", *(f"test_{k}" for k in tests)):
             frames = sorted((out / name).glob("*.png")) if (out / name).exists() else []
             if not frames:
                 continue
@@ -51,7 +55,7 @@ def run_review_renders(*, reporter, store, target: str, inputs: dict, turntable_
             _ffmpeg("-framerate", "24", "-start_number", frames[0].stem, "-i", str(out / name / "%04d.png"), "-c:v", "libx264",
                     "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", str(mp4))
             res["videos"][name] = store.put_file(mp4)[0]
-            # stills for the reviewer: 8 turntable angles; 6 evenly spaced frames of the walk and of the talk
+            # stills for the reviewer: 8 turntable angles; 6 evenly spaced frames of the walk, the talk and each test
             want = 8 if name == "turntable" else 6
             picks = [frames[round(i * (len(frames) - 1) / max(1, want - 1))] for i in range(want)] if len(frames) > want else frames
             res["stills"][name] = [store.put_file(f)[0] for f in picks]
@@ -61,6 +65,11 @@ def run_review_renders(*, reporter, store, target: str, inputs: dict, turntable_
             reporter.heartbeat("Measuring the walk (foot slide, pops, knees)", progress=0.95)
             w = rep.get("walk", {}).get("frames") or [0, 0]
             res["motion"] = motion_check(root / target, td / "motion", first=w[0], last=w[1])
+        for i, (key, t) in enumerate(tests.items()):
+            reporter.heartbeat(f"Measuring the {TESTS.get(key, {}).get('label', key).lower()} test", progress=0.96)
+            res["tests"][key] = {"action": t["action"], "label": TESTS.get(key, {}).get("label", key.title()),
+                                 "about": TESTS.get(key, {}).get("about", ""), "frames": t["frames"][1] - t["frames"][0] + 1,
+                                 "motion": motion_check(root / target, td / f"motion_{key}", action=t["action"])}
         return res
 
 
@@ -98,7 +107,8 @@ Score each aspect 1-10 (10 = studio-feature quality). Keep the summary to 2-3 se
 
 
 def run_ai_review(*, store, images: dict, refs: list, name: str, notes: str = "", model: str = "claude-opus-5-5") -> dict:
-    """images: {"turntable": [hashes], "expressions": {name: hash}, "walk": [hashes], "talk": [hashes]}. Runs through
+    """images: {"turntable": [hashes], "expressions": {name: hash}, "walk": [hashes], "talk": [hashes], and the motion
+    tests' "test_turn" / "test_talk": [hashes] when the file has them}. Runs through
     Claude Code headless (so it can bill to the Claude subscription); Claude reads the image files it's given."""
     import tempfile
     from .claude_cli import ask_json
@@ -117,7 +127,8 @@ def run_ai_review(*, store, images: dict, refs: list, name: str, notes: str = ""
                 f"{round(i * 360 / max(1, len(tt)))} degrees from the front", h, f"turntable_{i + 1:02d}.png")
         for k, h in images.get("expressions", {}).items():
             add(f"expression: {k}", h, f"expression_{k}.png")
-        for key, label in (("walk", "walk"), ("talk", "talking close-up")):
+        test_labels = [(f"test_{k}", f"{t['label'].lower()} motion test ({t['about']})") for k, t in TESTS.items()]
+        for key, label in (("walk", "walk"), ("talk", "talking close-up"), *test_labels):
             seq = images.get(key, [])
             for i, h in enumerate(seq):
                 add(f"{label}, frame {i + 1} of {len(seq)} (evenly spaced)", h, f"{key}_{i + 1:02d}.png")

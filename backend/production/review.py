@@ -43,8 +43,10 @@ def on_render_done(job, data: dict) -> None:
         return
     r.renders = data
     r.save(update_fields=["renders"])
-    images = {"turntable": data.get("stills", {}).get("turntable", []), "walk": data.get("stills", {}).get("walk", []),
-              "talk": data.get("stills", {}).get("talk", []), "expressions": data.get("expressions", {})}
+    st = data.get("stills", {})
+    images = {"turntable": st.get("turntable", []), "walk": st.get("walk", []), "talk": st.get("talk", []),
+              "expressions": data.get("expressions", {}),
+              **{k: v for k, v in st.items() if k.startswith("test_")}}      # the turn and talk tests, when the file has them
     files = files_at(job.project)
     ai = start_job(job.project, "review.ai", user=job.created_by, target=r.target,
                    params={"review": r.id, "images": images, "refs": refs_for(files, r.target), "name": name_of(r.target),

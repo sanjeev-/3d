@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { api, blobUrl, issueCounts, VERDICT, type IssueChanges, type Verdict } from "../api";
+import { api, blobUrl, issueCounts, VERDICT, type IssueChanges, type MotionTest, type Verdict } from "../api";
+import { TakeCircle } from "../doodles";
 import OpenInBlender from "../OpenInBlender";
 import Review from "../Review";
 import Versions from "../Versions";
@@ -18,7 +19,8 @@ type ReviewRow = {
   item: number | null; fix_of: number | null;      // a review of an agent's proposed version (change item), and the review it fixes
   issue_changes?: IssueChanges | null;              // its issues against the previous review: still there, new, fixed
   renders: { videos?: Record<string, string>; stills?: Record<string, string[]>; expressions?: Record<string, string>; report?: { skipped?: Record<string, string>; height_m?: number }; talk_line?: string;
-    motion?: MotionCheck };                         // the walk, measured on the rig (foot slide, pops, flipped knees)
+    motion?: MotionCheck;                           // the walk, measured on the rig (foot slide, pops, flipped knees)
+    tests?: Record<string, MotionTest> };           // the file's motion tests (turn, talk): videos test_<key>, each measured
   ai: { verdict?: "reads_as_human" | "close" | "not_yet"; summary?: string; scores?: Record<string, number>; issues?: Issue[]; strengths?: string[] };
 };
 type HistoryPoint = { review: number; blend_hash: string; created: string; verdict: Verdict; scores: Record<string, number>; approved: boolean; current: boolean };
@@ -47,6 +49,7 @@ export default function CharacterReview() {
   const [params] = useSearchParams();
   const [sel, setSel] = useState<number | null>(params.get("review") ? Number(params.get("review")) : null);
   const [cmp, setCmp] = useState<number | null>(null);
+  const [motion, setMotion] = useState("");         // the walk ("") or one of the motion tests, in the media and the check
   const budget = useBudget(slug).data;
   const d = q.data;
   if (!d) return null;
@@ -73,8 +76,8 @@ export default function CharacterReview() {
         <button className="btn btn-primary" disabled={start.isPending || d.reviews.some((x) => x.current && BUSY.includes(x.state))} onClick={() => okToSpend(budget, "a review (renders on a GPU)") && start.mutate()}>
           Review this version</button>
         {(start.error as Error | null) && <p className="error" style={{ gridColumn: "1 / 3", margin: 0 }}>{(start.error as Error).message}</p>}
-        <span className="muted" style={{ fontSize: 13, gridColumn: "1 / 3" }}>Turntable, expressions, a walk and a talking close-up are rendered in EEVEE (about 10 minutes,
-          roughly $0.15–0.25 on Modal), then Claude reviews them against your references.</span>
+        <span className="muted" style={{ fontSize: 13, gridColumn: "1 / 3" }}>Turntable, expressions, a walk, a talking close-up and the turn and talk tests (when the file
+          has them) are rendered in EEVEE (about 10–15 minutes, roughly $0.15–0.30 on Modal), then Claude reviews them against your references.</span>
       </section>
 
       {d.current && <MotionTests slug={slug} target={target} />}
@@ -100,8 +103,12 @@ export default function CharacterReview() {
         </div>
         {r.error && <p className="error">{r.error}</p>}
         {r.ai.summary && <Verdict r={r} />}
-        <Media slug={slug} r={r} other={other} />
-        {r.renders.motion && <MotionCheckPanel m={r.renders.motion} />}
+        <Media slug={slug} r={r} other={other} motion={motion} setMotion={setMotion} />
+        {(() => {
+          const t = motion ? r.renders.tests?.[motion] : undefined;
+          return t ? <MotionCheckPanel m={t.motion} of={`${t.label} test`} />
+            : r.renders.motion && <MotionCheckPanel m={r.renders.motion} of={r.renders.tests && Object.keys(r.renders.tests).length ? "Walk" : undefined} />;
+        })()}
         {r.ai.issues && <Issues slug={slug} r={r} target={target} onDone={() => qc.invalidateQueries({ queryKey: ["changesets"] })} />}
         {r.ai.issues && r.ai.issues.length > 0 && r.current && <RunRounds slug={slug} r={r} target={target} busy={(d.rounds ?? []).some((j) => RUNNING.includes(j.status))} />}
         {r.ai.verdict && r.current && !r.approved_by && <Approve slug={slug} r={r} target={target} />}
@@ -158,20 +165,46 @@ function Verdict({ r }: { r: ReviewRow }) {
   );
 }
 
-function Media({ slug, r, other }: { slug: string; r: ReviewRow; other?: ReviewRow }) {
+/** The motion column's choice: the walk, or one of the file's motion tests (the tabs show when any review has them). */
+function MotionTabs({ rows, motion, setMotion }: { rows: ReviewRow[]; motion: string; setMotion: (k: string) => void }) {
+  const tests = new Map<string, string>();
+  rows.forEach((x) => Object.entries(x.renders.tests ?? {}).forEach(([k, t]) => tests.set(k, t.label)));
+  if (!tests.size) return <span className="label">WALK</span>;
+  return (
+    <div className="tabs" role="tablist" aria-label="Motion" style={{ marginBottom: 4 }}>
+      {[["", "Walk"] as const, ...Array.from(tests, ([k, label]) => [k, `${label} test`] as const)].map(([k, label]) => (
+        <button key={k || "walk"} role="tab" aria-selected={motion === k} className={motion === k ? "on" : ""} onClick={() => setMotion(k)}>
+          {motion === k && <TakeCircle />}<span style={{ position: "relative" }}>{label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Media({ slug, r, other, motion, setMotion }: { slug: string; r: ReviewRow; other?: ReviewRow; motion: string; setMotion: (k: string) => void }) {
   const vid = (x: ReviewRow, k: string) => x.renders.videos?.[k]
     ? <video key={x.id + k} controls loop muted autoPlay playsInline src={blobUrl(slug, x.renders.videos[k], "mp4")} style={{ width: "100%", borderRadius: "var(--radius-view)", background: "#1d1c1a" }} />
     : <div className="muted" style={{ fontSize: 13, padding: 20, border: "1px dashed var(--chalk)", borderRadius: "var(--radius-view)" }}>{x.renders.report?.skipped?.[k] ?? (BUSY.includes(x.state) ? "Rendering…" : "—")}</div>;
   const rows = other ? [r, other] : [r];
+  // with tabs in the motion column, the other columns' labels sit on the tabs' baseline, so the videos line up
+  const tabbed = rows.some((x) => Object.keys(x.renders.tests ?? {}).length > 0);
+  const head = (text: string) => tabbed
+    ? <div style={{ minHeight: 48, display: "flex", alignItems: "flex-end" }}><span className="label">{text}</span></div>
+    : <span className="label">{text}</span>;
   return (
     <section style={{ marginBottom: 20 }}>
       {rows.map((x, i) => (
         <div key={x.id} style={{ marginBottom: 16 }}>
           {other && <span className="label">{i === 0 ? "THIS REVIEW" : "COMPARED WITH"} · {new Date(x.created).toLocaleString()}</span>}
           <div style={{ display: "grid", gridTemplateColumns: "0.75fr 1.35fr 1fr", gap: 12, alignItems: "start" }}>
-            <div><span className="label">TURNTABLE</span>{vid(x, "turntable")}</div>
-            <div><span className="label">WALK</span>{vid(x, "walk")}</div>
-            <div><span className="label">TALK</span>{vid(x, "talk")}{x.renders.talk_line && <p className="muted" style={{ fontSize: 12 }}>“{x.renders.talk_line}”</p>}</div>
+            <div>{head("TURNTABLE")}{vid(x, "turntable")}</div>
+            <div>{i === 0 ? <MotionTabs rows={rows} motion={motion} setMotion={setMotion} />
+                : head(motion ? `${(x.renders.tests?.[motion]?.label ?? motion).toUpperCase()} TEST` : "WALK")}
+              {motion && !x.renders.tests?.[motion]
+                ? <div className="muted" style={{ fontSize: 13, padding: 20, border: "1px dashed var(--chalk)", borderRadius: "var(--radius-view)" }}>Not in this version</div>
+                : vid(x, motion ? `test_${motion}` : "walk")}
+              {motion && x.renders.tests?.[motion] && <p className="muted" style={{ fontSize: 12 }}>{x.renders.tests[motion].about}</p>}</div>
+            <div>{head("TALKING CLOSE-UP")}{vid(x, "talk")}{x.renders.talk_line && <p className="muted" style={{ fontSize: 12 }}>“{x.renders.talk_line}”</p>}</div>
           </div>
           <span className="label" style={{ marginTop: 12, display: "block" }}>EXPRESSIONS</span>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 8 }}>

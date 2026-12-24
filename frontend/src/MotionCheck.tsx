@@ -2,7 +2,7 @@ import { footRows, jointRows, motionHeadline, type MotionCheck } from "./motion"
 
 /** The motion check of a walk or a body take: what slid, popped or flipped, and at which frame. Measured on the rig,
  *  report only; nothing is changed. ``compact`` (the change card) shows the headline and the issues, numbers folded. */
-export default function MotionCheckPanel({ m, compact = false }: { m: MotionCheck; compact?: boolean }) {
+export default function MotionCheckPanel({ m, compact = false, of }: { m: MotionCheck; compact?: boolean; of?: string }) {
   const issues = m.issues ?? [];
   const more = (m.issue_count ?? issues.length) - issues.length;
   const numbers = !m.skipped && (
@@ -32,7 +32,7 @@ export default function MotionCheckPanel({ m, compact = false }: { m: MotionChec
   return (
     <div className={compact ? "motion-check compact" : "motion-check panel"}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
-        <span className="label" style={{ margin: 0 }}>MOTION CHECK</span>
+        <span className="label" style={{ margin: 0 }}>MOTION CHECK{of ? ` · ${of.toUpperCase()}` : ""}</span>
         <span style={{ color: m.skipped ? "var(--graphite)" : "var(--ink)", fontWeight: m.ok || m.skipped ? 400 : 600, fontSize: 14 }}>
           {m.skipped ? motionHeadline(m) : m.ok ? motionHeadline(m) : `${m.issue_count ?? issues.length} to look at`}</span>
         <span className="muted" style={{ fontSize: 12, marginLeft: "auto" }}>measured on the rig · report only</span>

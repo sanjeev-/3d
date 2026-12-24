@@ -38,7 +38,8 @@ class _RoundReporter:
 def images_of(renders: dict) -> dict:
     st = renders.get("stills") or {}
     return {"turntable": st.get("turntable", []), "walk": st.get("walk", []), "talk": st.get("talk", []),
-            "expressions": renders.get("expressions", {})}
+            "expressions": renders.get("expressions", {}),
+            **{k: v for k, v in st.items() if k.startswith("test_")}}          # the motion tests, when the file has them
 
 
 def run_rounds(*, reporter, store, target: str, inputs: dict, start_review: dict, focus: list[str], cap: dict,

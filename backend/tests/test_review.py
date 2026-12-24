@@ -276,3 +276,25 @@ def test_an_ordinary_change_is_filmed_without_tests(setup, spawned, store):
     apply_event(ev(fix, 1, "proposal", summary="x", items=[{"path": "style/base/adult.blend", "old": files_at(p)["style/base/adult.blend"],
                                                             "new": store.put_bytes(b"v2")}]))
     assert "tests" not in next(x for x in reversed(spawned) if x["fn"] == "change_motion")
+
+
+def test_the_motion_tests_go_to_the_reviewer_and_are_served(setup, spawned, store):
+    """Review renders of a file with turn and talk tests: their stills go to the AI reviewer next to the walk's, and
+    their videos are served to the Review page."""
+    c, p, _ = setup
+    c.post("/api/projects/poc/style/base/", {"type": "adult", "file": SimpleUploadedFile("b.blend", b"BLENDER base v1")})
+    c.post("/api/projects/poc/reviews/", {"target": "style/base/adult"}, format="json")
+    job = Job.objects.get(type="review.render")
+    stills = {k: [store.put_bytes(f"{k}.png".encode())] for k in ("turntable", "walk", "talk", "test_turn", "test_talk")}
+    videos = {k: store.put_bytes(f"{k}.mp4".encode()) for k in ("walk", "test_turn", "test_talk")}
+    tests = {"turn": {"action": "Zen • turn in place — motion test", "label": "Turn in place", "about": "a turn", "frames": 72,
+                      "motion": {"ok": True, "issues": [], "hands_in_body": []}}}
+    apply_event(ev(job, 1, "done", report={"rendered": ["walk", "test_turn", "test_talk"], "tests": {"turn": {}}},
+                   videos=videos, stills=stills, expressions={}, talk_line="x", tests=tests))
+    ai_call = spawned[-1]
+    assert ai_call["fn"] == "review_ai"
+    assert ai_call["images"]["test_turn"] == stills["test_turn"] and ai_call["images"]["test_talk"] == stills["test_talk"]
+    assert ai_call["images"]["walk"] == stills["walk"]
+    row = c.get("/api/projects/poc/reviews/?target=style/base/adult").json()["reviews"][0]
+    assert row["renders"]["tests"]["turn"]["label"] == "Turn in place"
+    assert c.get(f"/api/projects/poc/blob/{videos['test_turn']}/").status_code == 302

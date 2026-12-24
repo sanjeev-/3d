@@ -3,8 +3,10 @@
     blender -b model.blend --python review_renders.py -- plan.json outdir
 
 plan: {"turntable_frames": 72, "walk_frames": 120, "talk": {"channels": {arkit: [per-frame values]}, "frames": 72} | null}
-Writes outdir/turntable/####.png, outdir/expressions/<name>.png, outdir/walk/####.png, outdir/talk/####.png and
-outdir/report.json (what was rendered, and anything skipped with the reason). Nothing about the look is changed: the
+Writes outdir/turntable/####.png, outdir/expressions/<name>.png, outdir/walk/####.png, outdir/talk/####.png, the
+file's motion tests when it has them (dolly_core.motiontests: outdir/test_turn/####.png, the turn in place full body,
+and outdir/test_talk/####.png, the talk waist up with its face, both from the front three-quarters as
+motion_preview.py films them) and outdir/report.json (what was rendered, and anything skipped with the reason). Nothing about the look is changed: the
 renders use the file's own materials, world and lights, on a copy that is never saved.
 """
 import json
@@ -127,6 +129,36 @@ if walk and rig:
     report["walk"] = {"action": walk.name, "frames": [a, b]}
 else:
     report["skipped"]["walk"] = "no walk or other body animation in this file"
+
+# --- the motion tests next to the walk (a turn in place, a talk), when the file has them: each over its own range,
+# still cameras from the front three-quarters (the rig faces -Y), the turn full body, the talk waist up ---
+TESTS = {"turn": ("turn in place — motion test", "full"), "talk": ("talk — motion test", "close")}
+report["tests"] = {}
+face_keys = [o.data.shape_keys for o in s.objects if o.type == "MESH" and o.data.shape_keys and "jawOpen" in o.data.shape_keys.key_blocks]
+for key, (suffix, framing) in TESTS.items() if rig else ():
+    act = next((x for x in bpy.data.actions if x.name.endswith(" • " + suffix)), None)
+    if act is None:
+        continue
+    face = bpy.data.actions.get(act.name + " (face)")
+    kept = [(k, k.animation_data.action if k.animation_data else None) for k in face_keys]
+    rig.animation_data_create().action = act
+    for k in face_keys if face else ():
+        k.animation_data_create().action = face
+    a, b = int(act.frame_range[0]), int(act.frame_range[1])
+    s.render.resolution_x, s.render.resolution_y = 1280, 720
+    cam = new_camera(f"Dolly review • {key} test", lens=40)
+    cx, cy = rig.matrix_world.translation.x, rig.matrix_world.translation.y
+    at, dist = ((Vector((cx, cy, lo.z + height * 0.5)), height * 1.75) if framing == "full"
+                else (Vector((cx, cy, lo.z + height * 0.7)), height * 1.2))   # waist up, so the hands are in it
+    cam.location = at + Vector((0.55, -1.0, 0.12)).normalized() * dist
+    aim(cam, at)
+    render_anim(f"test_{key}", a, b)
+    report["tests"][key] = {"action": act.name, "frames": [a, b], "framing": framing}
+    for k, was in kept:
+        if k.animation_data:
+            k.animation_data.action = was
+if rig and report["tests"]:
+    rig.animation_data.action = walk                       # back to the walk (or none) for the standing pose below
 
 # --- the turntable in the rig's rest pose (usually a T-pose: the standard for judging proportions), keeping the
 # helper bones the face rig depends on (marionette.face_arkit ZEN_KEEP_POSE); then the standing pose (frame 1 of its
