@@ -96,7 +96,8 @@ def test_noisy_capture_comes_out_smooth_with_feet_still_planted(sk, walk):
         assert jitter(plan["controls"][c]["rotation_quaternion"]) < 0.003
     assert plan["report"]["max_planted_slide_m"] == 0
     assert abs(plan["report"]["contacts"]["L"] - clean["report"]["contacts"]["L"]) <= 1
-    assert np.abs(np.array(plan["targets"]["hips"]) - truth["hips"]).max() < 0.12
+    # 1 cm of noise on every landmark, integrated over 2.8 m of travel: 5-17 cm off across seeds (2026-12-24)
+    assert np.abs(np.array(plan["targets"]["hips"]) - truth["hips"]).max() < 0.18
 
 
 def test_hidden_landmarks_are_filled_and_reported(sk):
@@ -230,15 +231,17 @@ def _leg_joints(plan, skeleton):
             x = (a * a - b * b + d * d) / (2 * d)
             knees.append(h + u * x + w * np.sqrt(max(a * a - x * x, 0.0)))
         J.update({f"{s} hip": H, f"{s} knee": np.array(knees), f"{s} ankle": T})
+        J.update({f"{s} {p}": np.array(plan["targets"][f"{s} {p}"]) for p in ("heel", "ball")})
     return J
 
 
+@pytest.mark.parametrize("heel_strike", [True, False], ids=["heel strike", "flat landing"])
 @pytest.mark.parametrize("fps", [24.0, 30.0, 60.0])
-def test_feet_lift_off_and_land_without_popping(sk, fps):
+def test_feet_lift_off_without_popping(sk, fps, heel_strike):
     """The lock used to let go towards where the free foot had been, and the 30 -> 24 fps resample kinked the swing:
     every lift-off jumped the foot 30-38 mm off its path (motion check, 2026-12-22). Planted feet stay at 0 mm."""
     from dolly_core import motioncheck as mc
-    cap, _ = rt.synthetic_capture(sk, "walk", seconds=4, fps=30)
+    cap, _ = rt.synthetic_capture(sk, "walk", seconds=4, fps=30, heel_strike=heel_strike)
     plan = rt.retarget(cap, sk, fps=fps)
     r = mc.check({"fps": fps, "first": 1, "joints": _leg_joints(plan, sk)})
     assert not [i for i in r["issues"] if i["kind"] in ("position_pop", "foot_slide")], r["issues"]
@@ -267,3 +270,67 @@ def test_resampling_follows_a_curve_not_straight_lines():
     tt = np.arange(len(out)) / 24.0
     assert np.abs(out[:, 0, 0] - np.sin(2 * np.pi * tt)).max() < 0.002        # linear would be off by ~0.005
     assert out.shape == (25, 33, 3) and out[0, 0, 0] == pytest.approx(0.0) and out[-1, 0, 0] == pytest.approx(0, abs=1e-9)
+
+
+def _knee_pops(J, fps):
+    from dolly_core import motioncheck as mc
+    return [i for i in mc.check({"fps": fps, "first": 1, "joints": J})["issues"] if i["kind"] == "joint_pop"]
+
+
+def test_the_synthetic_walk_lands_on_its_heel_and_doesnt_pop_itself(sk):
+    """The test motion lands heel first, toes up 12 degrees and flat after 12% of the stance, and its legs never lock
+    straight: a test capture that pops can't show whether the transfer does."""
+    for fps in (24, 30):
+        cap, truth = rt.synthetic_capture(sk, "walk", seconds=4, fps=fps)
+        J = {"hips": truth["hips"]} | {f"{s} {k}": truth[k][s] for s in "LR" for k in ("hip", "knee", "ankle")}
+        assert not _knee_pops(J, fps)
+        for s in "LR":                                     # each stance starts on the heel: not yet flat, not swinging
+            p, w = truth["planted"][s], truth["swing"][s]
+            landings = [i for i in range(1, len(p)) if w[i - 1] and not w[i]]
+            assert len(landings) >= 3 and all(not p[i] for i in landings)
+
+
+@pytest.mark.parametrize("capture_fps", [24, 30])
+@pytest.mark.parametrize("fps", [24.0, 30.0, 60.0])
+def test_a_heel_strike_lands_without_popping(sk, fps, capture_fps):
+    """A foot that snapped flat on landing popped the knee (14-16 degrees in a frame at 24 fps, the motion check on
+    the keyed walk, 2026-12-23). The heel is now held while the toes come down and the ankle rolls over it into the
+    plant: no knee pop, no foot pop and no slide anywhere in the walk, and planted feet don't move at all."""
+    from dolly_core import motioncheck as mc
+    cap, _ = rt.synthetic_capture(sk, "walk", seconds=4, fps=capture_fps)
+    plan = rt.retarget(cap, sk, fps=fps)
+    r = mc.check({"fps": fps, "first": 1, "joints": _leg_joints(plan, sk)})
+    assert not [i for i in r["issues"] if i["kind"] in ("joint_pop", "position_pop", "foot_slide")], r["issues"]
+    assert plan["report"]["max_planted_slide_m"] == 0
+    assert all(r["feet"][s]["max_slide_mm"] <= 1.5 for s in "LR")       # heel and ball, through strike, plant and roll
+
+
+def test_the_heel_is_held_while_the_toes_come_down(sk):
+    cap, truth = rt.synthetic_capture(sk, "walk", seconds=4, fps=24)
+    plan = rt.retarget(cap, sk, fps=24)
+    held = 0
+    for s in "LR":
+        heel, ball = np.array(plan["targets"][f"{s} heel"]), np.array(plan["targets"][f"{s} ball"])
+        for a, b in plan["contacts"][s]:
+            if a < 3:
+                continue
+            # the frames just before the plant with the heel down and the toes still up: the heel is already where the
+            # plant has it
+            strike = [i for i in range(a - 3, a) if ball[i, 2] - heel[i, 2] > 0.004 and heel[i, 2] - heel[a, 2] < 0.001]
+            held += len(strike)
+            for i in strike:
+                assert np.linalg.norm(heel[i] - heel[a]) < 0.0005, (s, i, a)
+            assert ball[a - 3, 2] > ball[a, 2] + 0.004                   # ... and the toes came down onto the plant
+    assert held >= 6
+
+
+def test_a_clip_that_starts_on_a_heel_strike_is_already_walking(sk):
+    """The left foot lands on its heel on the clip's first frame: the body is already moving (at its first plant's
+    speed) and the heel stays where it struck."""
+    cap, truth = rt.synthetic_capture(sk, "walk", seconds=4, fps=30)
+    plan = rt.retarget(cap, sk, fps=30)
+    hips = np.array(plan["targets"]["hips"])
+    assert np.abs(hips[:6, 1] - truth["hips"][:6, 1]).max() < 0.003
+    heel = np.array(plan["targets"]["L heel"])
+    a = plan["contacts"]["L"][0][0]
+    assert a >= 1 and np.linalg.norm(heel[0] - heel[a]) < 0.0005

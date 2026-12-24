@@ -88,6 +88,7 @@ DEFAULTS = {
     "contact_speed": 0.35,      # m/s: and it isn't moving up or down faster than this
     "contact_slip": 0.25,       # m/s: nor along the ground, against the body, faster than this (lifting off, landing)
     "min_contact": 3,           # frames
+    "flat": 0.004,              # m: a foot whose ball is less than this above its heel (from the rest pose) is flat
     "blend": 3,                 # frames to ease into and out of a lock
     "reach": 0.995,             # a limb never stretches past this share of its length ...
     "reach_soft": 0.975,        # ... and a leg past this share straightens ever more slowly towards it
@@ -580,32 +581,71 @@ def retarget(capture: dict, skeleton: dict, fps: float = 24.0, **options) -> dic
     raw = heights(raw_sol)[2]
     # the ball of the foot pushes: it stays put while the heel rises (the ankle moves as the foot rolls over it)
     raw_ball = {s: np.array([f[s]["ball"] for f in raw_sol]) for s in SIDES}
-    push = {s: np.full((n, 2), np.nan) for s in SIDES}
-    for s in SIDES:
-        for a, b in _runs(planted[s]):
+    raw_heel = {s: np.array([f[s]["heel"] for f in raw_sol]) for s in SIDES}
+    ground = np.minimum(low["L"], low["R"])
+
+    def fit_push(push, s, runs, point, late=None):
+        """The body's speed from a held point's (straight-line fits inside each run); with ``late``, the first half
+        of each run fits ``point`` and the second half ``late``."""
+        for a, b in runs:
             for i in range(a, b + 1):
+                p = point if late is None or i < (a + b) / 2 else late
                 lo, hi = max(a, i - 3), min(b, i + 3)
                 if hi - lo < 1:
                     continue
                 tt = np.arange(lo, hi + 1)
-                push[s][i] = -np.polyfit(tt, raw_ball[s][lo:hi + 1, :2], 1)[0]
-    root = np.zeros((n, 3))
-    vel = np.zeros(2)
-    since = 0
-    for i in range(1, n):
-        both = [s for s in SIDES if not np.isnan(push[s][i, 0])]
-        if both:
-            d = np.mean([push[s][i] for s in both], axis=0)
-            vel, since = d, 0
-        else:
-            since += 1
-            d = vel * (1.0 if since <= fps / 2 else max(0.0, 1 - (since - fps / 2) / (fps / 2)))
-        root[i, :2] = root[i - 1, :2] + d
+                push[s][i] = -np.polyfit(tt, p[lo:hi + 1, :2], 1)[0]
+
+    def travel(push):
+        root = np.zeros((n, 3))
+        # a clip that starts mid-stride (a foot not yet flat) is already travelling: until the first plant pushes,
+        # the body moves at that plant's first speed
+        first = next((push[s][i] for i in range(n) for s in SIDES if not np.isnan(push[s][i, 0])), np.zeros(2))
+        vel = np.array(first)
+        since = 0
+        for i in range(1, n):
+            both = [s for s in SIDES if not np.isnan(push[s][i, 0])]
+            if both:
+                d = np.mean([push[s][i] for s in both], axis=0)
+                vel, since = d, 0
+            else:
+                since += 1
+                d = vel * (1.0 if since <= fps / 2 else max(0.0, 1 - (since - fps / 2) / (fps / 2)))
+            root[i, :2] = root[i - 1, :2] + d
+        return root
+
+    def rolls(root):
+        """Where a foot rolls on the ground, down but not flat: over its ball as the heel lifts, and onto the flat from
+        the heel as it lands (the toes up), the ball or the heel still in the world."""
+        speed = lambda p: np.r_[0.0, np.linalg.norm(np.diff(p[:, :2] + root[:, :2], axis=0), axis=1) * fps]
+        rolling = {s: (ball_h[s] - ground < o["contact_exit"]) & (speed(raw_ball[s]) < o["contact_slip"]) & ~planted[s]
+                   & (heel_h[s] >= ball_h[s]) for s in SIDES}
+        striking = {s: (heel_h[s] - ground < o["contact_exit"]) & (speed(raw_heel[s]) < o["contact_slip"]) & ~planted[s]
+                    & (ball_h[s] > heel_h[s]) for s in SIDES}
+        return rolling, striking
+
+    push = {s: np.full((n, 2), np.nan) for s in SIDES}
+    for s in SIDES:
+        # a plant is found a frame or two before the toes are quite down, and held into the first frames of the heel
+        # rising: early in it the heel is what's still, late in it the ball
+        fit_push(push, s, _runs(planted[s]), raw_heel[s], raw_ball[s])
+    root = travel(push)
+    # a heel strike pushes too (the heel is held while the toes come down): found on the travel so far, then the
+    # travel again with it
+    rolling, striking = rolls(root)
+    if legs:
+        for s in SIDES:
+            fit_push(push, s, [r for r in _runs(striking[s]) if r[1] - r[0] >= 2], raw_heel[s])
+        root = travel(push)
+        rolling, striking = rolls(root)
+    # rolling and striking feet are down, held on the ball or the heel: they carry the body's height too
+    down = {s: planted[s] | ((rolling[s] | striking[s]) if legs else False) for s in SIDES}
     any_c = planted["L"] | planted["R"]
+    any_d = down["L"] | down["R"]
     if any_c.any():
-        zs = np.array([-np.mean([low[s][i] for s in SIDES if planted[s][i]]) if any_c[i] else np.nan for i in range(n)])
+        zs = np.array([-np.mean([low[s][i] for s in SIDES if down[s][i]]) if any_d[i] else np.nan for i in range(n)])
         idx = np.arange(n)
-        root[:, 2] = np.interp(idx, idx[any_c], zs[any_c])
+        root[:, 2] = np.interp(idx, idx[any_d], zs[any_d])
     else:
         root[:, 2] = -np.minimum(low["L"], low["R"])
     root[:, 2] = _gauss(root[:, 2], 1.0 * fps / 24)
@@ -621,7 +661,6 @@ def retarget(capture: dict, skeleton: dict, fps: float = 24.0, **options) -> dic
     k = max(1, int(round(o["blend"] * fps / 24)))
     smoother = lambda t: t * t * t * (t * (6 * t - 15) + 10)
     zero = np.zeros(3)
-    ground = np.minimum(low["L"], low["R"])
     for s in SIDES if tune["foot_lock"] else ():
         free_p, free_r = tgt[s].copy(), list(frot[s])
         fvel = np.gradient(free_p, axis=0) if n > 1 else np.zeros_like(free_p)
@@ -633,18 +672,37 @@ def retarget(capture: dict, skeleton: dict, fps: float = 24.0, **options) -> dic
         # heel-off: after a plant (or from the first frame) the heel rises while the ball stays down and still; the
         # ball is held where it is and the ankle rolls over it, so the ball doesn't slide either
         ball_world = raw_ball[s] + root
-        ball_speed = np.r_[0.0, np.linalg.norm(np.diff(ball_world[:, :2], axis=0), axis=1) * fps]
-        rolling = (ball_h[s] - ground < o["contact_exit"]) & (ball_speed < o["contact_slip"]) & ~planted[s]
+        # heel strike: before a plant the heel is down and still while the toes are still up; the heel is held where
+        # the plant puts it and the ankle rolls over it into the flat plant (a foot that snaps flat pops the knee)
+        heel = np.array([*rig.head[f"{s} Foot End"][:2], 0.0]) - rig.head[f"{s} Foot 1"]
+        heel_world = raw_heel[s] + root
         locks = []
         starts = [(a, b) for a, b in segs[s]]
-        if n and rolling[0] and not planted[s][0]:
+        if n and rolling[s][0] and not planted[s][0]:
             starts.insert(0, (0, -1))                                   # the clip starts with the heel up
-        for a, b in starts:
+        last = -1                                                       # the last frame the previous lock holds
+        for idx, (a, b) in enumerate(starts):
+            if b >= 0:                                                  # the heel strike before this plant
+                h0 = a
+                while h0 - 1 > last and striking[s][h0 - 1]:
+                    h0 -= 1
+                # a plant is found while the toes are still a few millimetres up: the strike's roll goes on until the
+                # foot is flat, and the plant is held flat
+                f0 = next((i for i in range(a, b + 1) if ball_h[s][i] - heel_h[s][i] < o["flat"]), a)
+                lock_p, lock_r = (raw[s][f0:b + 1] + root[f0:b + 1]).mean(axis=0), free_r[f0]
+                heel_at = lock_p + lock_r @ heel
+                for j, i in enumerate(range(h0, f0), 1):
+                    r = _slerp_m(free_r[i], lock_r, smoother(j / (f0 - h0 + 1)))
+                    frot[s][i] = r
+                    corr[i] = heel_at - r @ heel - free_p[i]
+                segs[s][idx - (len(starts) - len(segs[s]))] = [f0, b]  # the flat plant
+                a = f0
+            else:
+                h0 = a
             e = b
-            while e + 1 < n and rolling[e + 1]:
+            while e + 1 < n and rolling[s][e + 1]:
                 e += 1
             if b >= 0:
-                lock_p, lock_r = (raw[s][a:b + 1] + root[a:b + 1]).mean(axis=0), free_r[a]
                 corr[a:b + 1] = lock_p - free_p[a:b + 1]
                 for i in range(a, b + 1):
                     frot[s][i] = lock_r
@@ -655,8 +713,17 @@ def retarget(capture: dict, skeleton: dict, fps: float = 24.0, **options) -> dic
                 r = _slerp_m(lock_r, free_r[i], smoother(j / (e - b + 1))) if b >= 0 else free_r[i]
                 frot[s][i] = r
                 corr[i] = ball - r @ toe - free_p[i]
-            locks.append((a if b >= 0 else 0, e, b >= 0, e > b))
-        for idx, (a, b, _, rolled) in enumerate(locks):
+            locks.append((h0 if b >= 0 else 0, e, b >= 0, e > b, h0 < a))
+            last = e
+        tail = n
+        while tail - 1 > last and striking[s][tail - 1]:                   # the clip ends on a heel strike
+            tail -= 1
+        if 0 < tail < n and n - tail >= 2:
+            heel_at = heel_world[tail:].mean(axis=0)
+            for i in range(tail, n):
+                corr[i] = heel_at - free_r[i] @ heel - free_p[i]
+            locks.append((tail, n - 1, False, False, True))
+        for idx, (a, b, _, rolled, _) in enumerate(locks):
             nxt = locks[idx + 1][0] if idx + 1 < len(locks) else n
             gap = nxt - b                                   # frames from the last held one to the next plant
             w = gap if (nxt < n and gap <= 2 * (k + 1)) else min(k + 1, n - 1 - b)
@@ -671,15 +738,19 @@ def retarget(capture: dict, skeleton: dict, fps: float = 24.0, **options) -> dic
                     corr[b + j] += c[j]
                     if not planted[s][b + j]:
                         frot[s][b + j] = _slerp_m(r_end, free_r[b + j], smoother(j / w))
-        for idx, (a, b, flat, _) in enumerate(locks):
-            if not flat:
+        for idx, (a, b, flat, _, struck) in enumerate(locks):
+            if not (flat or struck):
                 continue
             prv = locks[idx - 1][1] if idx else -1
             gap = a - prv
             w = gap if (prv >= 0 and gap <= 2 * (k + 1)) else min(k + 1, a)
             lock_r = frot[s][a]
             if w >= 1:                                      # landing: the lock's offset fades in
-                c = _quintic(zero, zero, zero, corr[a], -fvel[a], -facc[a], w)
+                if struck and a + 2 <= b:                   # onto a heel strike: the ankle is already rolling with it
+                    cv, ca = corr[a + 1] - corr[a], corr[a + 2] - 2 * corr[a + 1] + corr[a]
+                else:
+                    cv, ca = -fvel[a], -facc[a]
+                c = _quintic(zero, zero, zero, corr[a], cv, ca, w)
                 for j in range(1, w):
                     i = a - w + j
                     corr[i] += c[j]
@@ -715,7 +786,7 @@ def retarget(capture: dict, skeleton: dict, fps: float = 24.0, **options) -> dic
     # controls
     R = rig.rest
     ctl = {c: {"location": [], "rotation_quaternion": []} for c in CONTROLS}
-    targets = {f"{s} {k}": [] for s in SIDES for k in ("foot", "hand", "knee", "elbow")} | {"hips": []}
+    targets = {f"{s} {k}": [] for s in SIDES for k in ("foot", "hand", "knee", "elbow", "heel", "ball")} | {"hips": []}
     pole_pos = {(s, limb): [] for s in SIDES for limb in ("leg", "arm")}
     for i in range(n):
         f, r = sol[i], root[i]
@@ -768,6 +839,9 @@ def retarget(capture: dict, skeleton: dict, fps: float = 24.0, **options) -> dic
             targets[f"{s} hand"].append([round(float(x), 5) for x in f[s]["wrist_w"]])
             targets[f"{s} knee"].append([round(float(x), 5) for x in f[s]["knee_w"]])
             targets[f"{s} elbow"].append([round(float(x), 5) for x in f[s]["elbow_w"]])
+            for part, bone in (("heel", "Foot End"), ("ball", "Toe 1")):     # the sole's ground points, as keyed
+                sole = np.array([*rig.head[f"{s} {bone}"][:2], 0.0]) - rig.head[f"{s} Foot 1"]
+                targets[f"{s} {part}"].append([round(float(x), 5) for x in tgt[s][i] + frot[s][i] @ sole])
         targets["hips"].append([round(float(x), 5) for x in M[HIPS][:3, 3]])
 
     slide = 0.0
@@ -805,7 +879,8 @@ def retarget(capture: dict, skeleton: dict, fps: float = 24.0, **options) -> dic
     report["not_keyed"] = skip
     if not legs:
         for s in SIDES:
-            targets.pop(f"{s} foot"), targets.pop(f"{s} knee")
+            for k in ("foot", "knee", "heel", "ball"):
+                targets.pop(f"{s} {k}")
     # the stick figure for checking the transfer before it's keyed (side and front views in Dolly)
     r3 = lambda v: [round(float(x), 3) for x in v]
     pts_ = {k: [] for k in ("head", "neck", "hips")} | {f"{s} {k}": [] for s in SIDES for k in ("shoulder", "elbow", "wrist", "hip", "knee", "ankle")}
@@ -884,14 +959,17 @@ def summary(plan: dict) -> str:
 
 # ---------- synthetic captures (tests and checks) ----------
 def synthetic_capture(skeleton: dict, kind: str = "walk", seconds: float = 4.0, fps: float = 30.0, noise: float = 0.0,
-                      scale: dict | None = None, seed: int = 0, hide: dict | None = None) -> tuple[dict, dict]:
+                      scale: dict | None = None, seed: int = 0, hide: dict | None = None,
+                      heel_strike: bool = True) -> tuple[dict, dict]:
     """A capture.json made by forward kinematics from known motion on this skeleton, and the truth it came from
     (armature space, per captured frame: ankles, wrists, hips, planted flags (the foot flat on the ground) and swing
-    flags (off the ground; between the two, the heel is up and the foot rolls over its ball)).
+    flags (off the ground; between the two, the foot rolls: onto the flat from the heel as it lands, the toes up, and
+    over its ball as the heel lifts)).
 
     kind: "tpose" (the rest pose, still) or "walk" (forward along -Y, planted feet, arm swing, a little head turn).
     scale: the performer's proportions relative to the rig {"leg", "arm", "torso", "all"} (directions are kept).
-    hide: {landmark: (first, last)} frames reported with low visibility (and garbage positions)."""
+    hide: {landmark: (first, last)} frames reported with low visibility (and garbage positions).
+    heel_strike: the walk lands on the heel, toes up 12°, flat after 12% of the stance (False: lands flat)."""
     rig = _Rig(skeleton)
     rp = rig.rest_points()
     rng = np.random.default_rng(seed)
@@ -903,6 +981,9 @@ def synthetic_capture(skeleton: dict, kind: str = "walk", seconds: float = 4.0, 
     R = rig.rest
     T, stance, v, step_h = 1.1, 0.62, 0.7, 0.09
     heel_off, roll = 0.6, math.radians(28)         # the heel lifts after 60% of the stance, the foot rolls to 28°
+    # heel strike: the foot lands on its heel with the toes up and lowers them flat over the first part of the stance
+    # (heel_strike=False lands flat-footed, as some captures do)
+    strike_end, strike = 0.12, (math.radians(12) if heel_strike else 0.0)
     for i in range(n):
         t = i / fps
         if kind == "tpose":
@@ -915,7 +996,7 @@ def synthetic_capture(skeleton: dict, kind: str = "walk", seconds: float = 4.0, 
                     truth[k][s].append(rp[f"{_SIDE[s]}_{k}"])
         else:
             ph = 2 * math.pi * t / T
-            hips_pos = np.array([0.012 * math.sin(ph), -v * t, 0.79 + 0.015 * math.cos(2 * ph)])
+            hips_pos = np.array([0.012 * math.sin(ph), -v * t, 0.775 + 0.015 * math.cos(2 * ph)])
             r_p = rot_axis([0, 0, 1], math.radians(5) * math.sin(ph)) @ rot_axis([0, 1, 0], math.radians(3) * math.sin(ph))
             r_c = rot_axis([0, 0, 1], -math.radians(4) * math.sin(ph)) @ r_p
             r_h = rot_axis([1, 0, 0], math.radians(6) * math.sin(0.5 * ph)) @ rot_axis([0, 0, 1], math.radians(10) * math.sin(0.3 * ph))
@@ -943,15 +1024,25 @@ def synthetic_capture(skeleton: dict, kind: str = "walk", seconds: float = 4.0, 
                     toe = ank_flat + toe_off
                     return toe + rot_axis([1, 0, 0], angle) @ (-toe_off)
 
+                heel_v = rig.head[f"{s} Foot End"] - a_rest
+
+                def struck(ank_flat, angle):
+                    """The ankle with the toes up by angle, the foot pivoting on the heel."""
+                    heel = ank_flat + heel_v
+                    return heel + rot_axis([1, 0, 0], -angle) @ (-heel_v)
+
                 if u < stance:
                     tm = (k + stance / 2 - off) * T          # time at mid-stance (hips over the foot)
                     flat = np.array([x, -v * tm, rp[f"{nm}_ankle"][2]])
                     # heel-off: late in the stance the heel rises and the foot rolls over the ball, as a real foot
                     # does (a foot kept flat to the end locks the leg straight and the knee snaps as it lifts)
                     q = max(0.0, (u - heel_off * stance) / ((1 - heel_off) * stance))
-                    pitch = roll * smoother(q)
-                    ank = rolled(flat, pitch)
-                    planted[s], swinging[s] = q <= 0.0, False
+                    h = 1 - smoother(min(1.0, u / (strike_end * stance)))   # 1 at heel strike, 0 once flat
+                    if q > 0:
+                        pitch, ank = roll * smoother(q), rolled(flat, roll * smoother(q))
+                    else:
+                        pitch, ank = -strike * h, struck(flat, strike * h)
+                    planted[s], swinging[s] = q <= 0.0 and (h <= 0.0 or not strike), False
                 else:
                     w = (u - stance) / (1 - stance)
                     a0 = -v * (k + stance / 2 - off) * T
@@ -961,8 +1052,11 @@ def synthetic_capture(skeleton: dict, kind: str = "walk", seconds: float = 4.0, 
                     e = smoother(w)
                     lift = 64 * (w * (1 - w)) ** 3
                     flat0 = np.array([x, a0, rp[f"{nm}_ankle"][2]])
-                    ank = np.array([x, a0 + (a1 - a0) * e, rp[f"{nm}_ankle"][2] + step_h * lift]) + (rolled(flat0, roll) - flat0) * (1 - e)
-                    pitch = roll * (1 - e)
+                    flat1 = np.array([x, a1, rp[f"{nm}_ankle"][2]])
+                    # ... and arrives with the toes up, on the heel strike's first pose
+                    ank = (np.array([x, a0 + (a1 - a0) * e, rp[f"{nm}_ankle"][2] + step_h * lift])
+                           + (rolled(flat0, roll) - flat0) * (1 - e) + (struck(flat1, strike) - flat1) * e)
+                    pitch = roll * (1 - e) - strike * e
                     planted[s], swinging[s] = False, True
                 r_f = rot_axis([1, 0, 0], pitch)
                 hip = _pt(hips_inv, rig.head[f"{s} Thigh 1"])
