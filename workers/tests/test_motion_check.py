@@ -22,6 +22,61 @@ def test_the_base_walk_is_measured(tmp_path):
         assert r["feet"][s]["max_slide_mm"] < 10           # the heel and ball stay put while planted
     assert r["ik_flips"] == [] and r["hips"]["net_m"] > 2.0 and 0.3 < r["hips"]["speed_m_s"] < 1.0
     assert set(r["joints"]) == {"L knee", "R knee", "L elbow", "R elbow"} and r["summary"]
+    assert r["hands_in_body"] == [], r["hands_in_body"]           # the arms swing clear of the body
+
+
+@staged
+def test_the_body_parts_are_sized_from_the_mesh(tmp_path):
+    """The torso (two capsules) and the thighs, from the base male's mesh: about a person's size."""
+    from dolly_worker.motion import sample_motion
+    blend = tmp_path / "male.blend"
+    blend.write_bytes((ROOT / BASE).read_bytes())
+    info, samples = sample_motion(blend, tmp_path / "m", max_frames=4)
+    parts = {(b["part"], b["from"]): b for b in samples["body"]}
+    assert set(parts) == {("torso", "hips"), ("torso", "chest"), ("L thigh", "L hip"), ("R thigh", "R hip")}
+    for (part, _), b in parts.items():
+        assert 0.04 < b["half_depth"] < 0.3 and 0.04 < b["half_width"] < 0.3 and max(map(abs, b["center"])) < 0.05, b
+    assert 0.1 < parts["torso", "hips"]["half_width"] < 0.25 and parts["L thigh", "L hip"]["half_width"] < 0.12
+    assert all(len(samples["joints"][f"{s} {k}"]) == 4 for s in "LR" for k in ("thumb", "index", "pinky"))
+
+
+CROSS_ARM = """
+import bpy
+from mathutils import Matrix, Vector
+s = bpy.context.scene
+rig = next(o for o in s.objects if o.type == "ARMATURE" and "C Hips 1" in o.data.bones)
+pb = rig.pose.bones["cont_ik_fk_L UpperArm 1.003"]
+hand = rig.pose.bones["L Hand 1"]
+for f in range(40, 53):                                   # the left wrist pushed into the middle of the belly, 40-52
+    s.frame_set(f)
+    hips = rig.matrix_world @ rig.pose.bones["C Hips 1"].head
+    chest = rig.matrix_world @ rig.pose.bones["C Spine 3"].head
+    want = hips + (chest - hips) * 0.5
+    for _ in range(4):                                    # the target sits off the wrist: move it until the wrist is there
+        got = rig.matrix_world @ hand.head
+        m = pb.matrix.copy()
+        m.translation = m.translation + rig.matrix_world.inverted().to_3x3() @ (want - got)
+        pb.matrix = m
+        bpy.context.view_layer.update()
+    pb.keyframe_insert("location", frame=f)
+    print("WRIST", f, tuple(round(c, 3) for c in rig.matrix_world @ hand.head), tuple(round(c, 3) for c in want))
+bpy.ops.wm.save_mainfile()
+print("DOLLY_CROSSED")
+"""
+
+
+@staged
+def test_a_hand_keyed_into_the_belly_is_named(tmp_path):
+    blend = tmp_path / "male.blend"
+    blend.write_bytes((ROOT / BASE).read_bytes())
+    (tmp_path / "cross.py").write_text(CROSS_ARM)
+    assert "DOLLY_CROSSED" in run(blend, tmp_path / "cross.py")
+    r = motion_check(blend, tmp_path / "m", first=1, last=80)
+    hits = [i for i in r["issues"] if i["kind"] == "hand_in_body"]
+    assert [h["joint"] for h in hits] == ["L wrist"], r["issues"]
+    a, b = hits[0]["frames"]
+    assert a <= 42 and b >= 50 and b <= 56 and "left hand inside the torso" in hits[0]["text"]
+    assert r["hands_in_body"][0]["part"] == "torso" and hits[0]["value"] > 40          # mm deep
 
 
 HOLD_OBJECT = """
@@ -116,3 +171,5 @@ def test_every_character_in_a_shot_is_measured_with_its_sheet(tmp_path):
     assert not v.get("skipped"), v
     assert v["frames"] == sheet["frame_range"] and not [i for i in v["issues"] if i["kind"] == "foot_slide"], v["issues"]
     assert v["eyes"] is not None                                  # his face is measured too (blinks, stare)
+    # his right hand rests on his thigh (the thumb pressing in): not inside it (seen on renders, 2026-12-24)
+    assert v["hands_in_body"] is not None and not [h for h in v["hands_in_body"] if h["hand"] == "R"], v["hands_in_body"]

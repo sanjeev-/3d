@@ -2,8 +2,10 @@
 the hips, hip joints, knees, ankles, toe joints, shoulders, elbows and wrists, frame by frame, and the two points of
 each sole that touch the ground: the heel (under the ankle, carried by the foot bone) and the ball (under the toe
 joint, carried by the toe bone), found from the floor in the rest pose (the lowest point of the character's meshes).
-A foot rolling heel to toe moves its ankle a lot while those points stay put, so slide is measured on them. Reads
-only; nothing is changed or saved.
+A foot rolling heel to toe moves its ankle a lot while those points stay put, so slide is measured on them. The
+fingertips (thumb, index, pinky), the chest and the neck too, and the body as capsules for the hands-inside-the-body
+check: the torso (hips to chest across the hips, chest to neck across the shoulders) and each thigh, sized from the
+mesh at the first sampled frame (the vertices each part's bones deform most). Reads only; nothing is changed or saved.
 
     blender -b file.blend --python motion_check.py -- out.json [character] [first] [last] [max_frames] [action]
 
@@ -14,8 +16,8 @@ action: one of the file's actions to measure instead (a motion test), played on 
 " (face)" action on the face's shape keys if it has one.
 The face too, when the character has ARKit eye shape keys: the eye channels as they evaluate (the take and any layer
 on top) and the head's yaw in degrees, for the stare check.
-Writes {"fps", "first", "joints": {name: [[x, y, z], ...]}, "face": {channel: [...]}, "head_yaw": [...], "rig",
-"action"} to out.json and prints
+Writes {"fps", "first", "joints": {name: [[x, y, z], ...]}, "body": [{part, from, to, across, span, center,
+half_width, half_depth}], "face": {channel: [...]}, "head_yaw": [...], "rig", "action"} to out.json and prints
 DOLLY_MOTION_CHECK {rig, action, frames} (or {skipped: reason}).
 """
 import json
@@ -37,18 +39,83 @@ cap = int(args[4]) if len(args) > 4 and args[4] else 0
 pick = args[5] if len(args) > 5 else ""
 s = bpy.context.scene
 
-BONES = {"hips": "C Hips 1"}
+BONES = {"hips": "C Hips 1", "chest": "C Spine 3", "neck": "C Neck 1"}
 for side in ("L", "R"):
     BONES.update({f"{side} hip": f"{side} Thigh 1", f"{side} knee": f"{side} Calf 1", f"{side} ankle": f"{side} Foot 1",
                   f"{side} toe": f"{side} Toe 1", f"{side} shoulder": f"{side} UpperArm 1",
-                  f"{side} elbow": f"{side} Forearm 1", f"{side} wrist": f"{side} Hand 1"})
+                  f"{side} elbow": f"{side} Forearm 1", f"{side} wrist": f"{side} Hand 1",
+                  f"{side} thumb": f"{side} FingerA End", f"{side} index": f"{side} FingerB End",
+                  f"{side} pinky": f"{side} FingerE End"})
+# body parts for the hands-inside-the-body check: (part, from, to, across, the deform groups that are that part)
+PARTS = [("torso", "hips", "chest", ("R hip", "L hip"), ("C Hips", "C Spine", "C Belt")),
+         ("torso", "chest", "neck", ("R shoulder", "L shoulder"), ("C Spine", "L Shoulder", "R Shoulder"))]
+PARTS += [(f"{side} thigh", f"{side} hip", f"{side} knee", ("R hip", "L hip"), (f"{side} Thigh",)) for side in ("L", "R")]
+
+
+def _meshes(rig, objs):
+    return [o for o in objs if o.type == "MESH" and not o.hide_render and "outline" not in o.name.lower()
+            and any(m.type == "ARMATURE" and m.object == rig for m in o.modifiers)]
+
+
+def body_parts(rig, objs, have):
+    """The torso and thighs as capsules between sampled joints, sized from the mesh as it is posed now (the first
+    sampled frame: the mesh and the bones agree there, even on a rig whose object travels): for each part, the
+    vertices whose strongest bone is one of its bones and that lie between its joints; its cross-section (across
+    ``across``, and front to back) from their spread between the 10th and 90th percentiles, centred there (a bone
+    isn't in the middle of its flesh, and a stray vertex shouldn't make the body fat)."""
+    import numpy as np
+    meshes = _meshes(rig, objs)
+    if not meshes:
+        return []
+    dg = bpy.context.evaluated_depsgraph_get()
+    pts, groups = [], []
+    bones = set(rig.data.bones.keys())
+    for o in meshes:
+        names = {g.index: g.name for g in o.vertex_groups if g.name in bones}     # bones only (not helper groups)
+        e = o.evaluated_get(dg)
+        m = e.to_mesh()
+        mw = e.matrix_world
+        for v_eval, v in zip(m.vertices, o.data.vertices):                 # (an armature keeps the vertex count)
+            gs = [g for g in v.groups if g.group in names]
+            if not gs:
+                continue
+            g = max(gs, key=lambda x: x.weight)
+            pts.append(tuple(mw @ v_eval.co))
+            groups.append(names.get(g.group, ""))
+        e.to_mesh_clear()
+    at = {k: np.array(rig.matrix_world @ rig.pose.bones[b].head) for k, b in have.items()}
+    if not pts:
+        return []
+    P, G = np.array(pts), np.array(groups)
+    out = []
+    for part, a, b, across, prefixes in PARTS:
+        if a not in at or b not in at or (across and not all(j in at for j in across)):
+            continue
+        mine = np.array([any(g.startswith(p) for p in prefixes) for g in G])
+        u = at[b] - at[a]
+        length = float(np.linalg.norm(u))
+        u /= length
+        rel = P[mine] - at[a]
+        t = rel @ u / length
+        band = rel[(t > 0.1) & (t < 0.9)]
+        if len(band) < 20:
+            continue
+        d = band - np.outer(band @ u, u)
+        x = at[across[1]] - at[across[0]]
+        x -= u * (x @ u)
+        x /= np.linalg.norm(x)
+        y = np.cross(u, x)
+        (x0, x1), (y0, y1) = np.percentile(d @ x, [10, 90]), np.percentile(d @ y, [10, 90])
+        out.append({"part": part, "from": a, "to": b, "across": list(across), "span": [0.15, 0.9] if "thigh" in part else [0.0, 1.0],
+                    "center": [round(float(x0 + x1) / 2, 4), round(float(y0 + y1) / 2, 4)],
+                    "half_width": round(float(x1 - x0) / 2, 4), "half_depth": round(float(y1 - y0) / 2, 4)})
+    return out
 
 
 def sole_points(rig, objs, have):
     """{"L heel": (bone, point in that bone's space), "L ball": ...}: the floor under the ankle and the toe joint in the
     rest pose, carried by the foot and toe bones. Empty when the character has no meshes to find the floor from."""
-    meshes = [o for o in objs if o.type == "MESH" and not o.hide_render and "outline" not in o.name.lower()
-              and any(m.type == "ARMATURE" and m.object == rig for m in o.modifiers)]
+    meshes = _meshes(rig, objs)
     if not meshes:
         return {}
     keep = rig.data.pose_position
@@ -114,6 +181,8 @@ def main():
     if b - a + 1 < 3:
         return {"skipped": f"only {b - a + 1} frame(s) of animation"}
 
+    s.frame_set(a)
+    body = body_parts(rig, objs, have)
     joints = {k: [] for k in [*have, *soles]}
     face_mesh = next((o for o in objs if o.type == "MESH" and o.data.shape_keys and "eyeBlinkLeft" in o.data.shape_keys.key_blocks), None)
     kb = face_mesh.data.shape_keys.key_blocks if face_mesh else None
@@ -138,7 +207,7 @@ def main():
             head_yaw.append(round(y, 2))
             prev = y
     fps = s.render.fps / (s.render.fps_base or 1.0)
-    data = {"fps": fps, "first": a, "joints": joints, "rig": rig.name, "action": action.name if action else ""}
+    data = {"fps": fps, "first": a, "joints": joints, "body": body, "rig": rig.name, "action": action.name if action else ""}
     if face:
         data.update(face=face, head_yaw=head_yaw or None, face_mesh=face_mesh.name)
     json.dump(data, open(out, "w"))

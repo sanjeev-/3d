@@ -23,6 +23,12 @@ test("joint labels read as body parts", () => {
 test("the headline names the count and the worst issue, or says it's clean or why it wasn't measured", () => {
   assert.equal(motionHeadline(m), "3 issues · left foot slides 14 mm at frame 40");
   assert.equal(motionHeadline({ ...m, issues: [], issue_count: 0 }), "Clean: no foot slide, pops or flipped knees");
+  assert.equal(motionHeadline({ ...m, issues: [], issue_count: 0, hands_in_body: [] }),
+               "Clean: no foot slide, pops, flipped knees or hands through the body");
+  assert.equal(motionHeadline({ ...m, issues: [], issue_count: 0, hands_in_body: [], eyes: { blinks: 3, seconds: 4, closes_fully: true } }),
+               "Clean: no foot slide, pops, flipped knees, hands through the body or dead stare");
+  assert.equal(motionHeadline({ ...m, issues: [], issue_count: 0, eyes: { blinks: 3, seconds: 4, closes_fully: true } }),
+               "Clean: no foot slide, pops, flipped knees or dead stare");
   assert.equal(motionHeadline({ skipped: "nothing animates this rig" }), "Not measured: nothing animates this rig");
 });
 

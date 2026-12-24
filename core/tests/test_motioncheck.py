@@ -153,3 +153,104 @@ def test_a_foot_that_skates_all_through_its_plant_is_a_slide():
     slide = [i for i in r["issues"] if i["kind"] == "foot_slide"]
     assert {i["joint"] for i in slide} == {"L foot", "R foot"} and all(i["severity"] == "high" for i in slide)
     assert r["feet"]["L"]["max_slide_mm"] > 250 and len(r["feet"]["L"]["contacts"]) >= 3
+
+
+# ---------- hands inside the body ----------
+def _with_body(samples):
+    """The walk's torso and thighs as the Blender sampler gives them: chest and neck joints and capsule sizes."""
+    J = samples["joints"]
+    hips = np.array(J["hips"])
+    J["chest"] = (hips + [0, 0, 0.33]).tolist()
+    J["neck"] = (hips + [0, 0, 0.48]).tolist()
+    samples["body"] = [
+        {"part": "torso", "from": "hips", "to": "chest", "across": ["R hip", "L hip"], "half_width": 0.16, "half_depth": 0.11},
+        {"part": "torso", "from": "chest", "to": "neck", "across": ["R shoulder", "L shoulder"], "half_width": 0.17, "half_depth": 0.12},
+        {"part": "L thigh", "from": "L hip", "to": "L knee", "across": None, "half_width": 0.075, "half_depth": 0.075},
+        {"part": "R thigh", "from": "R hip", "to": "R knee", "across": None, "half_width": 0.075, "half_depth": 0.075},
+    ]
+    return samples
+
+
+def _hand_at(samples, side, frames, where):
+    for k in ("wrist", "index"):
+        pts = samples["joints"].setdefault(f"{side} {k}", [list(p) for p in samples["joints"][f"{side} wrist"]])
+        for i in frames:
+            pts[i] = list(where(i))
+
+
+def test_hands_swinging_at_the_sides_are_clear_of_the_body():
+    r = mc.check(_with_body(walk()))
+    assert r["issues"] == [] and r["hands_in_body"] == []
+    assert "hands clear of the body" in r["summary"]
+    assert "hands_in_body" not in mc.check(walk())                  # no body parts measured: not checked
+
+
+def test_a_hand_through_the_torso_is_named_with_its_frames():
+    s = _with_body(walk())
+    hips = np.array(s["joints"]["hips"])
+    _hand_at(s, "L", range(39, 52), lambda i: hips[i] + [0.03, 0.02, 0.2])      # in the belly, 13 frames
+    r = mc.check(s)
+    hits = [i for i in r["issues"] if i["kind"] == "hand_in_body"]
+    assert len(hits) == 1, r["issues"]
+    h = hits[0]
+    assert h["joint"] == "L wrist" and h["frames"] == [40, 52] and h["frame"] == 40
+    assert h["text"].startswith("left hand inside the torso, frames 40–52") and h["severity"] == "high"
+    assert 60 < h["value"] < 110                                                  # mm deep (an 11 cm deep torso)
+    assert r["hands_in_body"] == [{"hand": "L", "part": "torso", "frames": [40, 52], "depth_mm": h["value"]}]
+    assert "hand inside the body" in r["summary"]
+    assert mc.compact(r)["hands_in_body"] == r["hands_in_body"]
+
+
+def test_a_fingertip_in_a_thigh_counts_and_a_one_frame_graze_doesnt():
+    s = _with_body(walk())
+    knee, hip = np.array(s["joints"]["R knee"]), np.array(s["joints"]["R hip"])
+    mid = lambda i: (hip[i] + knee[i]) / 2
+    s["joints"]["L index"] = [list(p) for p in s["joints"]["L wrist"]]
+    for i in range(20, 26):                                                         # the left fingertips in the right thigh
+        s["joints"]["L index"][i] = list(mid(i) + [0.02, 0, 0])
+    s["joints"]["R wrist"][60] = list(mid(60))                                      # one frame: a graze
+    r = mc.check(s)
+    hits = [i for i in r["issues"] if i["kind"] == "hand_in_body"]
+    assert [(i["joint"], i["frames"]) for i in hits] == [("L wrist", [21, 26])]
+    assert "inside the right thigh" in hits[0]["text"]
+
+
+def test_a_hand_resting_on_the_body_isnt_inside_it():
+    s = _with_body(walk())
+    knee, hip = np.array(s["joints"]["L knee"]), np.array(s["joints"]["L hip"])
+    hips = np.array(s["joints"]["hips"])
+    # on the front of the thigh (the wrist a hand's thickness off it) and on the belly (fingertips at the skin)
+    _hand_at(s, "L", range(10, 40), lambda i: (hip[i] + knee[i]) / 2 + [0, 0.075 + 0.03, 0])
+    s["joints"]["R index"] = [list(p) for p in s["joints"]["R wrist"]]
+    for i in range(10, 40):
+        s["joints"]["R index"][i] = list(hips[i] + [0, 0.11, 0.2])
+    r = mc.check(s)
+    assert not [i for i in r["issues"] if i["kind"] == "hand_in_body"], r["issues"]
+
+
+def test_a_fingertip_pressing_into_a_thigh_is_resting_but_a_wrist_that_deep_is_inside():
+    """A hand resting on a seated character's thigh presses its thumb in a couple of centimetres (sh010's Viktor:
+    17-31 mm): not flagged. A wrist that deep is through the leg."""
+    s = _with_body(walk())
+    knee, hip = np.array(s["joints"]["L knee"]), np.array(s["joints"]["L hip"])
+
+    def under_skin(i, mm):                         # on the front of the thigh, square to it, mm under its surface
+        u = (knee[i] - hip[i]) / np.linalg.norm(knee[i] - hip[i])
+        front = np.cross(u, [1.0, 0, 0])
+        return (hip[i] + knee[i]) / 2 + front / np.linalg.norm(front) * (0.075 - mm / 1000)
+    s["joints"]["L thumb"] = [list(p) for p in s["joints"]["L wrist"]]
+    for i in range(10, 40):
+        s["joints"]["L thumb"][i] = list(under_skin(i, 28))
+    assert not [i for i in mc.check(s)["issues"] if i["kind"] == "hand_in_body"]
+    for i in range(10, 40):
+        s["joints"]["L wrist"][i] = list(under_skin(i, 28))
+    hits = [i for i in mc.check(s)["issues"] if i["kind"] == "hand_in_body"]
+    assert [(h["frames"], h["text"].split(",")[0]) for h in hits] == [([11, 40], "left hand inside the left thigh")]
+
+
+def test_spells_inside_a_few_frames_apart_are_one_issue():
+    s = _with_body(walk())
+    hips = np.array(s["joints"]["hips"])
+    _hand_at(s, "R", list(range(30, 34)) + list(range(37, 41)), lambda i: hips[i] + [0, 0, 0.2])
+    hits = [i for i in mc.check(s)["issues"] if i["kind"] == "hand_in_body"]
+    assert [h["frames"] for h in hits] == [[31, 41]]

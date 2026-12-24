@@ -17,6 +17,9 @@ World units are metres, Z up. ``check(samples)`` measures:
 - joint pops: a knee or elbow angle, or a joint's position, that jumps between frames far more than the frames
   around it (a spike in acceleration);
 - IK flips: a knee bending backwards (behind the hip-ankle line against the way the foot points);
+- hands inside the body (with ``"body"``: the torso and thighs as capsules between joints, measured from the
+  character's mesh): a wrist 2 cm or more inside one, or a fingertip ("thumb", "index", "pinky") 3.5 cm, for more
+  than a frame (a hand resting on the body presses into it a little: that isn't flagged);
 - hips travel: path, net distance, speed, and the vertical bob;
 - dead eyes (with ``"face"``: the ARKit eye channels per frame, and ``"head_yaw"`` in degrees): no blink for more than
   8 s, or the eyes fixed while the head turns (``dolly_core.eyes.stare_check``).
@@ -41,7 +44,15 @@ DEFAULTS = {
     "position_pop_m": 0.06,       # |fourth difference| of a joint's position: a one-frame spike of 1 cm, a 2 cm step
     "flip_m": 0.01,               # a knee this far behind the hip-ankle line (and bent) is flipped
     "flip_bend_deg": 170.0,       # straighter than this, a knee can't meaningfully bend either way
+    "inside_mm": 20.0,            # a wrist this far under a body part's surface is inside it ...
+    "fingertip_inside_mm": 35.0,  # ... and a fingertip this far (one resting on the body presses into it a little)
+    "inside_frames": 2,           # ... for at least this many frames in a row (one frame is a graze)
+    "inside_gap": 6,              # frames: two spells inside closer than this are one
+    "inside_high_mm": 30.0,       # deeper than this, it's plainly through the body
 }
+
+HAND_POINTS = ("wrist", "thumb", "index", "pinky")
+PART_WORD = {"torso": "the torso", "L thigh": "the left thigh", "R thigh": "the right thigh"}
 
 
 def _arr(v) -> np.ndarray:
@@ -108,6 +119,36 @@ def contacts(point: np.ndarray, fps: float, o: dict) -> list[list[int]]:
         if b - a + 1 >= o["min_contact"]:
             out.append([a, b])
     return out
+
+
+def _inside(p: np.ndarray, J: dict, part: dict) -> np.ndarray:
+    """Per frame, how far point p is from a body part's axis as a share of its surface there (below 1: inside it).
+    A part is a capsule between two joints with an elliptical cross-section: half_width along ``across`` (from its
+    first joint to its second, e.g. the right hip to the left) and half_depth across that, centred ``center`` (those
+    two directions, m) off the line between the joints; round without ``across``. Outside the span between its
+    joints (or ``span``, the shares of the way from the first to the second it covers) a part doesn't count: the head,
+    the hands and the feet aren't parts, and a thigh's ends are the hip and the knee."""
+    a, b = J[part["from"]][:len(p)], J[part["to"]][:len(p)]
+    axis = b - a
+    length = np.maximum(np.linalg.norm(axis, axis=1), 1e-9)
+    u = axis / length[:, None]
+    t = np.einsum("ij,ij->i", p - a, u) / length
+    d = p - (a + u * (t * length)[:, None])
+    hw = float(part["half_width"])
+    hd = float(part.get("half_depth") or hw)
+    across = part.get("across")
+    cx, cy = part.get("center") or (0.0, 0.0)
+    if across and across[0] in J and across[1] in J:
+        x = J[across[1]][:len(p)] - J[across[0]][:len(p)]
+        x = x - u * np.einsum("ij,ij->i", x, u)[:, None]
+        x /= np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-9)
+        y = np.cross(u, x)
+        e = np.sqrt(((np.einsum("ij,ij->i", d, x) - cx) / hw) ** 2 + ((np.einsum("ij,ij->i", d, y) - cy) / hd) ** 2)
+    else:
+        e = np.linalg.norm(d, axis=1) / hw
+    lo, hi = part.get("span") or (0.0, 1.0)
+    e[(t < lo) | (t > hi)] = np.inf
+    return e
 
 
 def _slide(point: np.ndarray, run: list[int]) -> tuple[float, int]:
@@ -223,6 +264,44 @@ def check(samples: dict, **options) -> dict:
             issues.append({"kind": "position_pop", "joint": name, "frame": frame(i), "value": mm, "unit": "mm",
                            "severity": "medium", "text": f"{label} jumps at frame {frame(i)} ({mm:.0f} mm off its path)"})
 
+    # --- hands inside the body: a wrist or fingertip inside the torso or a thigh for more than a frame ---
+    body = [b for b in samples.get("body") or [] if b.get("from") in J and b.get("to") in J]
+    if body:
+        res["hands_in_body"] = []
+        for s in SIDES:
+            pts = [(k, J[f"{s} {k}"]) for k in HAND_POINTS if f"{s} {k}" in J]
+            if not pts:
+                continue
+            by_part = {}
+            for part in body:
+                # how deep under the surface (m), roughly: the share of the way in, times the part's smaller radius;
+                # a fingertip counts from deeper than the wrist (as a share of its own limit, so they compare)
+                r = min(float(part["half_width"]), float(part.get("half_depth") or part["half_width"]))
+                lim = {k: o["inside_mm"] if k == "wrist" else o["fingertip_inside_mm"] for k, _ in pts}
+                depth = np.array([(1 - _inside(p, J, part)) * r * 1000 for _, p in pts])          # mm, per point
+                share = np.max(depth / np.array([lim[k] for k, _ in pts])[:, None], axis=0)
+                name = part.get("part", "body")
+                old = by_part.get(name)
+                by_part[name] = (share, depth.max(axis=0)) if old is None else \
+                    (np.maximum(old[0], share), np.maximum(old[1], depth.max(axis=0)))           # (the torso is two)
+            for name, (share, depth) in by_part.items():
+                spells = []
+                for a, b in _runs(share >= 1.0):
+                    if spells and a - spells[-1][1] - 1 < o["inside_gap"]:
+                        spells[-1][1] = b
+                    else:
+                        spells.append([a, b])
+                for a, b in spells:
+                    if b - a + 1 < o["inside_frames"]:
+                        continue
+                    mm = round(float(depth[a:b + 1].max()), 1)
+                    hit = {"hand": s, "part": name, "frames": [frame(a), frame(b)], "depth_mm": mm}
+                    res["hands_in_body"].append(hit)
+                    issues.append({"kind": "hand_in_body", "joint": f"{s} wrist", "frame": frame(a), "frames": hit["frames"],
+                                   "value": mm, "unit": "mm", "severity": "high" if mm > o["inside_high_mm"] else "medium",
+                                   "text": f"{SIDE_WORD[s]} hand inside {PART_WORD.get(name, name)}, "
+                                           f"frames {frame(a)}–{frame(b)} (up to {mm:.0f} mm deep)"})
+
     # --- eyes: a dead stare (no blinks) or eyes fixed while the head turns ---
     face = samples.get("face") or {}
     if face:
@@ -259,19 +338,21 @@ def summary(res: dict) -> str:
     if not res["issues"]:
         slide = max((f["max_slide_mm"] for f in res["feet"].values()), default=0.0)
         bits = [f"planted feet move at most {slide:.0f} mm"] if res["feet"] else []
-        return "No foot slide, pops or flipped knees" + (f" ({', '.join(bits)})" if bits else "") + "."
+        hands = ", hands clear of the body" if res.get("hands_in_body") is not None else ""
+        return "No foot slide, pops or flipped knees" + hands + (f" ({', '.join(bits)})" if bits else "") + "."
     kinds = {}
     for i in res["issues"]:
         kinds[i["kind"]] = kinds.get(i["kind"], 0) + 1
     words = {"foot_slide": "foot slide", "joint_pop": "joint pop", "ik_flip": "flipped knee", "position_pop": "position pop",
-             "dead_stare": "dead stare", "fixed_eyes": "fixed gaze"}
+             "dead_stare": "dead stare", "fixed_eyes": "fixed gaze", "hand_in_body": "hand inside the body"}
     parts = [f"{c} {words[k]}{'s' if c > 1 else ''}" for k, c in kinds.items()]
     return f"{', '.join(parts)}: {res['issues'][0]['text']}."
 
 
 def compact(res: dict, limit: int = 8) -> dict:
     """The parts worth storing with a review or a change card (contacts and per-joint numbers, the top issues)."""
-    keep = {k: res.get(k) for k in ("fps", "frames", "feet", "joints", "ik_flips", "hips", "eyes", "ok", "summary", "skipped")}
+    keep = {k: res.get(k) for k in ("fps", "frames", "feet", "joints", "ik_flips", "hips", "eyes", "hands_in_body", "ok",
+                                    "summary", "skipped")}
     keep["issues"] = res.get("issues", [])[:limit]
     keep["issue_count"] = len(res.get("issues", []))
     return keep
