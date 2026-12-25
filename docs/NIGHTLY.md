@@ -55,13 +55,6 @@ this way is invisible to the owner.
    `motion_check.py` samples the head's yaw even when the character has no ARKit eye keys, so the locked-head check
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
-5. **Continuity: screen direction across a cut.** VISION.md's feature-scale tools ("continuity checks: ...
-   screen direction"). From consecutive shots' Scene sheets (cameras and character marks, already in the sheet):
-   two characters who swap sides of frame across a cut, or a camera that crosses the line between them, are noted
-   ("Viktor is screen left in sh010 and screen right in sh020: the camera crosses the line"); report only, on the
-   Board and in `GET /continuity/`. Verify: backend tests on synthetic sheets (same side, crossed, one character,
-   no sheet). No Modal needed.
-
 ## Not overnight (needs the Mac or a decision)
 
 - Content work that should land in the project as proposals (agent fix passes, realism reviews of real renders,
@@ -79,6 +72,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-25 · `faa0b03` · **Continuity: screen direction across a cut.** Across every cut (a shot file's camera set-ups, and shot to shot), two characters in frame in both who swap sides are named ("Mira is screen right of Viktor in sh010 (CAM_B) and screen left in sh020: the camera crosses the line between them"), from the sheets' cameras and marks; on the Board and in `GET /continuity/`. Backend tests on synthetic sheets. No deploy needed (backend only; restart the backend).
 - 2026-12-25 · `45bd6e9` · **The AI reviewer reads the motion check.** The walk's and each test's check go into the reviewer's prompt as measured text (issues with frames, plants, joint ranges, hips, eyes), each still labelled by its frame, so issues name the frame and the motion and feet scores agree with the numbers; fix rounds pass it too. Verified with the prompt built for a review with issues (worker tests, no AI call) and the backend handing the reviewer the checks. Needs `modal deploy` (`review_ai`, `review_render`, `character_rounds`).
 - **Overnight work arrives as a Latest version (Approved vs Latest).** 2026-12-23, done in the day. `dolly_core.upgrades`
   (each upgrade versioned by its code), `production.latest` (refresh, Approved/Latest, approve), `tools/deploy-workers`
