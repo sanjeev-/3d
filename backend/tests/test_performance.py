@@ -122,7 +122,7 @@ def test_body_reference_makes_keyframes_then_applies_them_as_a_reviewed_change(s
     assert r.status_code == 201, r.json()
     call = spawned[-1]
     assert call["fn"] == "perf_retarget" and call["fps"] == 24 and call["capture"].endswith("/capture.json")
-    assert call["options"] == {"trim": None, "smoothing": 1.0, "foot_lock": True}
+    assert call["options"] == {"trim": None, "smoothing": 1.0, "foot_lock": True, "hands_off_body": True}
     assert set(call["inputs"]) == {call["capture"]}
     assert "cont_ik_fk_L Thigh 1.003" in call["rig"]["bones"]              # the rig travels with the job
     assert c.post(f"/api/projects/poc/shots/sh010/performance/{ref['id']}/apply/", {}, format="json").status_code == 400
@@ -159,10 +159,12 @@ def test_body_reference_makes_keyframes_then_applies_them_as_a_reviewed_change(s
     it = next(x for x in c.get("/api/projects/poc/shots/sh010/performance/").json()["items"] if x["id"] == ref["id"])
     assert it["applied"] == [{"job": apply_job.id, "start_frame": 30, "frames": 96, "head": False, "state": "pending"}]
     # tuned again before applying: trim, lighter smoothing, feet not locked go to the worker as they are
-    r = c.post(f"/api/projects/poc/shots/sh010/performance/{ref['id']}/retarget/", {"trim": [10, 100], "smoothing": 0.5, "foot_lock": False},
+    r = c.post(f"/api/projects/poc/shots/sh010/performance/{ref['id']}/retarget/", {"trim": [10, 100], "smoothing": 0.5, "foot_lock": False,
+                                                                                    "hands_off_body": False},
                format="json")
     assert r.status_code == 201, r.json()
-    assert spawned[-1]["fn"] == "perf_retarget" and spawned[-1]["options"] == {"trim": [10, 100], "smoothing": 0.5, "foot_lock": False}
+    assert spawned[-1]["fn"] == "perf_retarget" and spawned[-1]["options"] == {"trim": [10, 100], "smoothing": 0.5, "foot_lock": False,
+                                                                                         "hands_off_body": False}
 
 
 def test_blinks_and_eye_movement_are_proposed_for_a_character_in_the_shot(setup, spawned, store):

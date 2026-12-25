@@ -158,7 +158,7 @@ def test_no_torso_is_an_error(sk):
 # ---------- tuning before Apply ----------
 def test_default_plan_records_its_settings_and_a_preview(walk):
     _, _, plan = walk
-    assert plan["options"] == {"trim": None, "smoothing": 1.0, "foot_lock": True}
+    assert plan["options"] == {"trim": None, "smoothing": 1.0, "foot_lock": True, "hands_off_body": True}
     pv = plan["preview"]
     assert set(pv["points"]) >= {"head", "neck", "hips", "L knee", "R ankle", "L wrist"}
     assert all(len(v) == plan["frames"] for v in pv["points"].values())
@@ -334,3 +334,84 @@ def test_a_clip_that_starts_on_a_heel_strike_is_already_walking(sk):
     heel = np.array(plan["targets"]["L heel"])
     a = plan["contacts"]["L"][0][0]
     assert a >= 1 and np.linalg.norm(heel[0] - heel[a]) < 0.0005
+
+
+# ---------- hands off the body ----------
+
+def _hands_on_belly(sk, seconds=5.0, fps=30.0, hold=(60, 95), ease=45):
+    """A still performer (the rest pose) who brings the left hand to the belly and back. Their arm points where it
+    would rest on their own (slimmer) belly; on the rig, along the same directions with the rig's own arm, the wrist
+    lands 4 cm inside its belly. Returns the capture and the rig's rest-pose wrist it was aimed at."""
+    cap, _ = rt.synthetic_capture(sk, "tpose", seconds=seconds, fps=fps)
+    rig = rt._Rig(sk)
+    rp = rig.rest_points()
+    hm = (rp["left_hip"] + rp["right_hip"]) / 2
+    sh, l1, l2 = rp["left_shoulder"], rig.len["L", "upper"], rig.len["L", "fore"]
+    target = np.array([0.04, -0.06, 0.95])                   # in front of the spine, 4 cm under the belly's surface
+    elbow = rt._two_bone(sh, sh + np.array([0.08, 0.06, -0.1]), target, l1, l2)      # the elbow out and back
+    d1, d2 = rt._unit(elbow - sh), rt._unit(target - elbow)
+    perf = {"left_elbow": sh + 0.85 * l1 * d1}
+    perf["left_wrist"] = perf["left_elbow"] + 0.85 * l2 * d2
+    smooth = lambda t: t * t * t * (t * (6 * t - 15) + 10)
+    for i, fr in enumerate(cap["frames"]):
+        w = smooth(min(1.0, max(0.0, (i - (hold[0] - ease)) / ease))) * smooth(min(1.0, max(0.0, ((hold[1] + ease) - i) / ease)))
+        if w <= 0:
+            continue
+        for name in ("left_elbow", "left_wrist", "left_index", "left_pinky", "left_thumb"):
+            key = name if name in perf else "left_wrist"
+            base = rp[name]
+            moved = perf[key] + (rp[name] - rp[key] if key != name else 0)
+            p = (1 - w) * base + w * moved - hm
+            mp = rt._MP_TO_RIG.T @ p
+            fr["world_pose"][rt.LM[name]].update(x=float(mp[0]), y=float(mp[1]), z=float(mp[2]))
+    return cap, target
+
+
+def _torso_share(plan, side="L"):
+    """Per frame, how far the wrist is from the torso's axis as a share of its surface (below 1: inside)."""
+    from dolly_core import motioncheck as mc
+    P = {k: np.array(v) for k, v in plan["preview"]["points"].items()}
+    caps = rt.body_capsules(rt._Rig(rt.rig_skeleton()))
+    torso = {"from": "hips", "to": "neck", "across": ["R hip", "L hip"], "half_width": caps[0]["half_width"],
+             "half_depth": caps[0]["half_depth"]}
+    return mc._inside(P[f"{side} wrist"], P, torso)
+
+
+def test_a_hand_on_the_belly_is_kept_just_above_the_rigs_belly(sk):
+    cap, _ = _hands_on_belly(sk)
+    off = rt.retarget(cap, sk, fps=30, hands_off_body=False)
+    on = rt.retarget(cap, sk, fps=30)
+    assert _torso_share(off)[60:95].max() < 0.75                     # without it: well inside the rig's belly
+    share = _torso_share(on)
+    assert share[60:95].min() >= 1.0                                 # with it: on or above the surface throughout
+    assert share[60:95].max() < 1.6                                  # ... and still on the belly, not pushed away
+    rep = on["report"]["hands_kept_off_body_frames"]
+    assert rep["L"] > 35 and rep["R"] == 0
+    assert "left hand kept off the body" in rt.summary(on) and on["options"]["hands_off_body"] is True
+    assert "hands not kept off the body" in rt.summary(off)
+    # the right hand (out in the T-pose) and every frame before the reach are untouched
+    assert on["targets"]["R hand"] == off["targets"]["R hand"] and on["targets"]["L hand"][:20] == off["targets"]["L hand"][:20]
+
+
+def test_the_push_eases_in_and_out_without_popping_the_hand(sk):
+    from dolly_core import motioncheck as mc
+    cap, _ = _hands_on_belly(sk)
+    plan = rt.retarget(cap, sk, fps=30)
+    P = plan["preview"]["points"]
+    res = mc.check({"fps": 30, "first": 1, "joints": {k: P[k] for k in ("hips", "L shoulder", "L elbow", "L wrist")}})
+    assert not [i for i in res["issues"] if i["kind"] in ("position_pop", "joint_pop")], res["issues"]
+    w = np.array(plan["targets"]["L hand"])
+    free = np.array(rt.retarget(cap, sk, fps=30, hands_off_body=False)["targets"]["L hand"])
+    kink = lambda a: np.linalg.norm(np.diff(a, 2, axis=0), axis=1).max()
+    assert kink(w) < 1.2 * kink(free)                                 # it settles no harder than the reach itself moves
+    # the elbow follows the hand (the arm keeps its lengths)
+    upper = np.linalg.norm(np.array(P["L elbow"]) - np.array(P["L shoulder"]), axis=1)
+    assert np.ptp(upper) < 0.005
+
+
+def test_the_body_can_be_given_as_measured_from_the_mesh(sk):
+    cap, _ = _hands_on_belly(sk)
+    thin = [dict(b, half_width=b["half_width"] * 0.15, half_depth=b["half_depth"] * 0.15)
+            for b in rt.body_capsules(rt._Rig(sk))]
+    plan = rt.retarget(cap, sk, fps=30, body=thin)                   # a slim body: the hand is already clear of it
+    assert plan["report"]["hands_kept_off_body_frames"]["L"] == 0

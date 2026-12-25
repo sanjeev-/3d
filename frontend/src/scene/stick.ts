@@ -6,8 +6,8 @@ export type PlanPreview = {
   points: Record<string, Vec3[]>; bones: [string, string][]; contacts: Record<string, [number, number][]>;
 };
 export type BodyPlan = { frames: number; fps: number; preview?: PlanPreview; options?: Tuning; report?: Record<string, unknown> };
-export type Tuning = { trim: [number, number] | null; smoothing: number; foot_lock: boolean };
-export const DEFAULT_TUNING: Tuning = { trim: null, smoothing: 1, foot_lock: true };
+export type Tuning = { trim: [number, number] | null; smoothing: number; foot_lock: boolean; hands_off_body: boolean };
+export const DEFAULT_TUNING: Tuning = { trim: null, smoothing: 1, foot_lock: true, hands_off_body: true };
 export type View = "side" | "front";
 
 /** A point seen from a view, as [across, up]: from the side, forward (-Y) is to the right; from the front, as when
@@ -43,11 +43,13 @@ export function groundMarks(centre: number, half: number, step = 0.25): number[]
 
 /** The settings as the request body, leaving out what's the default. */
 export function tuningBody(t: Tuning) {
-  return { ...(t.trim ? { trim: t.trim } : {}), ...(t.smoothing !== 1 ? { smoothing: t.smoothing } : {}), ...(!t.foot_lock ? { foot_lock: false } : {}) };
+  return { ...(t.trim ? { trim: t.trim } : {}), ...(t.smoothing !== 1 ? { smoothing: t.smoothing } : {}), ...(!t.foot_lock ? { foot_lock: false } : {}),
+           ...(t.hands_off_body === false ? { hands_off_body: false } : {}) };
 }
 
 /** "frames 10–100 · smoothing ×0.5 · feet free" / "default settings". */
 export function tuningLabel(t: Tuning): string {
-  const bits = [t.trim && `captured frames ${t.trim[0]}–${t.trim[1]}`, t.smoothing !== 1 && `smoothing ×${t.smoothing}`, !t.foot_lock && "feet not locked"].filter(Boolean);
+  const bits = [t.trim && `captured frames ${t.trim[0]}–${t.trim[1]}`, t.smoothing !== 1 && `smoothing ×${t.smoothing}`, !t.foot_lock && "feet not locked",
+                t.hands_off_body === false && "hands not kept off the body"].filter(Boolean);
   return bits.length ? bits.join(" · ") : "default settings";
 }

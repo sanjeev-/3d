@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { blobStreamUrl } from "../api";
 import { fit, groundMarks, planted, project, tuningLabel, type BodyPlan, type PlanPreview, type Tuning, type View } from "./stick";
 
-/** Technical settings for a body capture's transfer, chosen before Make keyframes: trim, smoothing strength and foot
- *  locking. They change how the capture is fitted, never what the performance is. */
+/** Technical settings for a body capture's transfer, chosen before Make keyframes: trim, smoothing strength, foot
+ *  locking and keeping the hands off the body. They change how the capture is fitted, never what the performance is. */
 export function TuneControls({ t, set, frames, disabled }: { t: Tuning; set: (t: Tuning) => void; frames: number | null; disabled?: boolean }) {
   const [a, b] = t.trim ?? [1, frames ?? 1];
   const trim = (first: number, last: number) =>
@@ -26,6 +26,8 @@ export function TuneControls({ t, set, frames, disabled }: { t: Tuning; set: (t:
           <span className="mono" style={{ minWidth: 92 }}>{t.smoothing === 0 ? "none" : `×${t.smoothing}`}{t.smoothing === 1 ? " (default)" : ""}</span></span></label>
       <label className="body-tune-check"><input type="checkbox" checked={t.foot_lock} disabled={disabled}
         onChange={(e) => set({ ...t, foot_lock: e.target.checked })} />Lock planted feet where they land</label>
+      <label className="body-tune-check"><input type="checkbox" checked={t.hands_off_body !== false} disabled={disabled}
+        onChange={(e) => set({ ...t, hands_off_body: e.target.checked })} />Keep the hands off the body</label>
     </div>
   );
 }
