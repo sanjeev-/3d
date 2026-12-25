@@ -20,6 +20,9 @@ World units are metres, Z up. ``check(samples)`` measures:
 - hands inside the body (with ``"body"``: the torso and thighs as capsules between joints, measured from the
   character's mesh): a wrist 2 cm or more inside one, or a fingertip ("thumb", "index", "pinky") 3.5 cm, for more
   than a frame (a hand resting on the body presses into it a little: that isn't flagged);
+- stiff joints: while the body travels or turns, a knee, an elbow, an arm's swing, a leg's swing, the spine (its bend
+  and the shoulders' twist against the hips) or the head's turn against the hips that barely moves for more than
+  about a second ("left arm doesn't swing, frames 20–68"); a body standing still isn't judged;
 - hips travel: path, net distance, speed, and the vertical bob;
 - dead eyes (with ``"face"``: the ARKit eye channels per frame, and ``"head_yaw"`` in degrees): no blink for more than
   8 s, or the eyes fixed while the head turns (``dolly_core.eyes.stare_check``).
@@ -49,6 +52,11 @@ DEFAULTS = {
     "inside_frames": 2,           # ... for at least this many frames in a row (one frame is a graze)
     "inside_gap": 6,              # frames: two spells inside closer than this are one
     "inside_high_mm": 30.0,       # deeper than this, it's plainly through the body
+    "stiff_window_s": 0.5,        # a joint's range is measured over this much time around each frame ...
+    "stiff_s": 0.75,              # ... and one that stays under its limit this long (so frozen for ~1.25 s) is stiff
+    "moving_speed": 0.25,         # m/s of the hips over the window: the body is travelling ...
+    "turning_speed": 30.0,        # ... or °/s of the hips' turn: the body is turning
+    "stiff_deg": {"knee": 3.0, "elbow": 2.0, "arm": 4.0, "leg": 4.0, "spine": 1.5, "head": 3.0},
 }
 
 HAND_POINTS = ("wrist", "thumb", "index", "pinky")
@@ -149,6 +157,93 @@ def _inside(p: np.ndarray, J: dict, part: dict) -> np.ndarray:
     lo, hi = part.get("span") or (0.0, 1.0)
     e[(t < lo) | (t > hi)] = np.inf
     return e
+
+
+STIFF_WORD = {"knee": lambda s: f"{SIDE_WORD[s]} knee doesn't bend", "elbow": lambda s: f"{SIDE_WORD[s]} elbow stays locked",
+              "arm": lambda s: f"{SIDE_WORD[s]} arm doesn't swing", "leg": lambda s: f"{SIDE_WORD[s]} leg doesn't swing",
+              "spine": lambda s: "the spine is locked (no bend or twist)",
+              "head": lambda s: "the head is locked to the body (it doesn't lead or follow the turn)"}
+
+
+def _unit(v: np.ndarray) -> np.ndarray:
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
+
+
+def _yaw(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """The heading (degrees, counter-clockwise about Z, unwrapped) of the line from a to b on the ground."""
+    d = b - a
+    return np.degrees(np.unwrap(np.arctan2(d[:, 1], d[:, 0])))
+
+
+def _window_range(x: np.ndarray, h: int) -> np.ndarray:
+    """max - min of x over [i - h, i + h] (clipped at the ends), per frame."""
+    n = len(x)
+    return np.array([np.ptp(x[max(0, i - h):min(n, i + h + 1)]) for i in range(n)])
+
+
+def _stiff(J: dict, head_yaw, fps: float, o: dict) -> list[dict] | None:
+    """Joints that barely move for a while as the body travels or turns, or None when there is too little to judge
+    (no hips, or hips without the hip joints to give the body's heading)."""
+    hips, lh, rh = J.get("hips"), J.get("L hip"), J.get("R hip")
+    if hips is None or lh is None or rh is None:
+        return None
+    n = len(hips)
+    h = max(1, int(round(o["stiff_window_s"] * fps / 2)))
+    yaw = _yaw(rh, lh)                                          # the hips' heading
+    idx = np.arange(n)
+    lo, hi = np.maximum(0, idx - h), np.minimum(n - 1, idx + h)
+    dt = np.maximum(hi - lo, 1) / fps
+    travel = np.linalg.norm(hips[hi, :2] - hips[lo, :2], axis=1) / dt
+    turn = np.abs(yaw[hi] - yaw[lo]) / dt
+    walking, turning = travel > o["moving_speed"], turn > o["turning_speed"]
+    moving = walking | turning
+    if not moving.any():
+        return []
+    # the body's own frame per frame: up the spine, across the hips, and forward
+    top = J.get("neck") if J.get("neck") is not None else J.get("chest")
+    up = _unit(top - hips) if top is not None else np.tile([0.0, 0.0, 1.0], (n, 1))
+    side = rh - lh
+    side = _unit(side - up * np.einsum("ij,ij->i", side, up)[:, None])
+    fwd = np.cross(up, side)
+
+    def swing(a, b):                                            # a limb's forward/back angle in the body's frame
+        d = b - a
+        return np.degrees(np.arctan2(np.einsum("ij,ij->i", d, fwd), -np.einsum("ij,ij->i", d, up)))
+
+    series = []                                                 # (what, side, joint, degrees per frame, when it's judged)
+    for s in SIDES:
+        g = lambda k: J.get(f"{s} {k}")
+        if g("hip") is not None and g("knee") is not None and g("ankle") is not None:
+            series.append(("knee", s, f"{s} knee", _angle(g("hip"), g("knee"), g("ankle")), walking))
+            series.append(("leg", s, f"{s} hip", swing(g("hip"), g("knee")), walking))
+        if g("shoulder") is not None and g("elbow") is not None and g("wrist") is not None:
+            series.append(("elbow", s, f"{s} elbow", _angle(g("shoulder"), g("elbow"), g("wrist")), walking))
+            series.append(("arm", s, f"{s} shoulder", swing(g("shoulder"), g("wrist")), walking))
+    chest, neck = J.get("chest"), J.get("neck")
+    if chest is not None and neck is not None:
+        bend = _angle(hips, chest, neck)
+        ls, rs = J.get("L shoulder"), J.get("R shoulder")
+        twist = (_yaw(rs, ls) - yaw) if ls is not None and rs is not None else np.zeros(n)
+        # locked when neither the bend nor the twist moves: the larger of the two ranges is what's judged
+        series.append(("spine", "", "spine", np.stack([bend, twist]), moving))
+    if head_yaw is not None and len(head_yaw) >= n:
+        series.append(("head", "", "head", np.asarray(head_yaw, float)[:n] - yaw, turning))
+    out = []
+    need = max(2, int(round(o["stiff_s"] * fps)))
+    for what, s, joint, x, judged in series:
+        rng = np.max(np.stack([_window_range(r, h) for r in x]), axis=0) if x.ndim == 2 else _window_range(x, h)
+        for a, b in _runs(judged & (rng < o["stiff_deg"][what])):
+            if b - a + 1 < need:
+                continue
+            a2, b2 = max(0, a - h), min(n - 1, b + h)                       # the frozen stretch the windows cover
+            r = rng[a:b + 1].max()
+            out.append({"what": what, "side": s, "joint": joint, "frames": [int(a2), int(b2)], "range_deg": round(float(r), 1),
+                        "while": "turns" if turning[a:b + 1].mean() > walking[a:b + 1].mean() else "travels",
+                        "seconds": round((b2 - a2 + 1) / fps, 1)})
+    # a whole limb frozen reads as one thing: the arm (or leg) that doesn't swing, not its elbow (or knee) as well
+    whole = {("elbow", "arm"), ("knee", "leg")}
+    return [x for x in out if not any((x["what"], y["what"]) in whole and x["side"] == y["side"]
+                                      and x["frames"][0] <= y["frames"][1] and y["frames"][0] <= x["frames"][1] for y in out)]
 
 
 def _slide(point: np.ndarray, run: list[int]) -> tuple[float, int]:
@@ -316,6 +411,18 @@ def check(samples: dict, **options) -> dict:
             i["text"] += f" (frames {i['frames'][0]}–{i['frames'][1]})"
             issues.append(i)
 
+    # --- stiff joints: frozen while the body travels or turns ---
+    stiff = _stiff(J, samples.get("head_yaw"), fps, o)
+    if stiff is not None:
+        res["stiff"] = []
+        for st in stiff:
+            st["frames"] = [frame(st["frames"][0]), frame(st["frames"][1])]
+            res["stiff"].append(st)
+            issues.append({"kind": "stiff_joint", "joint": st["joint"], "frame": st["frames"][0], "frames": st["frames"],
+                           "value": st["range_deg"], "unit": "deg", "severity": "low" if st["joint"] in ("spine", "head") else "medium",
+                           "text": f"{STIFF_WORD[st['what']](st['side'])}, frames {st['frames'][0]}–{st['frames'][1]} "
+                                   f"(moves {st['range_deg']:.1f}° while the body {st['while']})"})
+
     # --- hips travel ---
     h = J.get("hips")
     if h is not None:
@@ -339,19 +446,21 @@ def summary(res: dict) -> str:
         slide = max((f["max_slide_mm"] for f in res["feet"].values()), default=0.0)
         bits = [f"planted feet move at most {slide:.0f} mm"] if res["feet"] else []
         hands = ", hands clear of the body" if res.get("hands_in_body") is not None else ""
+        hands += ", no stiff joints" if res.get("stiff") is not None else ""
         return "No foot slide, pops or flipped knees" + hands + (f" ({', '.join(bits)})" if bits else "") + "."
     kinds = {}
     for i in res["issues"]:
         kinds[i["kind"]] = kinds.get(i["kind"], 0) + 1
     words = {"foot_slide": "foot slide", "joint_pop": "joint pop", "ik_flip": "flipped knee", "position_pop": "position pop",
-             "dead_stare": "dead stare", "fixed_eyes": "fixed gaze", "hand_in_body": "hand inside the body"}
+             "dead_stare": "dead stare", "fixed_eyes": "fixed gaze", "hand_in_body": "hand inside the body",
+             "stiff_joint": "stiff joint"}
     parts = [f"{c} {words[k]}{'s' if c > 1 else ''}" for k, c in kinds.items()]
     return f"{', '.join(parts)}: {res['issues'][0]['text']}."
 
 
 def compact(res: dict, limit: int = 8) -> dict:
     """The parts worth storing with a review or a change card (contacts and per-joint numbers, the top issues)."""
-    keep = {k: res.get(k) for k in ("fps", "frames", "feet", "joints", "ik_flips", "hips", "eyes", "hands_in_body", "ok",
+    keep = {k: res.get(k) for k in ("fps", "frames", "feet", "joints", "ik_flips", "hips", "eyes", "hands_in_body", "stiff", "ok",
                                     "summary", "skipped")}
     keep["issues"] = res.get("issues", [])[:limit]
     keep["issue_count"] = len(res.get("issues", []))

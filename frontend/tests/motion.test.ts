@@ -25,6 +25,8 @@ test("the headline names the count and the worst issue, or says it's clean or wh
   assert.equal(motionHeadline({ ...m, issues: [], issue_count: 0 }), "Clean: no foot slide, pops or flipped knees");
   assert.equal(motionHeadline({ ...m, issues: [], issue_count: 0, hands_in_body: [] }),
                "Clean: no foot slide, pops, flipped knees or hands through the body");
+  assert.equal(motionHeadline({ ...m, issues: [], issue_count: 0, hands_in_body: [], stiff: [] }),
+               "Clean: no foot slide, pops, flipped knees, hands through the body or stiff joints");
   assert.equal(motionHeadline({ ...m, issues: [], issue_count: 0, hands_in_body: [], eyes: { blinks: 3, seconds: 4, closes_fully: true } }),
                "Clean: no foot slide, pops, flipped knees, hands through the body or dead stare");
   assert.equal(motionHeadline({ ...m, issues: [], issue_count: 0, eyes: { blinks: 3, seconds: 4, closes_fully: true } }),
