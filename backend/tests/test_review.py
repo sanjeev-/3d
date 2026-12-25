@@ -298,3 +298,32 @@ def test_the_motion_tests_go_to_the_reviewer_and_are_served(setup, spawned, stor
     row = c.get("/api/projects/poc/reviews/?target=style/base/adult").json()["reviews"][0]
     assert row["renders"]["tests"]["turn"]["label"] == "Turn in place"
     assert c.get(f"/api/projects/poc/blob/{videos['test_turn']}/").status_code == 302
+
+
+def test_the_reviewer_gets_the_motion_check_of_the_walk_and_each_test(setup, spawned, store):
+    """The review renders' motion check (the walk and each motion test) and the frame of each still go to the AI
+    reviewer, which reads them as text next to the stills, so its issues can name the frame."""
+    from dolly_core.motioncheck import as_text
+    c, p, _ = setup
+    c.post("/api/projects/poc/style/base/", {"type": "adult", "file": SimpleUploadedFile("b.blend", b"BLENDER base v1")})
+    c.post("/api/projects/poc/reviews/", {"target": "style/base/adult"}, format="json")
+    job = Job.objects.get(type="review.render")
+    stills = {k: [store.put_bytes(f"{k}.png".encode())] for k in ("turntable", "walk", "talk", "test_turn")}
+    pop = {"kind": "joint_pop", "joint": "L knee", "frame": 26, "value": 40.0, "unit": "deg", "severity": "medium",
+           "text": "left knee pops at frame 26 (the angle jumps +12° then -11°)"}
+    walk = {"frames": [1, 120], "issues": [pop], "issue_count": 1, "ok": False, "summary": "1 joint pop: left knee pops at frame 26."}
+    turn = {"frames": [1, 72], "issues": [], "issue_count": 0, "ok": True, "summary": "No foot slide, pops or flipped knees.",
+            "hands_in_body": []}
+    tests = {"turn": {"action": "Zen • turn in place — motion test", "label": "Turn in place", "about": "a turn", "frames": 72,
+                      "motion": turn},
+             "talk": {"action": "Zen • talk — motion test", "label": "Talk", "about": "a line", "frames": 96,
+                      "motion": {"skipped": "no rig"}}}
+    apply_event(ev(job, 1, "done", report={"rendered": ["walk", "test_turn"], "tests": {"turn": {}, "talk": {}}},
+                   videos={}, stills=stills, still_frames={"walk": [26]}, expressions={}, talk_line="x", tests=tests,
+                   motion=walk))
+    ai_call = spawned[-1]
+    assert ai_call["fn"] == "review_ai" and ai_call["frames"] == {"walk": [26]}
+    assert ai_call["motion"] == {"walk": walk, "test_turn": turn, "test_talk": {"skipped": "no rig"}}
+    seen = as_text(ai_call["motion"]["walk"], "The walk")                 # what the reviewer reads
+    assert "The walk, frames 1–120" in seen and "- [medium] left knee pops at frame 26" in seen
+    assert "hands: clear" in as_text(ai_call["motion"]["test_turn"], "The turn in place test")

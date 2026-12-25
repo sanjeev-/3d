@@ -254,3 +254,23 @@ def test_spells_inside_a_few_frames_apart_are_one_issue():
     _hand_at(s, "R", list(range(30, 34)) + list(range(37, 41)), lambda i: hips[i] + [0, 0, 0.2])
     hits = [i for i in mc.check(s)["issues"] if i["kind"] == "hand_in_body"]
     assert [h["frames"] for h in hits] == [[31, 41]]
+
+
+def test_as_text_names_issues_with_frames_and_the_clean_numbers():
+    s = walk()
+    s["joints"]["L knee"][30][1] += 0.04                       # a one-frame knee pop
+    res = mc.compact(mc.check(s))
+    text = mc.as_text(res, "The walk")
+    assert text.startswith(f"The walk, frames {res['frames'][0]}–{res['frames'][1]}: ")
+    assert any(i["kind"] == "joint_pop" for i in res["issues"])
+    assert f"- [medium] {res['issues'][0]['text']}" in text and "frame" in res["issues"][0]["text"]
+    assert "planted feet: left" in text and "hips: travel" in text and "knee and elbow range" in text
+
+
+def test_as_text_of_a_clean_skipped_or_missing_check():
+    assert "No foot slide" in mc.as_text(mc.compact(mc.check(walk())), "The walk")
+    assert mc.as_text({"skipped": "no rig"}, "The turn") == "The turn: not measured (no rig)."
+    assert mc.as_text(None, "The talk") == "The talk: not measured."
+    res = mc.compact(mc.check(walk()), limit=0)
+    res["issue_count"] = 3
+    assert "and 3 more" in mc.as_text(res)

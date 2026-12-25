@@ -36,6 +36,15 @@ def name_of(target: str) -> str:
     return target.rsplit("/", 1)[1].replace("_", " ").title() + (" (base model)" if target.startswith("style/base/") else "")
 
 
+def motion_for_reviewer(data: dict) -> dict:
+    """The motion check of the walk and each motion test, by the stills' keys (the reviewer reads it as text)."""
+    out = {"walk": data["motion"]} if data.get("motion") else {}
+    for k, t in (data.get("tests") or {}).items():
+        if (t or {}).get("motion"):
+            out[f"test_{k}"] = t["motion"]
+    return out
+
+
 def on_render_done(job, data: dict) -> None:
     from jobs.services import start_job
     r = Review.objects.filter(render_job=job).first()
@@ -50,7 +59,7 @@ def on_render_done(job, data: dict) -> None:
     files = files_at(job.project)
     ai = start_job(job.project, "review.ai", user=job.created_by, target=r.target,
                    params={"review": r.id, "images": images, "refs": refs_for(files, r.target), "name": name_of(r.target),
-                           "notes": r.notes})
+                           "notes": r.notes, "motion": motion_for_reviewer(data), "frames": data.get("still_frames") or {}})
     r.ai_job = ai
     r.save(update_fields=["ai_job"])
 

@@ -35,6 +35,15 @@ class _RoundReporter:
         return self.outer.inbox()
 
 
+def motion_of(renders: dict) -> dict:
+    """The motion check of the walk and each motion test, by the stills' keys, for the reviewer."""
+    out = {"walk": renders["motion"]} if renders.get("motion") else {}
+    for k, t in (renders.get("tests") or {}).items():
+        if (t or {}).get("motion"):
+            out[f"test_{k}"] = t["motion"]
+    return out
+
+
 def images_of(renders: dict) -> dict:
     st = renders.get("stills") or {}
     return {"turntable": st.get("turntable", []), "walk": st.get("walk", []), "talk": st.get("talk", []),
@@ -49,7 +58,8 @@ def run_rounds(*, reporter, store, target: str, inputs: dict, start_review: dict
     """start_review: {"id", "ai"} (the review the rounds start from). agent(reporter, inputs, instructions) ->
     run_agent_job's result (its proposal goes to the reporter); renders(target, inputs, beat) -> run_review_renders'
     result (beat() keeps the job's heartbeat going while it waits);
-    ai_review(images, refs, name, notes) -> the review. Defaults run them in this process.
+    ai_review(images, refs, name, notes, motion=, frames=) -> the review (motion: motion_of(renders); frames: the
+    frame of each still). Defaults run them in this process.
     control: the agent's "scripts" or "computer_use" (a live Blender on a virtual screen too). old: the file each
     proposal replaces, when the rounds start from a version that isn't the project's (a run continuing from another
     run's best round); by default the file they start from."""
@@ -67,8 +77,9 @@ def run_rounds(*, reporter, store, target: str, inputs: dict, start_review: dict
     if ai_review is None:
         from .review import run_ai_review
 
-        def ai_review(images, refs_, name_, notes):
-            return run_ai_review(store=store, images=images, refs=refs_, name=name_, notes=notes)
+        def ai_review(images, refs_, name_, notes, motion=None, frames=None):
+            return run_ai_review(store=store, images=images, refs=refs_, name=name_, notes=notes, motion=motion,
+                                 frames=frames)
 
     cap = R.normalise_cap(cap, cap.get("rounds", 3))
     original = inputs[target]
@@ -99,7 +110,8 @@ def run_rounds(*, reporter, store, target: str, inputs: dict, start_review: dict
         rendered = renders(target, ins, lambda: reporter.heartbeat(f"{label}: rendering"))
         spent["gpu_minutes"] += (clock() - t0) / 60
         reporter.heartbeat(f"{label}: reviewing", progress=(n - 0.3) / total)
-        review = ai_review(images_of(rendered), refs or [], name, R.review_notes(issues))
+        review = ai_review(images_of(rendered), refs or [], name, R.review_notes(issues), motion=motion_of(rendered),
+                           frames=rendered.get("still_frames") or {})
         spent["usage_usd"] += float(((review.get("usage") or {}).get("cost_usd")) or 0)
         score = R.focus_score(review, focus)
         summary = f"Round {n}: {item.get('summary') or 'the agent’s fixes'}"

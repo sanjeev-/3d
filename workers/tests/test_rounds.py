@@ -17,7 +17,7 @@ def review(verdict="not_yet", motion=4, feet=4, face=6, issues=("motion", "feet_
 class Fakes:
     def __init__(self, reviews, change=True):
         self.reviews, self.change = list(reviews), change
-        self.asked, self.rendered, self.notes, self.n = [], [], [], 0
+        self.asked, self.rendered, self.notes, self.motion, self.n = [], [], [], [], 0
 
     def agent(self, rep, ins, text):
         self.asked.append((ins[TARGET], text))
@@ -31,10 +31,13 @@ class Fakes:
     def renders(self, t, ins, beat):
         beat()
         self.rendered.append(ins[t])
-        return {"stills": {"turntable": ["t1"], "walk": ["w1"], "talk": []}, "expressions": {}, "videos": {"walk": "wv"}}
+        return {"stills": {"turntable": ["t1"], "walk": ["w1"], "talk": []}, "still_frames": {"walk": [26]},
+                "expressions": {}, "videos": {"walk": "wv"}, "motion": {"ok": False, "summary": "a pop", "issues": []},
+                "tests": {"turn": {"motion": {"ok": True, "issues": []}}, "talk": {"motion": {"skipped": "no rig"}}}}
 
-    def ai(self, images, refs, name, notes):
+    def ai(self, images, refs, name, notes, motion=None, frames=None):
         self.notes.append(notes)
+        self.motion.append((motion, frames))
         return self.reviews.pop(0)
 
 
@@ -125,7 +128,7 @@ def test_one_round_with_real_review_renders(tmp_path):
 
     seen = []
 
-    def ai(images, refs, name, notes):
+    def ai(images, refs, name, notes, motion=None, frames=None):
         seen.append(images)
         return review("close", motion=6, feet=6)
 
@@ -147,3 +150,12 @@ def test_target_mode_continues_from_the_best_version_until_every_focus_score_rea
     # round 2 was worse, so round 3 started again from round 1's file and its review's issues
     assert [a[0] for a in f.asked] == ["v0", "v1", "v1", "v3"]
     assert out["stopped_text"] == "every score reached the target"
+
+
+def test_each_round_hands_the_reviewer_the_motion_check_and_the_stills_frames():
+    f = Fakes([review(motion=5, feet=5)])
+    go(f, cap={"rounds": 1})
+    motion, frames = f.motion[0]
+    assert motion == {"walk": {"ok": False, "summary": "a pop", "issues": []}, "test_turn": {"ok": True, "issues": []},
+                      "test_talk": {"skipped": "no rig"}}
+    assert frames == {"walk": [26]}

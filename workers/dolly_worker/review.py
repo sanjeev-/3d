@@ -15,6 +15,7 @@ import json
 import tempfile
 from pathlib import Path
 
+from dolly_core.motioncheck import as_text
 from dolly_core.motiontests import TALK_LINE, TESTS, talk_words      # the same line as the talk motion test
 from dolly_core.performance import lipsync_channels
 
@@ -45,7 +46,8 @@ def run_review_renders(*, reporter, store, target: str, inputs: dict, turntable_
             raise BlenderError(log[-3000:])
         rep = json.loads(line.split(" ", 1)[1])
         reporter.heartbeat("Encoding the videos", progress=0.85)
-        res = {"report": rep, "videos": {}, "stills": {}, "expressions": {}, "talk_line": talk["line"], "tests": {}}
+        res = {"report": rep, "videos": {}, "stills": {}, "still_frames": {}, "expressions": {}, "talk_line": talk["line"],
+               "tests": {}}
         tests = rep.get("tests") or {}
         for name in ("turntable", "walk", "talk", *(f"test_{k}" for k in tests)):
             frames = sorted((out / name).glob("*.png")) if (out / name).exists() else []
@@ -59,6 +61,8 @@ def run_review_renders(*, reporter, store, target: str, inputs: dict, turntable_
             want = 8 if name == "turntable" else 6
             picks = [frames[round(i * (len(frames) - 1) / max(1, want - 1))] for i in range(want)] if len(frames) > want else frames
             res["stills"][name] = [store.put_file(f)[0] for f in picks]
+            if all(f.stem.isdigit() for f in picks):             # Blender's #### names: the frame each still is of
+                res["still_frames"][name] = [int(f.stem) for f in picks]
         for f in sorted((out / "expressions").glob("*.png")) if (out / "expressions").exists() else []:
             res["expressions"][f.stem] = store.put_file(f)[0]
         if "walk" in rep.get("rendered", []):
@@ -106,9 +110,37 @@ upper arm by about 5%", "the smile shape key pulls the lower lip down; raise mou
 Score each aspect 1-10 (10 = studio-feature quality). Keep the summary to 2-3 sentences."""
 
 
-def run_ai_review(*, store, images: dict, refs: list, name: str, notes: str = "", model: str = "claude-opus-5-5") -> dict:
+MEASURED = """Measured motion. The numbers below are MEASURED from the rig's joints frame by frame (the motion check:
+foot slide, knee and elbow pops, flipped knees, hands inside the body, blinks and a fixed stare); the stills cannot
+show these, so trust the numbers for them, and use the stills for the look. When a measured issue matters, name it
+with its frame in "where" (e.g. "walk, frame 26: the left knee pops") and give a fix. Score motion and feet_contact so
+they agree with the numbers: a measured slide, pop, flip or hand through the body caps feet_contact or motion at 6,
+several at 4; clean numbers are no proof of good motion, so judge the rest (weight, arcs, timing, posture) from the
+stills. Don't invent frame numbers: name a frame only from this list or a still's own frame."""
+
+STEP_LABELS = (("walk", "walk"), ("talk", "talking close-up"))
+
+
+def review_prompt(name: str, notes: str, listing: list[str], motion: dict | None = None) -> str:
+    """The reviewer's prompt: the brief, the files to read and, when measured, the motion check of the walk and each
+    test as plain text (motion: {"walk": motioncheck.compact, "test_turn": ..., "test_talk": ...})."""
+    measured = []
+    for key, label in (("walk", "The walk"), *((f"test_{k}", f"The {t['label'].lower()} test") for k, t in TESTS.items())):
+        if (motion or {}).get(key):
+            measured.append(as_text(motion[key], label))
+    return (f"{PROMPT}\n\nCharacter: {name}." + (f" Notes from the filmmaker: {notes}" if notes else "")
+            + "\n\nThe renders are image files in the current folder. Read EVERY one of them with the Read tool "
+              "before you answer:\n" + "\n".join(listing)
+            + (f"\n\n{MEASURED}\n\n" + "\n\n".join(measured) if measured else "")
+            + "\n\nAnswer with the structured review only.")
+
+
+def run_ai_review(*, store, images: dict, refs: list, name: str, notes: str = "", model: str = "claude-opus-5-5",
+                  motion: dict | None = None, frames: dict | None = None) -> dict:
     """images: {"turntable": [hashes], "expressions": {name: hash}, "walk": [hashes], "talk": [hashes], and the motion
-    tests' "test_turn" / "test_talk": [hashes] when the file has them}. Runs through
+    tests' "test_turn" / "test_talk": [hashes] when the file has them}. motion: the motion check of the walk and each
+    test, by the same keys (run_review_renders' "motion" and "tests"), given to the reviewer as measured text; frames:
+    the frame each still is of, by the same keys (run_review_renders' "still_frames"). Runs through
     Claude Code headless (so it can bill to the Claude subscription); Claude reads the image files it's given."""
     import tempfile
     from .claude_cli import ask_json
@@ -128,14 +160,14 @@ def run_ai_review(*, store, images: dict, refs: list, name: str, notes: str = ""
         for k, h in images.get("expressions", {}).items():
             add(f"expression: {k}", h, f"expression_{k}.png")
         test_labels = [(f"test_{k}", f"{t['label'].lower()} motion test ({t['about']})") for k, t in TESTS.items()]
-        for key, label in (("walk", "walk"), ("talk", "talking close-up"), *test_labels):
+        for key, label in (*STEP_LABELS, *test_labels):
             seq = images.get(key, [])
+            at = (frames or {}).get(key) or []
             for i, h in enumerate(seq):
-                add(f"{label}, frame {i + 1} of {len(seq)} (evenly spaced)", h, f"{key}_{i + 1:02d}.png")
-        prompt = (f"{PROMPT}\n\nCharacter: {name}." + (f" Notes from the filmmaker: {notes}" if notes else "")
-                  + "\n\nThe renders are image files in the current folder. Read EVERY one of them with the Read tool "
-                    "before you answer:\n" + "\n".join(listing)
-                  + "\n\nAnswer with the structured review only.")
+                where = f"frame {at[i]} (still {i + 1} of {len(seq)})" if len(at) == len(seq) else \
+                    f"frame {i + 1} of {len(seq)} (evenly spaced)"
+                add(f"{label}, {where}", h, f"{key}_{i + 1:02d}.png")
+        prompt = review_prompt(name, notes, listing, motion)
         review, meta = ask_json(prompt, SCHEMA, files_dir=td, model=model)
     review["model"] = model
     review["usage"] = meta

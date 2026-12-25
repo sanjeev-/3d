@@ -379,11 +379,14 @@ def _wait(call, beat, reporter, every: int = 60):
 
 
 @app.function(image=blender, secrets=[AWS, ANTHROPIC, CLAUDE_OAUTH], timeout=1800)
-def review_ai(job_id: str, images: dict, refs: list, name: str, notes: str = ""):
-    """Claude reviews the renders against the references and the vision's "reads as human" bar."""
+def review_ai(job_id: str, images: dict, refs: list, name: str, notes: str = "", motion: dict | None = None,
+              frames: dict | None = None):
+    """Claude reviews the renders against the references and the vision's "reads as human" bar, with the motion
+    check's numbers (motion) and each still's frame (frames)."""
     from dolly_core.config import store_from_env
     from dolly_worker.events import job
     from dolly_worker.review import run_ai_review
     with job(job_id, target=name) as r:
         r.heartbeat("Claude is reviewing the renders", progress=0.3)
-        r.result = run_ai_review(store=store_from_env(), images=images, refs=refs, name=name, notes=notes)
+        r.result = run_ai_review(store=store_from_env(), images=images, refs=refs, name=name, notes=notes,
+                                 motion=motion, frames=frames)

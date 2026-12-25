@@ -355,7 +355,8 @@ def review_render(project, target, params):
 
 
 def review_ai(project, target, params):
-    return {"images": params["images"], "refs": params.get("refs", []), "name": params["name"], "notes": params.get("notes", "")}
+    return {"images": params["images"], "refs": params.get("refs", []), "name": params["name"], "notes": params.get("notes", ""),
+            "motion": params.get("motion") or {}, "frames": params.get("frames") or {}}
 
 
 def change_motion(project, target, params):

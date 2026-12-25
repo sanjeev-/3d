@@ -358,6 +358,43 @@ def compact(res: dict, limit: int = 8) -> dict:
     return keep
 
 
+def as_text(res: dict | None, label: str = "the motion") -> str:
+    """The check in plain words for a reader that can't see the numbers (the AI reviewer): what was measured, the
+    issues with their frames, and the clean numbers too, so "no issues" reads as measured rather than missing."""
+    if not res:
+        return f"{label}: not measured."
+    if res.get("skipped"):
+        return f"{label}: not measured ({res['skipped']})."
+    fr = res.get("frames") or []
+    head = f"{label}, frames {fr[0]}–{fr[1]}" if len(fr) == 2 and fr[1] >= fr[0] else label
+    lines = [f"{head}: {res.get('summary') or summary(res)}"]
+    issues = res.get("issues") or []
+    for i in issues:
+        lines.append(f"- [{i.get('severity', 'medium')}] {i['text']}")
+    more = int(res.get("issue_count") or len(issues)) - len(issues)
+    if more > 0:
+        lines.append(f"- and {more} more of the same kinds")
+    feet = res.get("feet") or {}
+    if feet:
+        lines.append("- planted feet: " + "; ".join(
+            f"{SIDE_WORD.get(s, s)} {len(f.get('contacts') or [])} plants, moving at most {float(f.get('max_slide_mm') or 0):.0f} mm"
+            for s, f in sorted(feet.items())))
+    joints = res.get("joints") or {}
+    if joints:
+        lines.append("- knee and elbow range: " + "; ".join(
+            f"{SIDE_WORD.get(k.split()[0], k.split()[0])} {k.split()[1]} {j['min_deg']:.0f}–{j['max_deg']:.0f}°"
+            for k, j in sorted(joints.items())))
+    h = res.get("hips")
+    if h:
+        lines.append(f"- hips: travel {h['path_m']:.2f} m at {h['speed_m_s']:.2f} m/s, bob {h['bob_cm']:.1f} cm")
+    e = res.get("eyes")
+    if e:
+        lines.append(f"- eyes: {e['blinks']} blinks in {e['seconds']} s" + ("" if e.get("closes_fully") else ", lids never close fully"))
+    if res.get("hands_in_body") is not None and not res["hands_in_body"]:
+        lines.append("- hands: clear of the torso and thighs")
+    return "\n".join(lines)
+
+
 def angle_between(a, b, c) -> float:
     """The angle at b in degrees (for tests and callers with single points)."""
     return float(_angle(_arr(a), _arr(b), _arr(c))[0])
