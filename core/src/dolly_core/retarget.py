@@ -15,9 +15,13 @@ the motion is resampled to the shot's frame rate (along a curve, so a fast swing
 where it is slow, lightly where it is fast, so accents survive); feet that are flat on the ground and moving with the
 body are found, and each stays locked where it landed until it lifts, easing out of the lock towards where the free
 foot is going (no pop at lift-off); the root moves by what the planted feet push (the capture itself has no travel);
-the hips drop where a leg would otherwise overreach, softly, so a leg never snaps straight. Nothing is invented: what isn't in the capture stays at the rig's rest pose.
+the hips drop where a leg would otherwise overreach, softly, so a leg never snaps straight; a hand that the rig's
+proportions would put inside its torso or a thigh (a performer with a slimmer body resting a hand on the belly) is
+pushed out to just above the surface, eased in and out. Nothing is invented: what isn't in the capture stays at the
+rig's rest pose.
 
-The filmmaker can tune the transfer before anything is keyed (``tuning``: trim, smoothing strength, foot locking);
+The filmmaker can tune the transfer before anything is keyed (``tuning``: trim, smoothing strength, foot locking,
+keeping the hands off the body);
 the plan records the settings and carries a stick-figure preview (``preview``: points per frame) to check it by.
 
 ``synthetic_capture`` builds a capture from known motion on this skeleton (forward kinematics), for tests and for
@@ -92,7 +96,18 @@ DEFAULTS = {
     "blend": 3,                 # frames to ease into and out of a lock
     "reach": 0.995,             # a limb never stretches past this share of its length ...
     "reach_soft": 0.975,        # ... and a leg past this share straightens ever more slowly towards it
+    "hand_clearance": 0.02,     # m: a wrist is kept this far above the body's surface (the hand's own thickness) ...
+    "knuckle_clearance": 0.01,  # ... and the knuckles this far
+    "hand_band": 0.03,          # m: a hand coming within this of the clearance slows into it (no stopping dead)
 }
+
+# the body as capsules for keeping the hands out of it, from the skeleton (the Blender sampler measures them from the
+# mesh, motion_check.py; a plan can be given those): (part, from, to, across, half-width and half-depth as shares of
+# a measure of the skeleton)
+BODY_FROM_SKELETON = [("torso", "hips", "chest", ("R hip", "L hip"), "hip_half", 1.3, 1.05),
+                      ("torso", "chest", "neck", ("R shoulder", "L shoulder"), "shoulder_half", 0.8, 0.7),
+                      ("L thigh", "L hip", "L knee", None, "thigh", 0.22, 0.22),
+                      ("R thigh", "R hip", "R knee", None, "thigh", 0.22, 0.22)]
 
 
 # ---------- the rig ----------
@@ -480,14 +495,15 @@ def _contacts(heel_h, ball_h, ankle_z, fps, o, ankle=None):
 
 
 # ---------- the whole clip ----------
-TUNING = {"trim": None, "smoothing": 1.0, "foot_lock": True}
+TUNING = {"trim": None, "smoothing": 1.0, "foot_lock": True, "hands_off_body": True}
 SMOOTHING_RANGE = (0.0, 3.0)
 
 
 def tuning(options: dict | None) -> dict:
     """The filmmaker's technical settings for a transfer, checked: trim [first, last] (captured frames, 1-based,
     inclusive; None = all), smoothing (a multiplier on the smoothing strength, 0 = none, 1 = the default) and
-    foot_lock (planted feet stay where they land). Raises ValueError for values that can't be used."""
+    foot_lock (planted feet stay where they land) and hands_off_body (a hand the rig's proportions would put inside its
+    torso or a thigh is kept just above it). Raises ValueError for values that can't be used."""
     o = dict(TUNING, **{k: v for k, v in (options or {}).items() if k in TUNING and v is not None})
     if o["trim"] is not None:
         try:
@@ -505,7 +521,64 @@ def tuning(options: dict | None) -> dict:
     if not lo <= o["smoothing"] <= hi:
         raise ValueError(f"Smoothing goes from {lo:g} (none) to {hi:g} (heavy); 1 is the default.")
     o["foot_lock"] = bool(o["foot_lock"])
+    o["hands_off_body"] = bool(o["hands_off_body"])
     return o
+
+
+def body_capsules(rig) -> list[dict]:
+    """The torso (two capsules) and the thighs, sized from the skeleton, in motioncheck's body-part format."""
+    h = rig.head
+    measure = {"hip_half": float(np.linalg.norm(h["L Thigh 1"] - h["R Thigh 1"])) / 2,
+               "shoulder_half": float(np.linalg.norm(h["L UpperArm 1"] - h["R UpperArm 1"])) / 2,
+               "thigh": float((rig.len["L", "thigh"] + rig.len["R", "thigh"]) / 2)}
+    return [{"part": part, "from": a, "to": b, "across": list(across) if across else None,
+             "span": [0.15, 0.9] if "thigh" in part else [0.0, 1.0], "center": [0.0, 0.0],
+             "half_width": round(measure[m] * w, 4), "half_depth": round(measure[m] * d, 4)}
+            for part, a, b, across, m, w, d in BODY_FROM_SKELETON]
+
+
+def _out_of(p: np.ndarray, J: dict, part: dict, clearance: float, band: float = 0.03) -> np.ndarray:
+    """Per frame, the move (m) that keeps point p out of a body part, ``clearance`` above its surface, straight out
+    from its axis. The limit is soft (like a leg's reach): a point well clear isn't moved, one coming close slows over
+    ``band`` and one that would go in rests just above the surface, so a hand settles onto the body instead of
+    stopping dead on it. Beyond the part's ends it fades out."""
+    a, b = J[part["from"]], J[part["to"]]
+    axis = b - a
+    length = np.maximum(np.linalg.norm(axis, axis=1), 1e-9)
+    u = axis / length[:, None]
+    t = np.einsum("ij,ij->i", p - a, u) / length
+    d = p - (a + u * (t * length)[:, None])
+    hw, hd = float(part["half_width"]), float(part.get("half_depth") or part["half_width"])
+    across = part.get("across")
+    if across:
+        x = J[across[1]] - J[across[0]]
+        x = x - u * np.einsum("ij,ij->i", x, u)[:, None]
+        x /= np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-9)
+    else:                                                       # round: any direction across will do
+        x = np.cross(u, np.array([0.0, 0.0, 1.0]))
+        x[np.linalg.norm(x, axis=1) < 1e-6] = [1.0, 0.0, 0.0]
+        x /= np.linalg.norm(x, axis=1, keepdims=True)
+    y = np.cross(u, x)
+    cx, cy = part.get("center") or (0.0, 0.0)
+    dx, dy = np.einsum("ij,ij->i", d, x) - cx, np.einsum("ij,ij->i", d, y) - cy
+    dead = np.hypot(dx, dy) < 1e-6
+    dy = np.where(dead, -1e-6, dy)                              # dead centre: out the front (-y is forward)
+    r = np.hypot(dx, dy)
+    e = np.sqrt((dx / hw) ** 2 + (dy / hd) ** 2)
+    rho = r / e                                                 # the surface's distance from the axis that way
+    above = r - rho                                             # how far above the surface (negative: inside)
+    # a soft floor at the clearance: untouched from clearance + band up, held at the clearance from clearance - band
+    # down, and a smooth (quadratic) blend between, so the hand slows over 2 x band as it comes in
+    q = above - clearance
+    lifted = np.where(q >= band, above, np.where(q <= -band, clearance, clearance + (q + band) ** 2 / (4 * band)))
+    gain = lifted - above
+    lo, hi = part.get("span") or (0.0, 1.0)
+    edge = 0.1
+    st = lambda q: np.clip(q, 0, 1) ** 2 * (3 - 2 * np.clip(q, 0, 1))
+    gain *= st((t - lo) / edge + 0.5) * st((hi - t) / edge + 0.5)          # fades out past the part's ends
+    gain[gain < 5e-4] = 0.0
+    k = gain / r
+    return (dx * k)[:, None] * x + (dy * k)[:, None] * y
 
 
 # the stick figure in a plan's preview: points per frame (armature space) and the lines between them
@@ -514,9 +587,11 @@ PREVIEW_BONES = [("head", "neck"), ("neck", "L shoulder"), ("neck", "R shoulder"
     (f"{s} {a}", f"{s} {b}") for s in SIDES for a, b in (("shoulder", "elbow"), ("elbow", "wrist"), ("hip", "knee"), ("knee", "ankle"))]
 
 
-def retarget(capture: dict, skeleton: dict, fps: float = 24.0, **options) -> dict:
+def retarget(capture: dict, skeleton: dict, fps: float = 24.0, body: list | None = None, **options) -> dict:
     """capture.json (as a dict) + rig_skeleton() -> the plan apply_body.py keys (see the module docstring).
-    ``trim``, ``smoothing`` and ``foot_lock`` (see ``tuning``) tune the transfer; they're recorded in plan["options"]."""
+    ``trim``, ``smoothing``, ``foot_lock`` and ``hands_off_body`` (see ``tuning``) tune the transfer; they're recorded
+    in plan["options"]. ``body``: the rig's torso and thighs as capsules (motioncheck's format, measured from the mesh
+    by motion_check.py), for keeping the hands out of them; by default they're sized from the skeleton."""
     tune = tuning({k: options.pop(k) for k in list(options) if k in TUNING})
     o = dict(DEFAULTS, **{k: v for k, v in options.items() if v is not None})
     o["smooth_slow"] *= tune["smoothing"]
@@ -799,9 +874,52 @@ def retarget(capture: dict, skeleton: dict, fps: float = 24.0, **options) -> dic
             if np.linalg.norm(v) > mx:
                 wrist = sh + v * (mx / np.linalg.norm(v))
             f[s]["wrist_w"] = wrist
+            f[s]["knee_w"], f[s]["elbow_w"] = knee, elbow
+
+    # hands off the body: a wrist (or its knuckles) the rig's proportions put inside the torso or a thigh is pushed
+    # out to just above the surface, slowing into it (only for arms the capture drives)
+    pushed = {s: 0 for s in SIDES}
+    if tune["hands_off_body"] and n:
+        J = {"hips": np.array([sol[i]["M"][HIPS][:3, 3] + root[i] for i in range(n)]),
+             "chest": np.array([sol[i]["M"][SPINE3][:3, 3] + root[i] for i in range(n)]),
+             "neck": np.array([sol[i]["M"][NECK][:3, 3] + root[i] for i in range(n)])}
+        for s in SIDES:
+            J[f"{s} hip"] = np.array([sol[i][s]["hip"] + root[i] for i in range(n)])
+            J[f"{s} knee"] = np.array([sol[i][s]["knee_w"] for i in range(n)])
+            J[f"{s} shoulder"] = np.array([sol[i][s]["shoulder"] + root[i] for i in range(n)])
+        parts = [b for b in (body or body_capsules(rig)) if b["from"] in J and b["to"] in J
+                 and (not b.get("across") or all(j in J for j in b["across"]))]
+        knuckle = {s: rig.head[f"{s} FingerB 1"] - rig.head[f"{s} Hand 1"] for s in SIDES}
+        for s in SIDES:
+            if not cover[s, "arm"]:
+                continue
+            wr = np.array([sol[i][s]["wrist_w"] for i in range(n)])
+            kn = wr + np.array([sol[i][s]["r_hand"] @ knuckle[s] for i in range(n)])
+            push = np.zeros_like(wr)
+            for part in parts:                  # the largest move any part asks for, for the wrist or its knuckles
+                for m in (_out_of(wr, J, part, o["hand_clearance"], o["hand_band"]),
+                          _out_of(kn, J, part, o["knuckle_clearance"], o["hand_band"])):
+                    bigger = np.linalg.norm(m, axis=1) > np.linalg.norm(push, axis=1)
+                    push[bigger] = m[bigger]
+            pushed[s] = int((np.linalg.norm(push, axis=1) > 2e-3).sum())         # moved more than 2 mm
+            if not pushed[s]:
+                continue
+            for i in range(n):
+                sh = sol[i][s]["shoulder"] + root[i]
+                v = wr[i] + push[i] - sh
+                mx = o["reach"] * (rig.len[s, "upper"] + rig.len[s, "fore"])
+                wrist = wr[i] + push[i] if np.linalg.norm(v) <= mx else sh + v * (mx / np.linalg.norm(v))
+                if push[i].any():               # the elbow follows the hand: the arm re-solved for its new reach
+                    sol[i][s]["elbow_w"] = _two_bone(sh, sol[i][s]["elbow_w"], wrist, rig.len[s, "upper"], rig.len[s, "fore"])
+                sol[i][s]["wrist_w"] = wrist
+
+    for i in range(n):
+        f, r = sol[i], root[i]
+        for s in SIDES:
+            hip, knee = f[s]["hip"] + r, f[s]["knee_w"]
+            sh, elbow, wrist = f[s]["shoulder"] + r, f[s]["elbow_w"], f[s]["wrist_w"]
             pole_pos[s, "leg"].append(_pole(hip, knee, tgt[s][i], frot[s][i] @ (R[leg_pole(s)][:3, 3] - rig.head[f"{s} Calf 1"])))
             pole_pos[s, "arm"].append(_pole(sh, elbow, wrist, f[s]["r_hand"] @ (R[arm_pole(s)][:3, 3] - rig.head[f"{s} Forearm 1"])))
-            f[s]["knee_w"], f[s]["elbow_w"] = knee, elbow
     for key in pole_pos:
         pole_pos[key] = _gauss(np.array(pole_pos[key]), 1.0 * fps / 24)
 
@@ -858,6 +976,7 @@ def retarget(capture: dict, skeleton: dict, fps: float = 24.0, **options) -> dic
         "contacts": {s: len(segs[s]) for s in SIDES}, "planted_frames": {s: int(planted[s].sum()) for s in SIDES},
         "airborne_frames": int((~any_c).sum()), "hips_lowered_frames": clamped,
         "travel_m": round(float(np.linalg.norm(travel)), 3), "max_planted_slide_m": round(slide, 5),
+        "hands_kept_off_body_frames": pushed,
     }
     # only what the capture covers is keyed: an unseen limb keeps the file's own animation
     skip = {}
@@ -904,6 +1023,22 @@ def retarget(capture: dict, skeleton: dict, fps: float = 24.0, **options) -> dic
             "contacts": {s: segs[s] for s in SIDES}, "options": tune, "preview": preview, "report": report}
 
 
+def _two_bone(root, mid, end, l1, l2):
+    """The middle joint of a two-bone limb from root to end with these lengths, bending the way ``mid`` does."""
+    d = end - root
+    L = float(np.linalg.norm(d))
+    if L < 1e-9:
+        return mid
+    u = d / L
+    L = min(L, l1 + l2 - 1e-6)
+    a = (l1 * l1 + L * L - l2 * l2) / (2 * l1 * L)
+    a = min(1.0, max(-1.0, a))
+    bend = (mid - root) - np.dot(mid - root, u) * u
+    if np.linalg.norm(bend) < 1e-9:
+        return mid
+    return root + l1 * (a * u + math.sqrt(1 - a * a) * _unit(bend))
+
+
 def _posed(rig, name, posed, want):
     """A bone's posed armature matrix, for parents that aren't controls (rest relative to their own parents)."""
     if name in posed:
@@ -948,10 +1083,15 @@ def summary(plan: dict) -> str:
         out += "; " + " and ".join(_SIDE[s_] for s_ in hands) + (" hands keep" if len(hands) > 1 else " hand keeps") + " their own turn (fingers mostly hidden)"
     if r["dropped_landmarks"]:
         out += f"; {len(r['dropped_landmarks'])} landmarks filled where hidden"
+    kept = {s_: c_ for s_, c_ in (r.get("hands_kept_off_body_frames") or {}).items() if c_}
+    if kept:
+        out += "; " + " and ".join(f"{_SIDE[s_]} hand" for s_ in sorted(kept)) + " kept off the body (" \
+            + ", ".join(f"{c_} frames" for _, c_ in sorted(kept.items())) + ")"
     t = plan.get("options") or {}
     tuned = ([f"captured frames {t['trim'][0]}–{t['trim'][1]}"] if t.get("trim") else []) \
         + ([f"smoothing ×{t['smoothing']:g}"] if t.get("smoothing", 1.0) != 1.0 else []) \
-        + (["feet not locked"] if t.get("foot_lock") is False else [])
+        + (["feet not locked"] if t.get("foot_lock") is False else []) \
+        + (["hands not kept off the body"] if t.get("hands_off_body") is False else [])
     if tuned:
         out += "; tuned: " + ", ".join(tuned)
     return out

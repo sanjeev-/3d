@@ -31,5 +31,8 @@ test("only what differs from the defaults is sent, and labelled", () => {
   assert.deepEqual(tuningBody(DEFAULT_TUNING), {});
   assert.deepEqual(tuningBody({ trim: [10, 100], smoothing: 0.5, foot_lock: false }), { trim: [10, 100], smoothing: 0.5, foot_lock: false });
   assert.equal(tuningLabel(DEFAULT_TUNING), "default settings");
+  const handsFree = { ...DEFAULT_TUNING, hands_off_body: false };
+  assert.deepEqual(tuningBody(handsFree), { hands_off_body: false });
+  assert.equal(tuningLabel(handsFree), "hands not kept off the body");
   assert.equal(tuningLabel({ trim: [10, 100], smoothing: 2, foot_lock: true }), "captured frames 10–100 · smoothing ×2");
 });
