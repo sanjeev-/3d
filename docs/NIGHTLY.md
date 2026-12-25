@@ -41,12 +41,6 @@ this way is invisible to the owner.
    hands off the body", default on) recorded in the plan. Verify: core tests on a synthetic capture with hands on the
    belly and a deeper torso than the rig's; on Modal, keyed onto the base male: the motion check shows no
    `hand_in_body`.
-3. **The AI reviewer reads the motion check.** VISION.md: an AI reviewer "that names what's off (and where, and
-   when)". Give `run_ai_review` the motion check of the walk and each test as plain text next to the stills (slides,
-   pops, hands inside, dead stare, with frames), so its issues can name the frame ("the left knee pops at frame 26")
-   and its motion score agrees with the numbers; the prompt says the numbers are measured, the stills are for look.
-   Verify: worker tests of the prompt built for a review with issues (no AI call needed), and a fake reviewer in the
-   backend test seeing the text.
 
 ## Not overnight (needs the Mac or a decision)
 
@@ -65,6 +59,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-25 · `45bd6e9` · **The AI reviewer reads the motion check.** The walk's and each test's check go into the reviewer's prompt as measured text (issues with frames, plants, joint ranges, hips, eyes), each still labelled by its frame, so issues name the frame and the motion and feet scores agree with the numbers; fix rounds pass it too. Verified with the prompt built for a review with issues (worker tests, no AI call) and the backend handing the reviewer the checks. Needs `modal deploy` (`review_ai`, `review_render`, `character_rounds`).
 - **Overnight work arrives as a Latest version (Approved vs Latest).** 2026-12-23, done in the day. `dolly_core.upgrades`
   (each upgrade versioned by its code), `production.latest` (refresh, Approved/Latest, approve), `tools/deploy-workers`
   (deploy, then refresh). When a task adds an improvement a base model should get, add it to `UPGRADES`.
