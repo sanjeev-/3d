@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import re
 
+from dolly_core.camera import project
 from dolly_core.scenes import scene_inputs, scene_source
 from projects.revisions import files_at
 from screenplay.services import current_import
@@ -62,6 +63,55 @@ def _key(c: dict) -> tuple:
 def _describe(c: dict) -> str:
     lib = project_path(c.get("library"))
     return f"{lib}, {c.get('source')}" if lib else f"a {c.get('source') or 'local'} copy in the shot file"
+
+
+CHEST = 1.3              # m above a character's mark: where its body is in frame, for which side of frame it's on
+EDGE = 1.05              # past this (frame half-widths from the centre) a character is out of frame
+SAME_SPOT = 0.06         # characters closer than this across the frame don't have a side relative to each other
+
+
+def camera_setups(sheet: dict) -> list[dict]:
+    """The camera set-ups a shot file cuts between, in order (its camera-bound markers), else its active camera."""
+    cams = {c["name"]: c for c in sheet.get("cameras") or [] if c.get("location") and c.get("rotation_euler")}
+    out = []
+    for sh in sheet.get("shots") or []:
+        cam = cams.get(sh.get("camera"))
+        if cam and not (out and out[-1]["name"] == cam["name"]):
+            out.append(cam)
+    if not out:
+        out = [c for c in cams.values() if c.get("active")][:1]
+    return out
+
+
+def screen_x(sheet: dict, cam: dict, canon) -> dict:
+    """{character: where it is across the frame (-1 left edge .. 1 right edge)} for the characters in frame."""
+    res = sheet.get("resolution") or (1920, 804)
+    cam = {"sensor_width": 36.0, "lens": 50.0, **cam}
+    out = {}
+    for c in sheet.get("characters") or []:
+        m = c.get("mark")
+        if not m:
+            continue
+        x, _ = project([m[0], m[1], m[2] + CHEST], cam, res)
+        if abs(x) <= EDGE:
+            out[canon(c["name"])] = x
+    return out
+
+
+def crossings(a: tuple, b: tuple) -> list[dict]:
+    """Pairs of characters who swap sides of frame between set-up a and set-up b: each (label, {name: x})."""
+    (la, xa), (lb, xb) = a, b
+    both = sorted(set(xa) & set(xb))
+    out = []
+    for i, m in enumerate(both):
+        for n in both[i + 1:]:
+            da, db = xa[m] - xa[n], xb[m] - xb[n]
+            if abs(da) < SAME_SPOT or abs(db) < SAME_SPOT or (da > 0) == (db > 0):
+                continue
+            side = lambda d: "left" if d < 0 else "right"
+            out.append({"pair": [m, n], "message": f"{m} is screen {side(da)} of {n} in {la} and screen {side(db)} in {lb}: "
+                                                   f"the camera crosses the line between them."})
+    return out
 
 
 def check(p, store, scene_filter: str | None = None) -> dict:
@@ -128,6 +178,17 @@ def check(p, store, scene_filter: str | None = None) -> dict:
                     if t and t != heading_time:
                         issues.append({"kind": "time_of_day", "severity": "warning", "character": None, "shots": [slug],
                                        "message": f"The heading says {heading_time}; {slug} links {path} ({t})."})
+        # screen direction: across every cut, inside a shot file and from one shot file to the next
+        setups = []                                  # (shot, label, {name: x}) in cut order
+        for slug in checked:
+            cams = camera_setups(sheets[slug])
+            for cam in cams:
+                label = f"{slug} ({cam['name']})" if len(cams) > 1 else slug
+                setups.append((slug, label, screen_x(sheets[slug], cam, canon)))
+        for (sa, la, xa), (sb, lb, xb) in zip(setups, setups[1:]):
+            for x in crossings((la, xa), (lb, xb)):
+                issues.append({"kind": "screen_direction", "severity": "warning", "character": " and ".join(x["pair"]),
+                               "shots": [sa] if sa == sb else [sa, sb], "message": x["message"]})
         order = {"warning": 0, "note": 1}
         issues.sort(key=lambda i: (order[i["severity"]], [s.slug for s in mine].index(i["shots"][0])))
         out.append({"id": sid, "order": sc.order, "heading": sc.heading, "time_of_day": sc.time_of_day,
