@@ -26,14 +26,18 @@ this way is invisible to the owner.
 
 ## Ready (top first)
 
-1. **Motion check: stiff joints.** VISION.md's realism bar ("no stiff joints") and milestone 2. A limb that stays
+1. **Motion check: stiff joints.** *Built 2026-12-25 on branch `nightly/2026-12-25-stiff-joints` (core and frontend
+   tests pass); Modal was over its spend limit, so it still needs the Modal checks below, then merge (tune
+   `stiff_deg` if the real base walk's spine or elbows flag).* VISION.md's realism bar ("no stiff joints") and milestone 2. A limb that stays
    frozen while the body moves (an arm that doesn't swing in a walk, a spine or neck locked through a turn) reads as a
    default rig. In `dolly_core.motioncheck`, from the samples it already has, measure each knee, elbow, the spine
    (hips → chest → neck) and the head's turn against the hips' travel and turn; flag a joint that barely moves for
    more than ~1 s while the body does ("left arm doesn't swing, frames 20–68"), report only, shown wherever the check
    is. Verify: core tests; on Modal the base walk and the turn and talk tests (none expected) and the walk with one
    arm's keys removed by a `::script` (flagged).
-2. **Body capture: keep the hands out of the body.** VISION.md's realism bar and "body mocap must become keyframes on
+2. **Body capture: keep the hands out of the body.** *Built 2026-12-25 on branch `nightly/2026-12-25-hands-off-body`
+   (core, backend and frontend tests pass; Tune before Apply has the option); still needs the Modal check below,
+   then merge.* VISION.md's realism bar and "body mocap must become keyframes on
    the rig". A performer whose proportions differ from the rig's puts a hand on their belly and the rig's hand goes
    inside it (the motion check now names this). In `dolly_core.retarget`, when the capture's wrist would end up inside
    the rig's torso or a thigh (capsules from the skeleton, sized like `motion_check.py`'s), push the hand target out to
@@ -41,6 +45,22 @@ this way is invisible to the owner.
    hands off the body", default on) recorded in the plan. Verify: core tests on a synthetic capture with hands on the
    belly and a deeper torso than the rig's; on Modal, keyed onto the base male: the motion check shows no
    `hand_in_body`.
+
+3. **Body capture: the rig's own body from its mesh.** VISION.md's realism bar. After task 2: `perf_retarget` samples
+   the rig file's torso and thigh capsules (`motion_check.py`'s `body_parts`, at the rest pose) and passes them as
+   `retarget(body=...)`, so the hands are kept off the real body, not the skeleton's estimate (`body_capsules`);
+   recorded in the plan's report. Verify: worker test on Modal that the capsules come back for the base male and a
+   keyed hand-on-belly capture shows no `hand_in_body` and no wrist more than 4 cm off the surface.
+4. **Head turn sampled on every rig.** VISION.md's "no stiff joints" and "no dead eyes". After task 1:
+   `motion_check.py` samples the head's yaw even when the character has no ARKit eye keys, so the locked-head check
+   (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
+   of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
+5. **Continuity: screen direction across a cut.** VISION.md's feature-scale tools ("continuity checks: ...
+   screen direction"). From consecutive shots' Scene sheets (cameras and character marks, already in the sheet):
+   two characters who swap sides of frame across a cut, or a camera that crosses the line between them, are noted
+   ("Viktor is screen left in sh010 and screen right in sh020: the camera crosses the line"); report only, on the
+   Board and in `GET /continuity/`. Verify: backend tests on synthetic sheets (same side, crossed, one character,
+   no sheet). No Modal needed.
 
 ## Not overnight (needs the Mac or a decision)
 
