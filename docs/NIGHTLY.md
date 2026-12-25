@@ -55,6 +55,12 @@ this way is invisible to the owner.
    `motion_check.py` samples the head's yaw even when the character has no ARKit eye keys, so the locked-head check
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
+5. **Continuity: positions across a cut.** VISION.md's feature-scale tools ("continuity checks: ... positions").
+   Within a scene, a character whose mark (Scene sheet) moves more than ~0.5 m from one shot file to the next, while
+   neither shot's clips move the rig object (a walk in the shot explains it), is noted ("Viktor's mark moves 1.2 m
+   between sh010 and sh020"); report only, as a note, on the Board and in `GET /continuity/`. Verify: backend tests
+   on synthetic sheets (still, moved, moved with a walk clip, a character in one shot only). No Modal needed.
+
 ## Not overnight (needs the Mac or a decision)
 
 - Content work that should land in the project as proposals (agent fix passes, realism reviews of real renders,
