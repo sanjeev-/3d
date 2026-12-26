@@ -12,7 +12,7 @@ type BoardShot = {
   motion_issues: number | null;      // the motion check of the shot's characters (null: not measured yet)
   render: { id: number; quality: "preview" | "final"; poster: string | null; mp4: string | null; stale: boolean; created: string } | null;
 };
-type Issue = { kind: "wardrobe" | "missing" | "gap" | "time_of_day" | "screen_direction"; severity: "warning" | "note"; character: string | null; shots: string[]; message: string };
+type Issue = { kind: "wardrobe" | "missing" | "gap" | "time_of_day" | "screen_direction" | "position"; severity: "warning" | "note"; character: string | null; shots: string[]; message: string };
 type Continuity = { scenes: { id: string; issues: Issue[]; unchecked: { shot: string; why: string }[] }[]; issues: number };
 type BoardData = { script_imported: boolean; scenes: { id: string; order: number; heading: string; shots: number }[]; shots: BoardShot[];
   counts: Record<Status, number> & { notes_open?: number; signed_off?: number; motion_issues?: number } };

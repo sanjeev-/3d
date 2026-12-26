@@ -131,3 +131,70 @@ def test_screen_direction_across_a_scenes_shots(scene1, store):
     assert sd[0]["shots"] == ["sc01_sh010", "sc01_sh020"] and sd[0]["character"] == "Mira and Viktor"
     assert sd[0]["severity"] == "warning"
     assert "in sc01_sh010 (CAM_B) and screen left in sc01_sh020: the camera crosses the line" in sd[0]["message"]
+
+
+# ---------- positions ----------
+from production.continuity import mark_moves, may_travel  # noqa: E402
+
+LOUNGE = ["//../../settings/lounge/lounge.blend"]
+WALK = {"kind": "nla", "track": "NlaTrack", "name": "walk", "action": "walk", "range": [1, 96], "muted": False}
+POSE = {"kind": "action", "name": "sit", "range": [1, 1]}
+
+
+def at(name, mark, *clips):
+    return {"name": name, "source": "local", "library": None, "mark": mark, "clips": list(clips)}
+
+
+def placed(*chars, libs=LOUNGE):
+    return {"libraries": libs, "characters": list(chars)}
+
+
+def test_what_could_walk_a_character_there():
+    assert not may_travel(at("Viktor", [0, 0, 0]))
+    assert not may_travel(at("Viktor", [0, 0, 0], POSE))                  # a held pose
+    assert not may_travel(at("Viktor", [0, 0, 0], dict(WALK, muted=True)))
+    assert may_travel(at("Viktor", [0, 0, 0], WALK))
+    assert may_travel(at("Viktor", [0, 0, 0], {"kind": "action", "name": "take", "range": None}))   # unknown: may
+    assert not may_travel(at("Viktor", [0, 0, 0], dict(WALK, moves=False)))   # a sheet that knows it doesn't
+    assert may_travel(at("Viktor", [0, 0, 0], dict(POSE, moves=True)))
+
+
+def test_a_mark_that_moves_between_shots_is_noted():
+    still = placed(at("Viktor", [1.0, 2.0, 0.0]), at("Mira", [-1.0, 0.0, 0.0]))
+    near = placed(at("Viktor", [1.3, 2.2, 0.0]), at("Mira", [-1.0, 0.0, 0.0]))       # 0.36 m: within the mark
+    far = placed(at("Viktor", [2.2, 2.0, 0.4]), at("Mira", [-1.0, 0.0, 0.0]))        # 1.2 m across the floor
+    assert mark_moves(("sh010", still), ("sh020", still)) == []
+    assert mark_moves(("sh010", still), ("sh020", near)) == []
+    x = mark_moves(("sh010", still), ("sh020", far))
+    assert x == [{"character": "Viktor", "distance": 1.2, "message": "Viktor's mark moves 1.2 m between sh010 and sh020."}]
+    walked = placed(at("Viktor", [2.2, 2.0, 0.0], WALK))
+    assert mark_moves(("sh010", still), ("sh020", walked)) == []           # a walk in the shot explains it
+    assert mark_moves(("sh010", placed(at("Viktor", [1.0, 2.0, 0.0], WALK))), ("sh020", far)) == []
+    other_set = placed(at("Viktor", [2.2, 2.0, 0.0]), libs=["//../../settings/street/street.blend"])
+    assert mark_moves(("sh010", still), ("sh020", other_set)) == []         # another set: marks don't compare
+    assert mark_moves(("sh010", placed(at("Viktor", [1, 2, 0]), libs=[])), ("sh020", placed(at("Viktor", [5, 2, 0]), libs=[]))) == []
+    only_one = placed(at("Mira", [-1.0, 0.0, 0.0]))
+    assert mark_moves(("sh010", still), ("sh020", only_one)) == []          # Viktor in one shot only
+
+
+def test_positions_across_a_scenes_shots(scene1, store):
+    """sh010 → sh020: Viktor jumps 1.2 m (noted); sh020 → sh030: he walks back (explained); Mira only in sh030."""
+    c, p, sid = scene1
+    p.refresh_from_db()
+    files = files_at(p)
+    viktor = lambda mark, *clips: dict(LINKED, mark=mark, clips=list(clips))
+    sheets = {"sc01_sh010": placed(viktor([1.0, 2.0, 0.0])), "sc01_sh020": placed(viktor([2.2, 2.0, 0.0])),
+              "sc01_sh030": placed(viktor([1.0, 2.0, 0.0], WALK), at("Mira", [-1.0, 0.0, 0.0]))}
+    for i, slug in enumerate(sheets):
+        Shot.objects.create(project=p, scene_id=sid, order=i, slug=slug, start=i * 2, end=i * 2 + 1, text_hash="x", status="approved")
+        files[f"scenes/{slug}/{slug}.blend"] = store.put_bytes(slug.encode())
+    commit(p, files, "shots", "t", expected_parent=p.head_revision, store=store)
+    p.refresh_from_db()
+    files = files_at(p)
+    for slug, sheet in sheets.items():
+        DerivedFile.objects.create(project=p, source_hash=scene_source(scene_inputs(files, slug)), kind="sheet",
+                                   blob=store.put_bytes(json.dumps(sheet).encode()))
+    sc = next(s for s in c.get("/api/projects/poc/continuity/").json()["scenes"] if s["id"] == sid)
+    pos = [i for i in sc["issues"] if i["kind"] == "position"]
+    assert pos == [{"kind": "position", "severity": "note", "character": "Viktor", "shots": ["sc01_sh010", "sc01_sh020"],
+                    "message": "Viktor's mark moves 1.2 m between sc01_sh010 and sc01_sh020."}], sc["issues"]

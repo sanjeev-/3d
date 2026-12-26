@@ -70,6 +70,49 @@ EDGE = 1.05              # past this (frame half-widths from the centre) a chara
 SAME_SPOT = 0.06         # characters closer than this across the frame don't have a side relative to each other
 
 
+MOVED = 0.5              # m across the floor: a mark that moves more than this between shots is noted
+
+
+def sets_of(sheet: dict) -> frozenset:
+    """The set files a shot links (its settings/ libraries): marks compare across shots only on the same set."""
+    return frozenset(p for p in (project_path(lib) or "" for lib in sheet.get("libraries") or []) if p.startswith("settings/"))
+
+
+def may_travel(c: dict) -> bool:
+    """Whether anything keyed on the character's rig could move it across the floor in its shot. A sheet that says
+    so (a clip's ``moves``) is taken at its word; otherwise any clip that spans frames might (a walk, a body take),
+    and a one-frame action is a held pose."""
+    for clip in c.get("clips") or []:
+        if clip.get("muted"):
+            continue
+        if "moves" in clip:
+            if clip["moves"]:
+                return True
+            continue
+        r = clip.get("range")
+        if not r or r[1] > r[0]:
+            return True
+    return False
+
+
+def mark_moves(a: tuple, b: tuple) -> list[dict]:
+    """Characters whose mark moves more than MOVED across the floor from shot a to shot b (each (slug, sheet)),
+    when both shots are on the same set and neither keys anything that could walk them there."""
+    (sa, ha), (sb, hb) = a, b
+    if not sets_of(ha) or sets_of(ha) != sets_of(hb):
+        return []
+    marks = lambda h: {c["name"]: c for c in h.get("characters") or [] if c.get("mark")}
+    ma, mb = marks(ha), marks(hb)
+    out = []
+    for name in sorted(set(ma) & set(mb)):
+        (xa, ya, _), (xb, yb, _) = ma[name]["mark"], mb[name]["mark"]
+        d = ((xb - xa) ** 2 + (yb - ya) ** 2) ** 0.5
+        if d > MOVED and not may_travel(ma[name]) and not may_travel(mb[name]):
+            out.append({"character": name, "distance": round(d, 2),
+                        "message": f"{name}'s mark moves {d:.1f} m between {sa} and {sb}."})
+    return out
+
+
 def camera_setups(sheet: dict) -> list[dict]:
     """The camera set-ups a shot file cuts between, in order (its camera-bound markers), else its active camera."""
     cams = {c["name"]: c for c in sheet.get("cameras") or [] if c.get("location") and c.get("rotation_euler")}
@@ -189,6 +232,13 @@ def check(p, store, scene_filter: str | None = None) -> dict:
             for x in crossings((la, xa), (lb, xb)):
                 issues.append({"kind": "screen_direction", "severity": "warning", "character": " and ".join(x["pair"]),
                                "shots": [sa] if sa == sb else [sa, sb], "message": x["message"]})
+        # positions: a mark that moves between consecutive shots on the same set, with nothing keyed to explain it
+        named = {slug: dict(sheets[slug], characters=[dict(c, name=canon(c["name"])) for c in sheets[slug].get("characters") or []])
+                 for slug in checked}
+        for a, b in zip(checked, checked[1:]):
+            for x in mark_moves((a, named[a]), (b, named[b])):
+                issues.append({"kind": "position", "severity": "note", "character": x["character"], "shots": [a, b],
+                               "message": x["message"]})
         order = {"warning": 0, "note": 1}
         issues.sort(key=lambda i: (order[i["severity"]], [s.slug for s in mine].index(i["shots"][0])))
         out.append({"id": sid, "order": sc.order, "heading": sc.heading, "time_of_day": sc.time_of_day,
