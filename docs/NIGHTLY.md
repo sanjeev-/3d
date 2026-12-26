@@ -55,11 +55,23 @@ this way is invisible to the owner.
    `motion_check.py` samples the head's yaw even when the character has no ARKit eye keys, so the locked-head check
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
-5. **Continuity: positions across a cut.** VISION.md's feature-scale tools ("continuity checks: ... positions").
-   Within a scene, a character whose mark (Scene sheet) moves more than ~0.5 m from one shot file to the next, while
-   neither shot's clips move the rig object (a walk in the shot explains it), is noted ("Viktor's mark moves 1.2 m
-   between sh010 and sh020"); report only, as a note, on the Board and in `GET /continuity/`. Verify: backend tests
-   on synthetic sheets (still, moved, moved with a walk clip, a character in one shot only). No Modal needed.
+5. **Review page: a motion issue takes you to its frame.** VISION.md's review tools (the reviewer "names what's off,
+   and where, and when"). On the Review page and the change card, each motion-check issue's frame (and each joint's
+   biggest-jump frame) is a link that seeks the walk / turn / talk video to that frame and pauses there, with a
+   marker per issue on a thin strip under the video. Read how `review_renders.py` and `change_motion` film each range
+   (first frame, fps) so frame → seconds is exact; a pure helper in `motion.ts` with Node tests (frame at the start,
+   middle, past the end, a test with its own range). Verify: `npm test`, `tsc`, `vite build`. No Modal needed.
+6. **Dialogue that doesn't fit its shot.** VISION.md's voices and dialogue ("timing them"). Where a recorded take has
+   a transcript (`performance.json`, `transcript.duration` and word times), compare the character's line with the
+   shot's frame range (the Scene sheet's `frame_range` and `fps`): a take that runs longer than the shot, or starts
+   or ends within 0.2 s of a cut, is named ("Mira's take runs 4.2 s; sc01_sh020 is 3.0 s"), report only, on the
+   character's Dialogue panel and the Board. Verify: backend tests on synthetic takes and sheets (fits, too long, no
+   transcript, no sheet). No Modal needed.
+7. **Continuity: props across a cut.** VISION.md's feature-scale tools ("continuity checks: ... props"). From the
+   sheets' floor plan (`plan.objects`), on the same set: a local (not linked) object, not a floor, in consecutive shots
+   whose footprint centre moves more than ~0.3 m, or that is in the shots either side of one but not in it, is noted
+   ("the cup moves 0.6 m between sh010 and sh020"); linked set objects are the set's and skipped. Report only, as a
+   note, on the Board and in `GET /continuity/`. Verify: backend tests on synthetic sheets. No Modal needed.
 
 ## Not overnight (needs the Mac or a decision)
 
@@ -78,6 +90,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-26 · `e84bf6c` · **Continuity: positions across a cut.** Within a scene, a character whose mark moves more than 0.5 m across the floor between consecutive shot files on the same set, while neither shot keys anything that could walk them there, is noted ("Viktor's mark moves 1.2 m between sh010 and sh020"); on the Board and in `GET /continuity/`. Sheets don't yet say whether a clip moves the rig, so any unmuted clip spanning frames counts as a possible walk (a `moves` flag in `scene_sheet.py`, verified on Modal, would make it exact). Backend tests on synthetic sheets. No deploy needed (backend only; restart the backend).
 - 2026-12-25 · `faa0b03` · **Continuity: screen direction across a cut.** Across every cut (a shot file's camera set-ups, and shot to shot), two characters in frame in both who swap sides are named ("Mira is screen right of Viktor in sh010 (CAM_B) and screen left in sh020: the camera crosses the line between them"), from the sheets' cameras and marks; on the Board and in `GET /continuity/`. Backend tests on synthetic sheets. No deploy needed (backend only; restart the backend).
 - 2026-12-25 · `45bd6e9` · **The AI reviewer reads the motion check.** The walk's and each test's check go into the reviewer's prompt as measured text (issues with frames, plants, joint ranges, hips, eyes), each still labelled by its frame, so issues name the frame and the motion and feet scores agree with the numbers; fix rounds pass it too. Verified with the prompt built for a review with issues (worker tests, no AI call) and the backend handing the reviewer the checks. Needs `modal deploy` (`review_ai`, `review_render`, `character_rounds`).
 - **Overnight work arrives as a Latest version (Approved vs Latest).** 2026-12-23, done in the day. `dolly_core.upgrades`
