@@ -1,5 +1,6 @@
 """A character's dialogue (VISION.md: voices and dialogue): every line the script gives them, in script order, with the
-shot it falls in, the voice it would use and the recorded takes already uploaded for that shot. Read-only: nothing
+shot it falls in, the voice it would use and the recorded takes already uploaded for that shot, each with how it fits
+the shot's frames (timing.py: too long, past a cut, close to one). Read-only: nothing
 is generated or recorded here; it shows what is ready and what is missing."""
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from projects.revisions import files_at
 from screenplay.services import current_import
 
 from .services import catalog, norm
+from .timing import current_sheet, fit
 
 EXTENSION = re.compile(r"\((V\.?O\.?|O\.?S\.?|O\.?C\.?|ON PHONE|PRE-?LAP|FILTERED)\)", re.I)
 
@@ -33,7 +35,7 @@ def character_dialogue(project, slug: str) -> dict | None:
     keys = _keys(entry)
     voice = entry["spec"].get("voice") if isinstance(entry["spec"].get("voice"), dict) else None
     out = {"character": {"slug": slug, "name": entry["name"]}, "voice": voice, "voice_status": readiness(voice),
-           "imported": False, "lines": []}
+           "imported": False, "lines": [], "timing": []}
     imp = current_import(project)
     if imp is None:
         return out
@@ -42,6 +44,12 @@ def character_dialogue(project, slug: str) -> dict | None:
     for sh in Shot.objects.filter(project=project).order_by("order"):
         shots_by_scene.setdefault(str(sh.scene_id), []).append(sh)
     perf_cache: dict = {}
+    sheet_cache: dict = {}
+
+    def sheet_of(shot_slug: str) -> dict | None:
+        if shot_slug not in sheet_cache:
+            sheet_cache[shot_slug] = current_sheet(project, store, files, shot_slug)
+        return sheet_cache[shot_slug]
 
     def takes_in(shot_slug: str) -> list[dict]:
         """The shot's dialogue audio items for this character (performance.json)."""
@@ -80,11 +88,19 @@ def character_dialogue(project, slug: str) -> dict | None:
                     heard = next((l for l in tr.get("lines", []) if l.get("element") == i), None)
                     line["takes"].append({"item": it["id"], "name": it["name"], "transcribed": bool(tr),
                                           "heard": round(float(heard["matched"]), 2) if heard and heard.get("matched") else 0.0,
-                                          "start": heard.get("start") if heard else None})
+                                          "start": heard.get("start") if heard else None,
+                                          "fit": {k: v for k, v in fit(it, sheet_of(shot.slug), shot.slug, entry["name"]).items()
+                                                  if k in ("state", "message")}})
             out["lines"].append(line)
     lines = out["lines"]
     out["counts"] = {"lines": len(lines), "scenes": len({l["scene"] for l in lines}),
                      "in_shots": sum(1 for l in lines if l["shot"]),
                      "with_file": sum(1 for l in lines if l["shot"] and l["shot"]["has_file"]),
                      "recorded": sum(1 for l in lines if any(t["heard"] > 0 for t in l["takes"]))}
+    seen = set()                                        # each take that doesn't fit its shot, once
+    for l in lines:
+        for t in l["takes"]:
+            if t["fit"]["message"] and (l["shot"]["slug"], t["item"]) not in seen:
+                seen.add((l["shot"]["slug"], t["item"]))
+                out["timing"].append({"shot": l["shot"]["slug"], "item": t["item"], "name": t["name"], **t["fit"]})
     return out

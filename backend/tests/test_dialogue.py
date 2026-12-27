@@ -49,11 +49,14 @@ def test_a_characters_lines_shots_voice_and_takes(setup, store):
     first, red, please, knew = d["lines"]
     assert first["parenthetical"] == "(quietly)" and first["cue"] == "VIKTOR" and first["scene_number"] == 1
     assert first["shot"] == {"slug": "sh010", "title": "", "has_file": True}
-    assert first["takes"] == [{"item": "a1", "name": "take1.wav", "transcribed": True, "heard": 0.9, "start": 0.2},
-                              {"item": "a3", "name": "untimed.wav", "transcribed": False, "heard": 0.0, "start": None}]
+    assert first["takes"] == [{"item": "a1", "name": "take1.wav", "transcribed": True, "heard": 0.9, "start": 0.2,
+                               "fit": {"state": "no_sheet", "message": None}},          # sh010 isn't prepared: no frames to fit
+                              {"item": "a3", "name": "untimed.wav", "transcribed": False, "heard": 0.0, "start": None,
+                               "fit": {"state": "untimed", "message": None}}]
     assert red["shot"]["slug"] == "sc01_sh020" and red["shot"]["has_file"] is False and red["takes"] == []
     assert please["parenthetical"] == "" and please["cue"] == "VIKTOR (CONT'D)"
     assert knew["shot"] is None and knew["extension"] == "VO" and knew["heading"] == "EXT. STREET - DAY"   # matched by alias
+    assert d["timing"] == []
     assert d["counts"] == {"lines": 4, "scenes": 2, "in_shots": 3, "with_file": 1, "recorded": 1}
     assert d["voice"]["kind"] == "recorded" and d["voice_status"]["missing"] == ["a recording"]
     mira = c.get("/api/projects/poc/characters/viktor/dialogue/")      # Mira's take never counts for Viktor

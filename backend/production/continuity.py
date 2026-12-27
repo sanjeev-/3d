@@ -8,6 +8,8 @@ is a creative judgement; each issue says what differs and where.
   side of one but not in it (they may have left frame: shown as a note);
 - time of day: the scene heading says one time and the set file a shot links is named for another (e.g. the heading
   says NIGHT, the shot links lounge_day.blend). Dolly can only tell when a set file's name says its time.
+- screen direction, positions: see crossings() and mark_moves();
+- dialogue timing: a recorded take that runs longer than its shot, past a cut, or within 0.2 s of one (timing.py).
 """
 from __future__ import annotations
 
@@ -239,6 +241,11 @@ def check(p, store, scene_filter: str | None = None) -> dict:
             for x in mark_moves((a, named[a]), (b, named[b])):
                 issues.append({"kind": "position", "severity": "note", "character": x["character"], "shots": [a, b],
                                "message": x["message"]})
+        # dialogue timing: a recorded take that doesn't fit its shot's frames
+        from .performance import read as read_perf
+        from .timing import shot_issues
+        for slug in checked:
+            issues += shot_issues(read_perf(p, slug, files)["items"], sheets[slug], slug, canon)
         order = {"warning": 0, "note": 1}
         issues.sort(key=lambda i: (order[i["severity"]], [s.slug for s in mine].index(i["shots"][0])))
         out.append({"id": sid, "order": sc.order, "heading": sc.heading, "time_of_day": sc.time_of_day,
