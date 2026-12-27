@@ -43,7 +43,7 @@ export function motionHeadline(m: MotionCheck): string {
 /** Rows for the feet: contacts and the most a planted foot moved. */
 export function footRows(m: MotionCheck) {
   return Object.entries(m.feet ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([s, f]) => ({
-    label: `${SIDE[s] ?? s} foot`, contacts: f.contacts.length, slide: f.max_slide_mm, frame: f.slide_frame,
+    side: s, label: `${SIDE[s] ?? s} foot`, contacts: f.contacts.length, slide: f.max_slide_mm, frame: f.slide_frame,
   }));
 }
 
@@ -51,7 +51,7 @@ export function footRows(m: MotionCheck) {
 export function jointRows(m: MotionCheck) {
   const order = ["L knee", "R knee", "L elbow", "R elbow"];
   return Object.entries(m.joints ?? {}).sort(([a], [b]) => order.indexOf(a) - order.indexOf(b)).map(([k, j]) => ({
-    label: jointLabel(k), range: `${Math.round(j.min_deg)}–${Math.round(j.max_deg)}°`, jump: j.max_jump_deg, frame: j.jump_frame, pops: j.pops.length,
+    joint: k, label: jointLabel(k), range: `${Math.round(j.min_deg)}–${Math.round(j.max_deg)}°`, jump: j.max_jump_deg, frame: j.jump_frame, pops: j.pops.length,
   }));
 }
 
@@ -95,4 +95,34 @@ export function issueMarkers(m: MotionCheck, v: VideoRange): IssueMarker[] {
     return [{ frame: frameTime(x.frame, v) != null ? x.frame : from, to, left: (from - v.first) / span,
               width: (to - from + 1) / span, severity: x.severity, text: x.text }];
   });
+}
+
+/** The motion check against an earlier one (the previous version's review): each issue still there or new (matched by
+ *  kind and joint, one for one, the nearest in frames), the earlier issues that are gone, and the numbers before and after. */
+export type MotionChanges = {
+  status: ("still" | "new")[];                     // per issue of the later check, in its order
+  fixed: MotionIssue[];
+  counts: { fixed: number; still: number; new: number };
+  slide: Record<string, number>;                   // foot side -> the earlier check's worst planted slide (mm)
+  jump: Record<string, number>;                    // joint -> the earlier check's biggest jump (°)
+};
+
+export function motionChanges(before: MotionCheck | undefined, after: MotionCheck | undefined): MotionChanges | null {
+  if (!before || !after || before.skipped || after.skipped) return null;
+  const key = (x: MotionIssue) => `${x.kind}|${x.joint}`;
+  const left = new Map<string, MotionIssue[]>();
+  for (const x of [...(before.issues ?? [])].sort((a, b) => a.frame - b.frame)) left.set(key(x), [...(left.get(key(x)) ?? []), x]);
+  const status = (after.issues ?? []).map((x) => {
+    const same = left.get(key(x));
+    if (!same?.length) return "new" as const;
+    let at = 0;                                     // the earlier issue nearest in frames is the same one
+    same.forEach((y, i) => { if (Math.abs(y.frame - x.frame) < Math.abs(same[at].frame - x.frame)) at = i; });
+    same.splice(at, 1);
+    return "still" as const;
+  });
+  const fixed = [...left.values()].flat().sort((a, b) => a.frame - b.frame);
+  const pick = <T,>(o: Record<string, T> | undefined, f: (v: T) => number) =>
+    Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [k, f(v)]));
+  return { status, fixed, counts: { fixed: fixed.length, still: status.filter((s) => s === "still").length, new: status.filter((s) => s === "new").length },
+           slide: pick(before.feet, (f) => f.max_slide_mm), jump: pick(before.joints, (j) => j.max_jump_deg) };
 }

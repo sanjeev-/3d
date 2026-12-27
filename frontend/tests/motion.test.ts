@@ -1,7 +1,7 @@
 // The motion check's labels and rows (src/motion.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkRange, footRows, frameTime, issueMarkers, jointLabel, jointRows, motionHeadline, timeFrame, type MotionCheck, type MotionIssue } from "../src/motion.ts";
+import { checkRange, footRows, frameTime, issueMarkers, jointLabel, jointRows, motionChanges, motionHeadline, timeFrame, type MotionCheck, type MotionIssue } from "../src/motion.ts";
 
 const m: MotionCheck = {
   frames: [1, 109], ok: false, summary: "",
@@ -75,4 +75,21 @@ test("markers: one per issue in the video, placed and sized along it", () => {
                    [[1, 1, 0, 0.01, "medium"], [51, 75, 0.5, 0.25, "high"], [90, 100, 0.89, 0.11, "medium"]]);
   // an issue that starts before the video and runs into it seeks to the video's first frame
   assert.deepEqual(issueMarkers({ issues: [issue(5, [5, 20])] }, { first: 10, last: 40, fps: 24 }).map((x) => x.frame), [10]);
+});
+
+test("against the previous version: still there, new, fixed, and the numbers before", () => {
+  const issue = (kind: MotionIssue["kind"], joint: string, frame: number): MotionIssue =>
+    ({ kind, joint, frame, value: 1, unit: "mm", severity: "medium", text: `${joint} ${kind} at ${frame}` });
+  const before: MotionCheck = { ...m, issues: [issue("joint_pop", "L knee", 73), issue("joint_pop", "L knee", 37), issue("foot_slide", "L foot", 40)] };
+  const after: MotionCheck = { ...m, issues: [issue("joint_pop", "L knee", 75), issue("hand_in_body", "L wrist", 80)],
+    feet: { L: { ...m.feet!.L, max_slide_mm: 3 } } };
+  const c = motionChanges(before, after)!;
+  assert.deepEqual(c.status, ["still", "new"]);
+  assert.deepEqual(c.fixed.map((x) => x.text), ["L knee joint_pop at 37", "L foot foot_slide at 40"]);   // 75 is the pop at 73
+  assert.deepEqual(c.counts, { fixed: 2, still: 1, new: 1 });
+  assert.equal(c.slide.L, 14.2);                                  // the earlier walk's worst slide, beside today's 3 mm
+  assert.equal(c.jump["L knee"], 9.4);
+  assert.equal(motionChanges(before, { skipped: "no rig" }), null);
+  assert.equal(motionChanges(undefined, after), null);
+  assert.deepEqual(motionChanges({ ...m, issues: [] }, { ...m, issues: [] })!.counts, { fixed: 0, still: 0, new: 0 });
 });

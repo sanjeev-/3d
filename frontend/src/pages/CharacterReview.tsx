@@ -112,8 +112,14 @@ export default function CharacterReview() {
           const t = motion ? r.renders.tests?.[motion] : undefined;
           const m = t ? t.motion : r.renders.motion;
           const video = r.renders.videos?.[motion ? `test_${motion}` : "walk"];
+          // against: the review you compare with, else the one its AI issues were compared with, else the last earlier version's
+          const at = d.reviews.indexOf(r);
+          const prev = other ?? d.reviews.find((x) => x.id === r.issue_changes?.against)
+            ?? d.reviews.slice(at + 1).find((x) => x.blend_hash !== r.blend_hash && (motion ? x.renders.tests?.[motion] : x.renders.motion));
+          const pm = prev && (motion ? prev.renders.tests?.[motion]?.motion : prev.renders.motion);
           return m && <MotionCheckPanel m={m} of={t ? `${t.label} test` : r.renders.tests && Object.keys(r.renders.tests).length ? "Walk" : undefined}
-                                        range={video ? checkRange(m) : null} onFrame={(f) => seekMotion.current?.(f)} />;
+                                        range={video ? checkRange(m) : null} onFrame={(f) => seekMotion.current?.(f)}
+                                        against={pm ? { m: pm, label: `the review of ${new Date(prev!.created).toLocaleDateString()}` } : null} />;
         })()}
         {r.ai.issues && <Issues slug={slug} r={r} target={target} onDone={() => qc.invalidateQueries({ queryKey: ["changesets"] })} />}
         {r.ai.issues && r.ai.issues.length > 0 && r.current && <RunRounds slug={slug} r={r} target={target} busy={(d.rounds ?? []).some((j) => RUNNING.includes(j.status))} />}
