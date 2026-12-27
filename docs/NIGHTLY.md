@@ -73,6 +73,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-27 · `1cfd663` · **Performance panel: a take against the shot's cuts** (added and built the same night, after "dialogue that doesn't fit its shot"). Each dialogue take shows its speech as a bar between the shot's two cuts, and names what doesn't fit. Backend test; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-27 · `4a12f64` · **Jobs: what each job cost** (added and built the same night; VISION.md's budget: "Dolly should show what each job cost"). A Cost column on the Jobs list and, in a job's detail, "Modal ~$0.08 · 6.0 min on 1 GPU (estimate)", from the budget meter's estimate. Backend and Node tests. No deploy needed (restart the backend).
 - 2026-12-27 · `299b70e` · **Review page: the motion check across versions** (added and built the same night). Against the previous version's review (or the one you compare with), each motion issue is tagged still there / new, fixed ones listed, and each foot's worst slide and joint's biggest jump show what they were ("14 mm (was 31 mm)"). Node tests. No deploy needed (frontend only).
 - 2026-12-27 · `070f393` · **Review page: references side by side** (added and built the same night: the Ready list's other tasks needed Modal). Under the media, one reference image large (the character's own `refs/`, then the style's) beside the turntable at a chosen angle; the references the review's AI pass was given are marked. Backend and frontend tests. No deploy needed (restart the backend).
