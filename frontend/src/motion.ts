@@ -54,3 +54,45 @@ export function jointRows(m: MotionCheck) {
     label: jointLabel(k), range: `${Math.round(j.min_deg)}–${Math.round(j.max_deg)}°`, jump: j.max_jump_deg, frame: j.jump_frame, pops: j.pops.length,
   }));
 }
+
+/** A motion video's frames: the first and last frame of the file it shows, and how fast it plays. Every review and
+ *  change video is encoded at 24 fps from its first rendered frame (review.py, motion.py: ffmpeg -framerate 24
+ *  -start_number <first>), whatever the scene's own rate, so a frame's time in the video is (frame − first) / 24. */
+export type VideoRange = { first: number; last: number; fps: number };
+export const VIDEO_FPS = 24;
+/** The most frames a change's before/after or test video holds (run_change_motion's max_frames). */
+export const CHANGE_VIDEO_FRAMES = 120;
+
+/** The range a motion check measured, as the video filmed over the same frames shows it (the review's walk and
+ *  tests, a change's tests); ``cap`` limits it to the frames the video holds. Null when it wasn't measured. */
+export function checkRange(m: MotionCheck | undefined, cap = 0, fps = VIDEO_FPS): VideoRange | null {
+  if (!m || m.skipped || !m.frames) return null;
+  const [first, last] = m.frames;
+  return { first, last: cap > 0 ? Math.min(last, first + cap - 1) : last, fps };
+}
+
+/** Where to seek a video to show ``frame``: seconds from its start, a quarter of a frame in, so the browser shows that
+ *  frame and not the one before it. Null when the video doesn't hold the frame. */
+export function frameTime(frame: number, v: VideoRange): number | null {
+  if (!Number.isFinite(frame) || frame < v.first || frame > v.last) return null;
+  return (frame - v.first + 0.25) / v.fps;
+}
+
+/** The frame a video shows at ``seconds`` (the inverse of frameTime): for the scrubber's frame readout. */
+export const timeFrame = (seconds: number, v: VideoRange) =>
+  Math.min(v.last, v.first + Math.max(0, Math.floor(seconds * v.fps + 1e-6)));
+
+export type IssueMarker = { frame: number; to: number; left: number; width: number; severity: MotionIssue["severity"]; text: string };
+
+/** One marker per issue on a strip under the video: where it starts (and how long it lasts) as fractions of the
+ *  video, issues outside the video left out. ``left`` and ``width`` are 0–1. */
+export function issueMarkers(m: MotionCheck, v: VideoRange): IssueMarker[] {
+  const span = Math.max(1, v.last - v.first + 1);
+  return (m.issues ?? []).flatMap((x) => {
+    const [a, b] = x.frames ?? [x.frame, x.frame];
+    const from = Math.max(a, v.first), to = Math.min(b, v.last);
+    if (from > to) return [];
+    return [{ frame: frameTime(x.frame, v) != null ? x.frame : from, to, left: (from - v.first) / span,
+              width: (to - from + 1) / span, severity: x.severity, text: x.text }];
+  });
+}

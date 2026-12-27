@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { Link } from "react-router-dom";
 import { api, blobUrl, issueCounts, reviewPage, VERDICT, type Changeset, type ChangeItem, type ProposalReview } from "./api";
-import MotionCheckPanel from "./MotionCheck";
+import MotionCheckPanel, { IssueStrip } from "./MotionCheck";
+import { checkRange, CHANGE_VIDEO_FRAMES, frameTime, timeFrame, type MotionCheck, type VideoRange } from "./motion";
 import { TakeCircle } from "./doodles";
 import { ago } from "./time";
 
@@ -85,6 +86,10 @@ function MotionCompare({ slug, it }: { slug: string; it: ChangeItem }) {
   const keys = Object.keys(it.motion_tests ?? {}).filter((k) => tests[k]);
   const [pick, setPick] = useState(keys[0] ?? "");
   const t = pick ? tests[pick] : undefined;
+  const seek = useRef<((frame: number) => void) | null>(null);
+  // a test's video is filmed over the action the check measured (motion_preview.py, the first frame of its range);
+  // the walk's video starts where its file's animation does, which the change doesn't record, so it gets no links
+  const range = t ? checkRange(t.motion, CHANGE_VIDEO_FRAMES) : null;
   return <>
     {keys.length > 0 && (
       <div className="tabs" role="tablist" aria-label="Motion test" style={{ marginBottom: 8 }}>
@@ -100,8 +105,8 @@ function MotionCompare({ slug, it }: { slug: string; it: ChangeItem }) {
       <SyncedVideos key={pick} slug={slug} sides={[
         { label: "Before", mp4: "", empty: "not in this version" },
         { label: t.label, mp4: it.motion_tests?.[pick] ?? "", poster: it.preview_after, empty: "no video" },
-      ]} />
-      <MotionCheckPanel m={t.motion} compact />
+      ]} marks={{ m: t.motion, range }} seekRef={seek} />
+      <MotionCheckPanel m={t.motion} compact range={it.motion_tests?.[pick] ? range : null} onFrame={(f) => seek.current?.(f)} />
     </> : <SyncedVideos key="walk" slug={slug} sides={[
       { label: "Before", mp4: it.motion_before, poster: it.preview_before, empty: "new file" },
       { label: "After", mp4: it.motion_after, poster: it.preview_after, empty: "no video" },
@@ -112,8 +117,10 @@ function MotionCompare({ slug, it }: { slug: string; it: ChangeItem }) {
 export type VideoSide = { label: string; mp4: string; poster?: string | null; empty?: string };
 
 /** Two videos played together: one play/pause, one scrubber, frame steps, so the two motions line up. The second
- *  video drives the clock (when it exists). */
-export function SyncedVideos({ slug, sides, fps = 24 }: { slug: string; sides: [VideoSide, VideoSide]; fps?: number }) {
+ *  video drives the clock (when it exists). ``marks``: the motion check of what they show, as a strip of its issues
+ *  under the scrubber (and the file's own frame numbers); ``seekRef`` receives the way to show a frame (paused). */
+export function SyncedVideos({ slug, sides, fps = 24, marks, seekRef }: { slug: string; sides: [VideoSide, VideoSide]; fps?: number;
+  marks?: { m?: MotionCheck; range: VideoRange | null }; seekRef?: MutableRefObject<((frame: number) => void) | null> }) {
   const refs = [useRef<HTMLVideoElement>(null), useRef<HTMLVideoElement>(null)];
   const [playing, setPlaying] = useState(true);
   const [t, setT] = useState(0);
@@ -128,6 +135,20 @@ export function SyncedVideos({ slug, sides, fps = 24 }: { slug: string; sides: [
   };
   const step = (n: number) => { vids().forEach((v) => v.pause()); setPlaying(false); seek(Math.max(0, Math.min(dur, t + n / fps))); };
   const master = sides[1].mp4 ? 1 : 0;
+  const range = marks?.range ?? null;
+  const showFrame = (f: number) => {
+    const x = range ? frameTime(f, range) : null;
+    if (x == null) return;
+    vids().forEach((v) => v.pause());
+    setPlaying(false);
+    seek(x);
+    refs[master].current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+  useEffect(() => {
+    if (!seekRef) return;
+    seekRef.current = showFrame;
+    return () => { if (seekRef.current === showFrame) seekRef.current = null; };
+  });
   return (
     <div style={{ marginBottom: 14 }}>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
@@ -152,9 +173,12 @@ export function SyncedVideos({ slug, sides, fps = 24 }: { slug: string; sides: [
         <button className="btn btn-secondary" style={{ padding: "4px 12px" }} onClick={toggle}>{playing ? "Pause" : "Play"}</button>
         <button className="btn btn-secondary" style={{ padding: "4px 10px" }} title="Back one frame" onClick={() => step(-1)}>‹</button>
         <button className="btn btn-secondary" style={{ padding: "4px 10px" }} title="Forward one frame" onClick={() => step(1)}>›</button>
-        <input type="range" min={0} max={dur || 1} step={1 / fps} value={t} style={{ flex: 1 }}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <input type="range" min={0} max={dur || 1} step={1 / fps} value={t} style={{ width: "100%", display: "block" }}
                onChange={(e) => { vids().forEach((v) => v.pause()); setPlaying(false); seek(Number(e.target.value)); }} />
-        <span className="mono" style={{ minWidth: 70, textAlign: "right" }}>frame {Math.floor(t * fps) + 1}</span>
+          {marks && <IssueStrip m={marks.m} range={range} onFrame={showFrame} now={range ? timeFrame(t, range) : undefined} />}
+        </div>
+        <span className="mono" style={{ minWidth: 70, textAlign: "right" }}>frame {range ? timeFrame(t, range) : Math.floor(t * fps) + 1}</span>
       </div>
     </div>
   );

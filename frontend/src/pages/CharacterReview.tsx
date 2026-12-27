@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, blobUrl, issueCounts, VERDICT, type IssueChanges, type MotionTest, type Verdict } from "../api";
@@ -7,8 +7,8 @@ import OpenInBlender from "../OpenInBlender";
 import Review from "../Review";
 import Versions from "../Versions";
 import LatestVersions from "../LatestVersions";
-import MotionCheckPanel from "../MotionCheck";
-import type { MotionCheck } from "../motion";
+import MotionCheckPanel, { IssueStrip } from "../MotionCheck";
+import { checkRange, frameTime, timeFrame, type MotionCheck, type VideoRange } from "../motion";
 import { useJobStream } from "../useJobStream";
 import { okToSpend, useBudget } from "../budget";
 
@@ -50,6 +50,7 @@ export default function CharacterReview() {
   const [sel, setSel] = useState<number | null>(params.get("review") ? Number(params.get("review")) : null);
   const [cmp, setCmp] = useState<number | null>(null);
   const [motion, setMotion] = useState("");         // the walk ("") or one of the motion tests, in the media and the check
+  const seekMotion = useRef<((frame: number) => void) | null>(null);   // this review's motion video, to a frame
   const budget = useBudget(slug).data;
   const d = q.data;
   if (!d) return null;
@@ -103,11 +104,13 @@ export default function CharacterReview() {
         </div>
         {r.error && <p className="error">{r.error}</p>}
         {r.ai.summary && <Verdict r={r} />}
-        <Media slug={slug} r={r} other={other} motion={motion} setMotion={setMotion} />
+        <Media slug={slug} r={r} other={other} motion={motion} setMotion={setMotion} seekRef={seekMotion} />
         {(() => {
           const t = motion ? r.renders.tests?.[motion] : undefined;
-          return t ? <MotionCheckPanel m={t.motion} of={`${t.label} test`} />
-            : r.renders.motion && <MotionCheckPanel m={r.renders.motion} of={r.renders.tests && Object.keys(r.renders.tests).length ? "Walk" : undefined} />;
+          const m = t ? t.motion : r.renders.motion;
+          const video = r.renders.videos?.[motion ? `test_${motion}` : "walk"];
+          return m && <MotionCheckPanel m={m} of={t ? `${t.label} test` : r.renders.tests && Object.keys(r.renders.tests).length ? "Walk" : undefined}
+                                        range={video ? checkRange(m) : null} onFrame={(f) => seekMotion.current?.(f)} />;
         })()}
         {r.ai.issues && <Issues slug={slug} r={r} target={target} onDone={() => qc.invalidateQueries({ queryKey: ["changesets"] })} />}
         {r.ai.issues && r.ai.issues.length > 0 && r.current && <RunRounds slug={slug} r={r} target={target} busy={(d.rounds ?? []).some((j) => RUNNING.includes(j.status))} />}
@@ -181,7 +184,35 @@ function MotionTabs({ rows, motion, setMotion }: { rows: ReviewRow[]; motion: st
   );
 }
 
-function Media({ slug, r, other, motion, setMotion }: { slug: string; r: ReviewRow; other?: ReviewRow; motion: string; setMotion: (k: string) => void }) {
+/** The walk or a motion test, with the motion check's issues on a strip under it. ``seekRef`` receives the way to show
+ *  a frame (pause there), for the check's frame links below. */
+function MotionVideo({ slug, h, m, seekRef }: { slug: string; h: string; m?: MotionCheck; seekRef?: MutableRefObject<((frame: number) => void) | null> }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [now, setNow] = useState<number>();
+  const range: VideoRange | null = checkRange(m);
+  const seek = (f: number) => {
+    const v = ref.current, t = range ? frameTime(f, range) : null;
+    if (!v || t == null) return;
+    v.pause();
+    v.currentTime = t;
+    setNow(f);
+    v.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+  useEffect(() => {
+    if (!seekRef) return;
+    seekRef.current = seek;
+    return () => { if (seekRef.current === seek) seekRef.current = null; };
+  });
+  return <>
+    <video ref={ref} controls loop muted autoPlay playsInline src={blobUrl(slug, h, "mp4")}
+           onTimeUpdate={(e) => range && setNow(timeFrame(e.currentTarget.currentTime, range))}
+           style={{ width: "100%", borderRadius: "var(--radius-view)", background: "#1d1c1a", display: "block" }} />
+    <IssueStrip m={m} range={range} onFrame={seek} now={now} />
+  </>;
+}
+
+function Media({ slug, r, other, motion, setMotion, seekRef }: { slug: string; r: ReviewRow; other?: ReviewRow; motion: string; setMotion: (k: string) => void;
+  seekRef: MutableRefObject<((frame: number) => void) | null> }) {
   const vid = (x: ReviewRow, k: string) => x.renders.videos?.[k]
     ? <video key={x.id + k} controls loop muted autoPlay playsInline src={blobUrl(slug, x.renders.videos[k], "mp4")} style={{ width: "100%", borderRadius: "var(--radius-view)", background: "#1d1c1a" }} />
     : <div className="muted" style={{ fontSize: 13, padding: 20, border: "1px dashed var(--chalk)", borderRadius: "var(--radius-view)" }}>{x.renders.report?.skipped?.[k] ?? (BUSY.includes(x.state) ? "Rendering…" : "—")}</div>;
@@ -202,7 +233,12 @@ function Media({ slug, r, other, motion, setMotion }: { slug: string; r: ReviewR
                 : head(motion ? `${(x.renders.tests?.[motion]?.label ?? motion).toUpperCase()} TEST` : "WALK")}
               {motion && !x.renders.tests?.[motion]
                 ? <div className="muted" style={{ fontSize: 13, padding: 20, border: "1px dashed var(--chalk)", borderRadius: "var(--radius-view)" }}>Not in this version</div>
-                : vid(x, motion ? `test_${motion}` : "walk")}
+                : (() => {
+                  const k = motion ? `test_${motion}` : "walk";
+                  const h = x.renders.videos?.[k];
+                  return h ? <MotionVideo key={x.id + k} slug={slug} h={h} m={motion ? x.renders.tests?.[motion]?.motion : x.renders.motion}
+                                          seekRef={i === 0 ? seekRef : undefined} /> : vid(x, k);
+                })()}
               {motion && x.renders.tests?.[motion] && <p className="muted" style={{ fontSize: 12 }}>{x.renders.tests[motion].about}</p>}</div>
             <div>{head("TALKING CLOSE-UP")}{vid(x, "talk")}{x.renders.talk_line && <p className="muted" style={{ fontSize: 12 }}>“{x.renders.talk_line}”</p>}</div>
           </div>

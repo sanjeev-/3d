@@ -1,7 +1,7 @@
 // The motion check's labels and rows (src/motion.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { footRows, jointLabel, jointRows, motionHeadline, type MotionCheck } from "../src/motion.ts";
+import { checkRange, footRows, frameTime, issueMarkers, jointLabel, jointRows, motionHeadline, timeFrame, type MotionCheck, type MotionIssue } from "../src/motion.ts";
 
 const m: MotionCheck = {
   frames: [1, 109], ok: false, summary: "",
@@ -35,4 +35,44 @@ test("the headline names the count and the worst issue, or says it's clean or wh
 test("feet and joints come out in a stable order", () => {
   assert.deepEqual(footRows(m).map((r) => [r.label, r.contacts, r.slide]), [["Left foot", 1, 14.2], ["Right foot", 2, 5]]);
   assert.deepEqual(jointRows(m).map((r) => [r.label, r.range, r.pops]), [["Left knee", "122–175°", 2], ["Right elbow", "153–165°", 0]]);
+});
+
+// frame → seconds in a motion video (24 fps from its first rendered frame), and the issue strip under it
+
+const close = (a: number | null, b: number) => assert.ok(a != null && Math.abs(a - b) < 1e-9, `${a} ≈ ${b}`);
+
+test("a frame's time in the video: at the start, in the middle, past the end", () => {
+  const v = checkRange(m)!;                                    // the walk, frames 1–109
+  assert.deepEqual(v, { first: 1, last: 109, fps: 24 });
+  close(frameTime(1, v), 0.25 / 24);                           // a quarter of a frame in, so the browser shows frame 1
+  close(frameTime(49, v), 48.25 / 24);
+  close(frameTime(109, v), 108.25 / 24);
+  assert.equal(frameTime(110, v), null);                       // past the end: the video doesn't hold it
+  assert.equal(frameTime(0, v), null);
+  assert.equal(timeFrame(frameTime(49, v)!, v), 49);           // and back
+  assert.equal(timeFrame(0, v), 1);
+  assert.equal(timeFrame(99, v), 109);
+});
+
+test("a test with its own range, and a change's video capped at its frames", () => {
+  const turn: MotionCheck = { frames: [1001, 1072], ok: true, issues: [] };
+  const v = checkRange(turn)!;
+  close(frameTime(1001, v), 0.25 / 24);
+  close(frameTime(1025, v), 24.25 / 24);                       // a second in, whatever the file's frame numbers
+  const capped = checkRange({ frames: [1, 200] }, 120)!;
+  assert.equal(capped.last, 120);
+  assert.equal(frameTime(150, capped), null);
+  assert.equal(checkRange({ skipped: "no rig" }), null);
+  assert.equal(checkRange(undefined), null);
+});
+
+test("markers: one per issue in the video, placed and sized along it", () => {
+  const issue = (frame: number, frames?: [number, number], severity: MotionIssue["severity"] = "medium"): MotionIssue =>
+    ({ kind: "foot_slide", joint: "L foot", frame, frames, value: 1, unit: "mm", severity, text: `at ${frame}` });
+  const v = { first: 1, last: 100, fps: 24 };
+  const marks = issueMarkers({ issues: [issue(1), issue(51, [51, 75], "high"), issue(150), issue(90, [90, 130])] }, v);
+  assert.deepEqual(marks.map((x) => [x.frame, x.to, x.left, x.width, x.severity]),
+                   [[1, 1, 0, 0.01, "medium"], [51, 75, 0.5, 0.25, "high"], [90, 100, 0.89, 0.11, "medium"]]);
+  // an issue that starts before the video and runs into it seeks to the video's first frame
+  assert.deepEqual(issueMarkers({ issues: [issue(5, [5, 20])] }, { first: 10, last: 40, fps: 24 }).map((x) => x.frame), [10]);
 });
