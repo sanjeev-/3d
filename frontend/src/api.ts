@@ -14,6 +14,8 @@ export type Job = {
   last_heartbeat: string | null; last_message: string; progress: number | null; cancel_requested: boolean;
   retry_of: string | null; result: Record<string, unknown>; error: string; cost_usd: string; updated: string;
   seconds_since_update: number; events?: JobEvent[];
+  /** Estimated Modal spend from its running time and machine (jobs/budget.py): an estimate, labelled as one. */
+  compute?: { usd: number; minutes: number; gpus: number; cores: number; gpu_minutes: number };
 };
 
 export class ApiError extends Error {

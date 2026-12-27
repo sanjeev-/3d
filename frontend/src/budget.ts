@@ -18,3 +18,4 @@ export function okToSpend(b: Budget | undefined, what: string): boolean {
   if (!b?.over) return true;
   return window.confirm(`This month's estimated Modal spend is ${usd(b.compute_usd)}, over the ${usd(b.budget_usd)} budget. Start ${what} anyway?`);
 }
+

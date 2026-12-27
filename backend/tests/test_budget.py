@@ -42,3 +42,15 @@ def test_month_meter_and_settings(setup):
     m = c.get("/api/projects/poc/budget/").json()
     assert m["over"] is True and m["compute_usd"] == 3.10 and m["used"] > 1
     assert month(p)["month"] == timezone.localtime().strftime("%Y-%m")
+
+
+def test_each_job_shows_what_it_cost(setup):
+    c, p, _ = setup
+    j = job(p, "review.render", 6)
+    d = c.get(f"/api/jobs/{j.id}/").json()
+    assert d["compute"] == {"usd": 0.08, "minutes": 6.0, "gpus": 1, "cores": 0, "gpu_minutes": 6.0}      # 6 min on an L4
+    r = job(p, "render.shot", 3, params={"first": 1, "last": 240})
+    listed = {x["id"]: x["compute"] for x in c.get(f"/api/jobs/?project={p.slug}").json()}
+    assert listed[str(r.id)]["gpus"] == 8 and listed[str(r.id)]["gpu_minutes"] == 24.0
+    queued = Job.objects.create(project=p, type="review.render", status="queued")
+    assert c.get(f"/api/jobs/{queued.id}/").json()["compute"]["usd"] == 0

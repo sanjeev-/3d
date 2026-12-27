@@ -64,6 +64,18 @@ def estimate(job: Job, rates: dict, now=None) -> float:
             + extra_gpu_hours(job) * rates["gpu_usd_per_hour"])
 
 
+def job_compute(job: Job, now=None) -> dict:
+    """One job's estimated Modal spend and what it ran on, for the Jobs page: {usd, gpu_minutes, gpus, cores, minutes}."""
+    from projects import settings as ps
+    rates = {k: ps.get(job.project, k) for k in ("gpu_usd_per_hour", "cpu_usd_per_core_hour")}
+    gpus, cores = MACHINES.get(job.type, SMALL)
+    if job.type == "render.shot":
+        gpus = render_gpus(job)
+    s = seconds(job, now)
+    return {"usd": round(estimate(job, rates, now), 4), "minutes": round(s / 60, 1), "gpus": gpus, "cores": cores,
+            "gpu_minutes": round(gpus * s / 60 + extra_gpu_hours(job) * 60, 1)}
+
+
 def month_start(now=None) -> dt.datetime:
     now = timezone.localtime(now or timezone.now())
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)

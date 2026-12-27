@@ -26,12 +26,17 @@ class JobSerializer(serializers.ModelSerializer):
     project = serializers.SlugRelatedField(slug_field="slug", read_only=True)
     created_by = serializers.SlugRelatedField(slug_field="username", read_only=True)
     seconds_since_update = serializers.SerializerMethodField()
+    compute = serializers.SerializerMethodField()      # its estimated Modal spend (jobs.budget), labelled as an estimate
 
     class Meta:
         model = Job
         fields = ["id", "project", "type", "target", "provider", "params", "status", "created_by", "created", "started",
                   "finished", "last_heartbeat", "last_message", "progress", "cancel_requested", "retry_of", "result",
-                  "error", "cost_usd", "updated", "seconds_since_update"]
+                  "error", "cost_usd", "updated", "seconds_since_update", "compute"]
+
+    def get_compute(self, job):
+        from .budget import job_compute
+        return job_compute(job)
 
     def get_seconds_since_update(self, job):
         last = job.last_heartbeat or job.created
