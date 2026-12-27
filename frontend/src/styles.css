@@ -402,3 +402,15 @@ button.frame-link:hover { text-decoration-color: var(--marigold-700); }
 .camera-mark { grid-column: 1 / -1; border-top: var(--hairline); padding-top: 10px; margin-top: 2px; }
 .camera-mark-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
 .camera-guesses { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 3px; font-size: 13px; color: var(--lead); }
+/* character review: a reference beside the turntable at a chosen angle */
+.ref-compare { padding: 16px; margin-bottom: 20px; }
+.ref-compare-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+.ref-compare-pair figure { margin: 0; }
+.ref-compare-pair img { width: 100%; height: 420px; object-fit: contain; background: var(--paper); border: var(--hairline); border-radius: var(--radius-view); display: block; }
+.ref-compare-picks { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 10px; }
+.ref-compare-picks > div { display: flex; gap: 6px; flex-wrap: wrap; }
+.ref-compare-picks button { position: relative; padding: 0; border: var(--hairline); border-radius: 8px; background: var(--sheet); cursor: pointer; overflow: hidden; }
+.ref-compare-picks button img { width: 56px; height: 56px; object-fit: cover; display: block; }
+.ref-compare-picks button.on { box-shadow: 0 0 0 1.5px var(--ink); }
+.ref-compare-picks button .dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; }
+@media (max-width: 720px) { .ref-compare-pair { grid-template-columns: 1fr; } .ref-compare-pair img { height: 300px; } }

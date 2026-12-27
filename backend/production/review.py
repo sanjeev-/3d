@@ -32,6 +32,15 @@ def refs_for(files: dict, target: str) -> list[str]:
     return (imgs(own) if own else []) + imgs("style/refs/")
 
 
+def refs_listed(files: dict, target: str) -> list[dict]:
+    """refs_for with where each image is from, for the Review page: {path, hash, name, own (the character's own)}."""
+    own = f"{target}/refs/" if target.startswith("characters/") else None
+    ok = lambda p: p.lower().endswith((".png", ".jpg", ".jpeg"))
+    rows = [(p, h, True) for p, h in sorted(files.items()) if own and p.startswith(own) and ok(p)]
+    rows += [(p, h, False) for p, h in sorted(files.items()) if p.startswith("style/refs/") and ok(p)]
+    return [{"path": p, "hash": h, "name": p.rsplit("/", 1)[1], "own": o} for p, h, o in rows]
+
+
 def name_of(target: str) -> str:
     return target.rsplit("/", 1)[1].replace("_", " ").title() + (" (base model)" if target.startswith("style/base/") else "")
 

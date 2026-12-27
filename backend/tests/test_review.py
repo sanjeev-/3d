@@ -29,6 +29,10 @@ def test_review_a_base_model_then_approve_and_fix(setup, spawned, store):
     assert len(ai_call["refs"]) == 1 and ai_call["images"]["expressions"]["smile"]
     rows = c.get("/api/projects/poc/reviews/?target=style/base/adult").json()["reviews"]
     assert rows[0]["state"] == "reviewing" and rows[0]["current"]
+    # the references it's judged against, shown beside the renders: the style's, and the ones its AI review was given
+    d = c.get("/api/projects/poc/reviews/?target=style/base/adult").json()
+    assert d["refs"] == [{"path": "style/refs/look.png", "hash": ai_call["refs"][0], "name": "look.png", "own": False}]
+    assert rows[0]["refs_used"] == ai_call["refs"]
     ai_job = Job.objects.get(type="review.ai")
     verdict = {"verdict": "close", "summary": "Nearly there.", "scores": {"hands": 5}, "strengths": ["face"],
                "issues": [{"aspect": "hands", "severity": "high", "where": "turntable 90°", "what": "fingers too long", "fix": "shorten fingers 8%"}]}
@@ -327,3 +331,13 @@ def test_the_reviewer_gets_the_motion_check_of_the_walk_and_each_test(setup, spa
     seen = as_text(ai_call["motion"]["walk"], "The walk")                 # what the reviewer reads
     assert "The walk, frames 1–120" in seen and "- [medium] left knee pops at frame 26" in seen
     assert "hands: clear" in as_text(ai_call["motion"]["test_turn"], "The turn in place test")
+
+
+def test_a_characters_own_references_come_first():
+    from production.review import refs_listed
+    files = {"style/refs/look.png": "s1", "characters/mira/refs/face.jpg": "m1", "characters/mira/refs/notes.txt": "x",
+             "characters/viktor/refs/v.png": "v1", "style/refs/b.webp": "w"}
+    assert refs_listed(files, "characters/mira") == [
+        {"path": "characters/mira/refs/face.jpg", "hash": "m1", "name": "face.jpg", "own": True},
+        {"path": "style/refs/look.png", "hash": "s1", "name": "look.png", "own": False}]
+    assert [r["hash"] for r in refs_listed(files, "style/base/male")] == ["s1"]

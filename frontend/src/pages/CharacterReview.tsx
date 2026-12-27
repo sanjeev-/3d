@@ -17,6 +17,7 @@ type ReviewRow = {
   id: number; target: string; blend_hash: string; notes: string; state: "rendering" | "reviewing" | "reviewed" | "approved" | "failed";
   current: boolean; created: string; approved_by: string | null; error: string; message: string; progress: number | null;
   item: number | null; fix_of: number | null;      // a review of an agent's proposed version (change item), and the review it fixes
+  refs_used?: string[] | null;                      // the reference images (hashes) its AI review was given
   issue_changes?: IssueChanges | null;              // its issues against the previous review: still there, new, fixed
   renders: { videos?: Record<string, string>; stills?: Record<string, string[]>; expressions?: Record<string, string>; report?: { skipped?: Record<string, string>; height_m?: number }; talk_line?: string;
     motion?: MotionCheck;                           // the walk, measured on the rig (foot slide, pops, flipped knees)
@@ -29,7 +30,8 @@ type RoundsJob = { job: string; status: string; message: string; progress: numbe
   cap: { rounds?: number; gpu_minutes?: number; usage_usd?: number }; stopped: string | null; stopped_text: string | null; error: string;
   cost_usd: number | null; rounds: RoundRow[]; control?: "scripts" | "computer_use";
   campaign?: { run: number; target: number; ended: string | null; next: string | null } | null };
-type Data = { target: string; current: string | null; reviews: ReviewRow[]; history: HistoryPoint[]; rounds: RoundsJob[] };
+type Ref = { path: string; hash: string; name: string; own: boolean };
+type Data = { target: string; current: string | null; reviews: ReviewRow[]; history: HistoryPoint[]; rounds: RoundsJob[]; refs?: Ref[] };
 const BUSY = ["rendering", "reviewing"];
 const RUNNING = ["queued", "running", "stuck"];
 const EXPR_ORDER = ["neutral", "smile", "talk", "blink", "surprise", "frown"];
@@ -105,6 +107,7 @@ export default function CharacterReview() {
         {r.error && <p className="error">{r.error}</p>}
         {r.ai.summary && <Verdict r={r} />}
         <Media slug={slug} r={r} other={other} motion={motion} setMotion={setMotion} seekRef={seekMotion} />
+        <References slug={slug} r={r} refs={d.refs ?? []} own={!type} />
         {(() => {
           const t = motion ? r.renders.tests?.[motion] : undefined;
           const m = t ? t.motion : r.renders.motion;
@@ -252,6 +255,52 @@ function Media({ slug, r, other, motion, setMotion, seekRef }: { slug: string; r
           </div>
         </div>
       ))}
+    </section>
+  );
+}
+
+const ANGLE = (i: number, n: number) => `${Math.round((i * 360) / n)}°`;
+
+/** The references beside the renders: one reference image large, next to the turntable at the angle you pick, so the
+ *  likeness can be judged side by side (VISION.md: characters should look like their references). */
+function References({ slug, r, refs, own }: { slug: string; r: ReviewRow; refs: Ref[]; own: boolean }) {
+  const [pick, setPick] = useState(0);
+  const [angle, setAngle] = useState(0);
+  const turn = r.renders.stills?.turntable ?? [];
+  if (!refs.length)
+    return <p className="muted" style={{ fontSize: 13, margin: "-8px 0 20px" }}>No reference images yet: add them in Style{own ? " or the character's refs folder" : ""}, and the next review is judged against them.</p>;
+  const ref = refs[Math.min(pick, refs.length - 1)];
+  const used = r.refs_used ? new Set(r.refs_used) : null;
+  const gone = used ? [...used].filter((h) => !refs.some((x) => x.hash === h)).length : 0;
+  return (
+    <section className="panel ref-compare" aria-label="References side by side">
+      <div style={{ display: "flex", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
+        <span className="label" style={{ margin: 0 }}>REFERENCES · SIDE BY SIDE</span>
+        <span className="muted" style={{ fontSize: 13 }}>
+          {used ? `This review was judged against ${used.size} reference image${used.size === 1 ? "" : "s"}` : "Not reviewed against references yet"}
+          {gone ? ` (${gone} since removed or replaced)` : ""}.</span>
+      </div>
+      <div className="ref-compare-pair">
+        <figure><span className="label">{ref.own ? "CHARACTER REFERENCE" : "STYLE REFERENCE"} · {ref.name}</span>
+          <img src={blobUrl(slug, ref.hash)} alt={`Reference ${ref.name}`} /></figure>
+        <figure><span className="label">TURNTABLE · {turn.length ? ANGLE(angle, turn.length) : "not rendered"}</span>
+          {turn.length ? <img src={blobUrl(slug, turn[Math.min(angle, turn.length - 1)], "png")} alt={`Turntable at ${ANGLE(angle, turn.length)}`} />
+            : <div className="muted" style={{ fontSize: 13, padding: 20, border: "1px dashed var(--chalk)", borderRadius: "var(--radius-view)" }}>{BUSY.includes(r.state) ? "Rendering…" : "—"}</div>}</figure>
+      </div>
+      <div className="ref-compare-picks">
+        <div role="group" aria-label="Reference image">
+          {refs.map((x, i) => (
+            <button key={x.hash + i} type="button" className={i === pick ? "on" : ""} aria-pressed={i === pick} title={x.path} onClick={() => setPick(i)}>
+              <img src={blobUrl(slug, x.hash)} alt="" />{used?.has(x.hash) && <span className="dot ink" aria-label="given to the review" />}</button>
+          ))}
+        </div>
+        {turn.length > 1 && <div role="group" aria-label="Turntable angle">
+          {turn.map((h, i) => (
+            <button key={h + i} type="button" className={i === angle ? "on" : ""} aria-pressed={i === angle} title={ANGLE(i, turn.length)} onClick={() => setAngle(i)}>
+              <img src={blobUrl(slug, h, "png")} alt="" /></button>
+          ))}
+        </div>}
+      </div>
     </section>
   );
 }

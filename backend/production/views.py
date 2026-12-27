@@ -1112,12 +1112,14 @@ def review_dict(r):
             "state": state, "created": r.created, "approved_by": r.approved_by.username if r.approved_by else None,
             "approved_at": r.approved_at, "error": (rj.error if rj and rj.status == "failed" else "") or (aj.error if aj and aj.status == "failed" else ""),
             "message": (aj.last_message if aj else rj.last_message if rj else ""), "progress": (aj or rj).progress if (aj or rj) else None,
-            "item": r.item_id, "fix_of": r.fix_of_id}
+            "item": r.item_id, "fix_of": r.fix_of_id,
+            "refs_used": (aj.params or {}).get("refs") if aj else None}    # the reference images its AI review was given
 
 
 @api_view(["GET", "POST"])
 def reviews(request, slug):
-    """GET ?target=style/base/adult: its reviews, newest first, and whether the current version is reviewed.
+    """GET ?target=style/base/adult: its reviews, newest first, and whether the current version is reviewed; the
+    reference images a review is judged against (``refs``; each review's ``refs_used``: those its AI review was given).
     POST {"target", "notes"?}: review the current version (renders, then the AI review)."""
     from .models import Review
     from .review import blend_of
@@ -1137,8 +1139,9 @@ def reviews(request, slug):
     from .review import issue_changes
     rows = [dict(review_dict(r), current=r.blend_hash == current, issue_changes=issue_changes(r))
             for r in Review.objects.filter(project=p, target=target).select_related("render_job", "ai_job", "approved_by", "fix_of")[:20]]
-    from .review import history, rounds_of
+    from .review import history, refs_listed, rounds_of
     return Response({"target": target, "current": current, "reviews": rows, "history": history(p, target, current),
+                     "refs": refs_listed(files, target),
                      "rounds": rounds_of(p, target)},
                     status=status.HTTP_201_CREATED if request.method == "POST" else status.HTTP_200_OK)
 
