@@ -1305,7 +1305,8 @@ def activity(request, slug):
 
 @api_view(["GET"])
 def continuity(request, slug):
-    """Continuity issues across each scene's shots (?scene=<id> for one): wardrobe, presence, time of day. Report only."""
+    """Continuity issues across each scene's shots (?scene=<id> for one): wardrobe, presence, time of day, screen direction,
+    positions, props, dialogue timing. Report only."""
     from .continuity import check
     return Response(check(project_for(request, slug), store_from_env(), request.query_params.get("scene") or None))
 

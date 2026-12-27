@@ -198,3 +198,73 @@ def test_positions_across_a_scenes_shots(scene1, store):
     pos = [i for i in sc["issues"] if i["kind"] == "position"]
     assert pos == [{"kind": "position", "severity": "note", "character": "Viktor", "shots": ["sc01_sh010", "sc01_sh020"],
                     "message": "Viktor's mark moves 1.2 m between sc01_sh010 and sc01_sh020."}], sc["issues"]
+
+
+# ---------- props ----------
+from production.continuity import prop_gaps, prop_moves, props_of  # noqa: E402
+
+
+def obj(name, centre, size=0.1, linked=False, floor=False):
+    (x, y), h = centre, size / 2
+    return {"name": name, "min": [x - h, y - h], "max": [x + h, y + h], "z": [0.7, 0.8], "floor": floor, "linked": linked}
+
+
+def furnished(*objects, libs=LOUNGE):
+    return {"libraries": libs, "characters": [], "plan": {"objects": list(objects)}}
+
+
+SET_TABLE = obj("Table", (0.0, 0.0), 1.2, linked=True)
+FLOOR = obj("Floor", (0.0, 0.0), 8.0, floor=True)
+
+
+def test_only_a_shots_own_props_count():
+    assert props_of(furnished(SET_TABLE, FLOOR, obj("Cup", (0.2, 0.1)))) == {"Cup": (0.2, 0.1)}
+    assert props_of({"plan": None}) == {} and props_of({}) == {}
+
+
+def test_a_prop_that_moves_between_shots_is_noted():
+    here = furnished(SET_TABLE, obj("Cup", (0.2, 0.1)))
+    near = furnished(SET_TABLE, obj("Cup", (0.4, 0.1)))                      # 0.2 m: same spot on the table
+    far = furnished(SET_TABLE, obj("Cup", (0.8, 0.1)))                       # 0.6 m
+    assert prop_moves(("sh010", here), ("sh020", here)) == []
+    assert prop_moves(("sh010", here), ("sh020", near)) == []
+    assert prop_moves(("sh010", here), ("sh020", far)) == [
+        {"prop": "Cup", "distance": 0.6, "message": "“Cup” moves 0.6 m between sh010 and sh020 (fine if someone moves it)."}]
+    moved_set = furnished(obj("Table", (3.0, 0.0), 1.2, linked=True), obj("Cup", (0.2, 0.1)))
+    assert prop_moves(("sh010", here), ("sh020", moved_set)) == []           # the set's own objects are the set's
+    street = furnished(obj("Cup", (3.0, 0.1)), libs=["//../../settings/street/street.blend"])
+    assert prop_moves(("sh010", here), ("sh020", street)) == []              # another set: nothing compares
+    assert prop_moves(("sh010", furnished(obj("Cup", (0, 0)), libs=[])), ("sh020", furnished(obj("Cup", (3, 0)), libs=[]))) == []
+
+
+def test_a_prop_missing_from_the_shot_between_is_noted():
+    cup, bare = furnished(obj("Cup", (0.2, 0.1))), furnished(SET_TABLE)
+    assert prop_gaps(("sh010", cup), ("sh020", bare), ("sh030", cup)) == [{"prop": "Cup", "message": "“Cup” is in sh010 and sh030 but not in sh020."}]
+    assert prop_gaps(("sh010", cup), ("sh020", cup), ("sh030", cup)) == []
+    assert prop_gaps(("sh010", cup), ("sh020", bare), ("sh030", bare)) == []      # gone for good: not a gap
+    street = furnished(libs=["//../../settings/street/street.blend"])
+    assert prop_gaps(("sh010", cup), ("sh020", street), ("sh030", cup)) == []     # the middle shot is elsewhere
+
+
+def test_props_across_a_scenes_shots(scene1, store):
+    """sh010 → sh020: the cup moves 0.6 m (noted); sh030 has no cup, sh040 has it back (noted); the set's table moves
+    with the set and isn't noted."""
+    c, p, sid = scene1
+    p.refresh_from_db()
+    files = files_at(p)
+    sheets = {"sc01_sh010": furnished(SET_TABLE, FLOOR, obj("Cup", (0.2, 0.1))),
+              "sc01_sh020": furnished(SET_TABLE, FLOOR, obj("Cup", (0.8, 0.1))),
+              "sc01_sh030": furnished(obj("Table", (2.0, 0.0), 1.2, linked=True), FLOOR),
+              "sc01_sh040": furnished(SET_TABLE, FLOOR, obj("Cup", (0.8, 0.1)))}
+    for i, slug in enumerate(sheets):
+        Shot.objects.create(project=p, scene_id=sid, order=i, slug=slug, start=i * 2, end=i * 2 + 1, text_hash="x", status="approved")
+        files[f"scenes/{slug}/{slug}.blend"] = store.put_bytes(slug.encode())
+    commit(p, files, "shots", "t", expected_parent=p.head_revision, store=store)
+    p.refresh_from_db()
+    files = files_at(p)
+    for slug, sheet in sheets.items():
+        DerivedFile.objects.create(project=p, source_hash=scene_source(scene_inputs(files, slug)), kind="sheet",
+                                   blob=store.put_bytes(json.dumps(sheet).encode()))
+    sc = next(s for s in c.get("/api/projects/poc/continuity/").json()["scenes"] if s["id"] == sid)
+    props = [(i["prop"], i["shots"], i["severity"]) for i in sc["issues"] if i["kind"] == "prop"]
+    assert props == [("Cup", ["sc01_sh010", "sc01_sh020"], "note"), ("Cup", ["sc01_sh020", "sc01_sh030", "sc01_sh040"], "note")], sc["issues"]

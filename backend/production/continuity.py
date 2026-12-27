@@ -9,6 +9,8 @@ is a creative judgement; each issue says what differs and where.
 - time of day: the scene heading says one time and the set file a shot links is named for another (e.g. the heading
   says NIGHT, the shot links lounge_day.blend). Dolly can only tell when a set file's name says its time.
 - screen direction, positions: see crossings() and mark_moves();
+- props: a local object (not the set's own, not a floor) that moves more than PROP_MOVED between consecutive shots on
+  the same set, or that is in the shots either side of one but not in it;
 - dialogue timing: a recorded take that runs longer than its shot, past a cut, or within 0.2 s of one (timing.py).
 """
 from __future__ import annotations
@@ -113,6 +115,46 @@ def mark_moves(a: tuple, b: tuple) -> list[dict]:
             out.append({"character": name, "distance": round(d, 2),
                         "message": f"{name}'s mark moves {d:.1f} m between {sa} and {sb}."})
     return out
+
+
+PROP_MOVED = 0.3         # m: a local prop whose footprint centre moves more than this between shots is noted
+
+
+def props_of(sheet: dict) -> dict:
+    """{name: (x, y) footprint centre} of the shot's own objects: local (a linked object is the set's, the same in
+    every shot that links it), not a floor or backdrop."""
+    out = {}
+    for o in (sheet.get("plan") or {}).get("objects") or []:
+        if o.get("linked") or o.get("floor") or not o.get("min") or not o.get("max"):
+            continue
+        out[o["name"]] = ((o["min"][0] + o["max"][0]) / 2, (o["min"][1] + o["max"][1]) / 2)
+    return out
+
+
+def prop_moves(a: tuple, b: tuple) -> list[dict]:
+    """Local props whose footprint centre moves more than PROP_MOVED from shot a to shot b (each (slug, sheet)), on the
+    same set."""
+    (sa, ha), (sb, hb) = a, b
+    if not sets_of(ha) or sets_of(ha) != sets_of(hb):
+        return []
+    pa, pb = props_of(ha), props_of(hb)
+    out = []
+    for name in sorted(set(pa) & set(pb)):
+        d = ((pb[name][0] - pa[name][0]) ** 2 + (pb[name][1] - pa[name][1]) ** 2) ** 0.5
+        if d > PROP_MOVED:
+            out.append({"prop": name, "distance": round(d, 2),
+                        "message": f"“{name}” moves {d:.1f} m between {sa} and {sb} (fine if someone moves it)."})
+    return out
+
+
+def prop_gaps(a: tuple, b: tuple, c: tuple) -> list[dict]:
+    """Local props in shots a and c but not in b, the three on the same set."""
+    (sa, ha), (sb, hb), (sc, hc) = a, b, c
+    if not sets_of(ha) or not sets_of(ha) == sets_of(hb) == sets_of(hc):
+        return []
+    pb = props_of(hb)
+    return [{"prop": n, "message": f"“{n}” is in {sa} and {sc} but not in {sb}."}
+            for n in sorted(set(props_of(ha)) & set(props_of(hc))) if n not in pb]
 
 
 def camera_setups(sheet: dict) -> list[dict]:
@@ -240,6 +282,15 @@ def check(p, store, scene_filter: str | None = None) -> dict:
         for a, b in zip(checked, checked[1:]):
             for x in mark_moves((a, named[a]), (b, named[b])):
                 issues.append({"kind": "position", "severity": "note", "character": x["character"], "shots": [a, b],
+                               "message": x["message"]})
+        # props: a shot's own objects that move, or go missing, between shots on the same set
+        for a, b in zip(checked, checked[1:]):
+            for x in prop_moves((a, sheets[a]), (b, sheets[b])):
+                issues.append({"kind": "prop", "severity": "note", "character": None, "prop": x["prop"], "shots": [a, b],
+                               "message": x["message"]})
+        for a, b, c in zip(checked, checked[1:], checked[2:]):
+            for x in prop_gaps((a, sheets[a]), (b, sheets[b]), (c, sheets[c])):
+                issues.append({"kind": "prop", "severity": "note", "character": None, "prop": x["prop"], "shots": [a, b, c],
                                "message": x["message"]})
         # dialogue timing: a recorded take that doesn't fit its shot's frames
         from .performance import read as read_perf
