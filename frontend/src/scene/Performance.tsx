@@ -13,6 +13,9 @@ export type PerfItem = {
   transcript: { words: { text: string; start: number; end: number; element: number | null }[];
     lines: { element: number; speaker: string | null; text: string; start: number | null; end: number | null; matched: number }[];
     duration: number } | null;
+  /** How the take's speech sits in the shot (backend timing.py; audio only). Seconds from the shot's first frame. */
+  fit?: { state: "fits" | "too_long" | "before_cut" | "past_cut" | "near_cut" | "untimed" | "no_sheet"; message: string | null;
+    speech?: [number, number]; shot_seconds?: number };
 };
 export type PerfData = { items: PerfItem[]; characters: { collection: string; name: string }[]; fps: number };
 
@@ -169,6 +172,7 @@ function Row({ slug, shot, i, fps }: { slug: string; shot: string; i: PerfItem; 
       </div>
       {running.map((j) => <span key={j.id} className="chip" style={{ marginTop: 6 }}><span className="dot ink pulse" />{LABEL[j.type] ?? j.type}{j.message ? ` · ${j.message}` : ""}</span>)}
       {failed && !running.length && !(failed.type === "perf.transcribe" && t) && <p className="error" style={{ fontSize: 13, margin: "6px 0 0" }}>{failed.error || "Failed"}</p>}
+      {i.fit?.speech && i.fit.shot_seconds != null && <TakeFit fit={i.fit} />}
       {i.kind === "audio" && i.blobs.source && <audio controls src={blobUrl(slug, i.blobs.source, i.name.split(".").pop())} style={{ width: "100%", marginTop: 8 }} />}
       {i.kind !== "audio" && (i.blobs.overlay || i.blobs.web) && (
         <div style={{ display: "grid", gridTemplateColumns: i.blobs.overlay && i.blobs.web ? "1fr 1fr" : "1fr", gap: 6, marginTop: 8 }}>
@@ -211,6 +215,27 @@ function Row({ slug, shot, i, fps }: { slug: string; shot: string; i: PerfItem; 
       </div>
       {(apply.error as Error | null) && <p className="error" style={{ fontSize: 13 }}>{(apply.error as Error).message}</p>}
       {(keys.error as Error | null) && <p className="error" style={{ fontSize: 13 }}>{(keys.error as Error).message}</p>}
+    </div>
+  );
+}
+
+/** The take's speech against the shot: the shot as a line between its two cuts, the speech as a bar over it, and what
+ *  doesn't fit named ("Viktor's take runs 4.2 s; sh010 is 3.0 s"). Report only: where the line sits is yours. */
+export function TakeFit({ fit }: { fit: NonNullable<PerfItem["fit"]> }) {
+  const [s, e] = fit.speech!, len = fit.shot_seconds!;
+  const lo = Math.min(0, s), hi = Math.max(len, e), span = hi - lo || 1;
+  const pct = (t: number) => `${((t - lo) / span) * 100}%`;
+  const off = fit.state !== "fits";
+  return (
+    <div className="take-fit">
+      <div className="take-fit-bar" aria-hidden>
+        <span className="take-fit-shot" style={{ left: pct(0), width: `${(len / span) * 100}%` }} />
+        <span className="take-fit-speech" style={{ left: pct(s), width: `${((e - s) / span) * 100}%` }} />
+        <span className="take-fit-cut" style={{ left: pct(0) }} /><span className="take-fit-cut" style={{ left: pct(len) }} />
+      </div>
+      <span className="muted" style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}>
+        {off && fit.state !== "near_cut" ? <span className="dot" aria-label="doesn't fit" /> : null}
+        {fit.message ?? `Speech ${s.toFixed(1)}–${e.toFixed(1)} s of the shot's ${len.toFixed(1)} s`}</span>
     </div>
   );
 }

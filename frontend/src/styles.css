@@ -414,3 +414,9 @@ button.frame-link:hover { text-decoration-color: var(--marigold-700); }
 .ref-compare-picks button.on { box-shadow: 0 0 0 1.5px var(--ink); }
 .ref-compare-picks button .dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; }
 @media (max-width: 720px) { .ref-compare-pair { grid-template-columns: 1fr; } .ref-compare-pair img { height: 300px; } }
+/* a dialogue take's speech against its shot's cuts (Performance panel) */
+.take-fit { margin-top: 8px; display: grid; gap: 4px; }
+.take-fit-bar { position: relative; height: 16px; }
+.take-fit-shot { position: absolute; top: 7px; height: 2px; background: var(--chalk); border-radius: 2px; }
+.take-fit-speech { position: absolute; top: 5px; height: 6px; background: var(--lead); border-radius: 3px; min-width: 2px; }
+.take-fit-cut { position: absolute; top: 0; width: 2px; height: 16px; margin-left: -1px; background: var(--ink); border-radius: 1px; }

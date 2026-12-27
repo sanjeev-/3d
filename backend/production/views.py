@@ -853,6 +853,10 @@ def _perf_payload(p, shot):
         it["blobs"] = {k: files.get(v) for k, v in it["files"].items() if v}
         it["applied"] = [dict(a, state=states.get(a["job"], "pending")) for a in it.get("applied", [])]
     sheet = _shot_sheet(p, shot)
+    from .timing import fit
+    for it in d["items"]:
+        if it["kind"] == "audio":                         # how the take sits in the shot's frames (timing.py)
+            it["fit"] = {k: v for k, v in fit(it, sheet, shot).items() if k in ("state", "message", "speech", "shot_seconds")}
     chars = [{"collection": c["collection"], "name": c["name"]} for c in (sheet or {}).get("characters", [])]
     return {"items": d["items"], "characters": chars, "fps": (sheet or {}).get("fps", 24)}
 
