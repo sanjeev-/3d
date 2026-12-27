@@ -55,11 +55,6 @@ this way is invisible to the owner.
    `motion_check.py` samples the head's yaw even when the character has no ARKit eye keys, so the locked-head check
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
-5. **Continuity: props across a cut.** VISION.md's feature-scale tools ("continuity checks: ... props"). From the
-   sheets' floor plan (`plan.objects`), on the same set: a local (not linked) object, not a floor, in consecutive shots
-   whose footprint centre moves more than ~0.3 m, or that is in the shots either side of one but not in it, is noted
-   ("the cup moves 0.6 m between sh010 and sh020"); linked set objects are the set's and skipped. Report only, as a
-   note, on the Board and in `GET /continuity/`. Verify: backend tests on synthetic sheets. No Modal needed.
 
 ## Not overnight (needs the Mac or a decision)
 
@@ -78,6 +73,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-27 · `f295c3c` · **Continuity: props across a cut.** On the same set, a shot's own object (not linked, not a floor) whose footprint centre moves more than 0.3 m between consecutive shots, or that is in the shots either side of one but not in it, is noted ("“Cup” moves 0.6 m between sh010 and sh020"); on the Board and in `GET /continuity/`. Backend tests on synthetic sheets. No deploy needed (restart the backend).
 - 2026-12-27 · `c70b51d` · **Dialogue that doesn't fit its shot.** A recorded take with a transcript, where it sits in its shot (last applied frame, else upload frame), against the sheet's frames: speech longer than the shot, starting before it or running past its end is a warning; within 0.2 s of a cut a note ("Mira's take runs 4.2 s; sc01_sh020 is 3.0 s"). On the Board (and `GET /continuity/`) and the character's Dialogue panel. Backend tests on synthetic takes and sheets. No deploy needed (restart the backend).
 - 2026-12-27 · `59c947b` · **Review page: a motion issue takes you to its frame.** On the Review page (walk and tests) and a change's test videos, each issue's frame, each foot's worst slide and each joint's biggest jump is a link that seeks the video there and pauses; a strip under the video marks each issue (marigold dot when high) with the playhead. Exact frame → seconds (every motion video is 24 fps from the checked range's first frame); Node tests. The change card's walk video gets no links (its first frame isn't recorded). No deploy needed (frontend only).
 - 2026-12-26 · `e84bf6c` · **Continuity: positions across a cut.** Within a scene, a character whose mark moves more than 0.5 m across the floor between consecutive shot files on the same set, while neither shot keys anything that could walk them there, is noted ("Viktor's mark moves 1.2 m between sh010 and sh020"); on the Board and in `GET /continuity/`. Sheets don't yet say whether a clip moves the rig, so any unmuted clip spanning frames counts as a possible walk (a `moves` flag in `scene_sheet.py`, verified on Modal, would make it exact). Backend tests on synthetic sheets. No deploy needed (backend only; restart the backend).
