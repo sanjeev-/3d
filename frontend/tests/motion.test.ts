@@ -1,7 +1,7 @@
 // The motion check's labels and rows (src/motion.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkRange, footRows, frameTime, issueMarkers, jointLabel, jointRows, motionChanges, motionHeadline, timeFrame, type MotionCheck, type MotionIssue } from "../src/motion.ts";
+import { checkRange, footRows, frameTime, issueMarkers, jointLabel, jointRows, motionChanges, motionHeadline, motionSince, timeFrame, type MotionCheck, type MotionIssue } from "../src/motion.ts";
 
 const m: MotionCheck = {
   frames: [1, 109], ok: false, summary: "",
@@ -92,4 +92,30 @@ test("against the previous version: still there, new, fixed, and the numbers bef
   assert.equal(motionChanges(before, { skipped: "no rig" }), null);
   assert.equal(motionChanges(undefined, after), null);
   assert.deepEqual(motionChanges({ ...m, issues: [] }, { ...m, issues: [] })!.counts, { fixed: 0, still: 0, new: 0 });
+});
+
+test("motionChanges: the same case as the backend's twin (backend/tests/test_motion_changes.py)", () => {
+  const x = (kind: MotionIssue["kind"], joint: string, frame: number): MotionIssue =>
+    ({ kind, joint, frame, value: 1, unit: "mm", severity: "high", text: `${joint} ${kind} at frame ${frame}` });
+  const before = { frames: [1, 96] as [number, number], issues: [x("foot_slide", "L ankle", 40), x("foot_slide", "L ankle", 80), x("joint_pop", "R knee", 12)] };
+  const after = { frames: [1, 96] as [number, number], issues: [x("foot_slide", "L ankle", 78), x("ik_flip", "L knee", 50), x("foot_slide", "L ankle", 79)] };
+  const c = motionChanges(before, after)!;
+  assert.deepEqual(c.status, ["still", "new", "still"]);
+  assert.deepEqual(c.fixed.map((i) => i.frame), [12]);
+  assert.deepEqual(c.counts, { fixed: 1, still: 2, new: 1 });
+});
+
+test("motionSince says how a version's walk compares with the last version's", () => {
+  const counts = (fixed: number, still: number, n: number) => ({ fixed, still, new: n });
+  assert.equal(motionSince({ skipped: null, issues: 2, counts: null }), "2 motion issues");
+  assert.equal(motionSince({ skipped: null, issues: 2, counts: counts(1, 1, 1) }), "2 motion issues · 1 fixed, 1 new since the last version");
+  assert.equal(motionSince({ skipped: null, issues: 1, counts: counts(0, 1, 0) }), "1 motion issue · still there since the last version");
+  assert.equal(motionSince({ skipped: null, issues: 3, counts: counts(0, 3, 0) }), "3 motion issues · all still there since the last version");
+  assert.equal(motionSince({ skipped: null, issues: 0, counts: counts(2, 0, 0) }), "Clean · 2 fixed since the last version");
+  assert.equal(motionSince({ skipped: null, issues: 0, counts: counts(0, 0, 0) }), "Clean, as in the last version");
+  assert.equal(motionSince({ skipped: null, issues: 0, counts: null }), "Clean");
+  assert.equal(motionSince({ skipped: "no rig", issues: 0, counts: null }), "Not measured: no rig");
+  assert.equal(motionSince({ skipped: null, issues: 2, counts: counts(0, 1, 1) }, "Walk"), "Walk: 2 issues · 1 new since the last version");
+  assert.equal(motionSince({ skipped: null, issues: 0, counts: null }, "Turn test"), "Turn test: clean");
+  assert.equal(motionSince({ skipped: "no keys", issues: 0, counts: null }, "Walk"), "Walk not measured: no keys");
 });

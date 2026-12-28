@@ -34,7 +34,7 @@ def test_activity_since_yesterday(setup, store):
                                "at": d["approvals"][0]["at"]}]
     assert [w["type"] for w in d["work"]] == ["agent.character"] and d["work"][0]["waiting"] and d["waiting_approval"] == 1
     assert d["renders"][0]["shot"] == "sh010" and d["renders"][0]["status"] == "done"
-    assert d["counts"] == {"revisions": 1, "approvals": 1, "renders": 1, "work": 1, "imports": 0}
+    assert d["counts"] == {"revisions": 1, "approvals": 1, "renders": 1, "work": 1, "imports": 0, "reviews": 0}
     week = c.get("/api/projects/poc/activity/?hours=168").json()
     assert week["counts"]["revisions"] == 2 and week["counts"]["work"] == 2
     assert c.get("/api/projects/poc/activity/?hours=abc").status_code == 400

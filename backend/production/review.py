@@ -9,6 +9,7 @@ from dolly_core.config import store_from_env
 from projects.revisions import commit, files_at
 
 from .models import Review
+from .motion_changes import current_walk
 
 
 def blend_of(target: str) -> str:
@@ -175,7 +176,7 @@ def status_of(project, target, current: str | None, approved_hash: str | None = 
     return {"latest_verdict": latest.ai["verdict"] if latest else None, "latest_review": latest.id if latest else None,
             "current_verdict": cur.ai["verdict"] if cur else None, "reviewed_current": cur is not None,
             "approved_current": bool(current) and current == approved_hash, "reviews": len(done),
-            "waiting": _waiting(project, target)}
+            "waiting": _waiting(project, target), "walk_motion": current_walk(project, target, current)}
 
 
 def _waiting(project, target) -> dict | None:

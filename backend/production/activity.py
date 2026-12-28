@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 
+from django.db.models import Q
 from django.utils import timezone
 
 from changes.models import ChangesetItem
@@ -11,6 +12,8 @@ from jobs.models import Job
 from screenplay.models import ScreenplayImport, ScriptFix
 
 from .models import Render, Review, ShotApproval, ShotNote
+from .motion_changes import finished_at, review_motion
+from .review import name_of
 
 WORK = ("agent.", "review.", "character.", "script.", "shot.")          # jobs that do work for you (not previews or plumbing)
 LABEL = {"agent.character": "Agent: character", "agent.setting": "Agent: set", "agent.shot": "Agent: shot",
@@ -57,7 +60,26 @@ def since(p, start: dt.datetime, end: dt.datetime | None = None) -> dict:
     imports = [{"id": i.id, "source": i.source, "at": i.created, "summary": i.summary,
                 "by": i.created_by.username if i.created_by else None}
                for i in ScreenplayImport.objects.filter(project=p, created__gte=start, created__lte=end).select_related("created_by")]
+    reviews = reviews_since(p, start, end)
     return {"since": start, "until": end, "revisions": revisions, "approvals": approvals, "renders": renders,
-            "work": work, "imports": imports, "waiting_approval": waiting,
+            "work": work, "imports": imports, "reviews": reviews, "waiting_approval": waiting,
             "counts": {"revisions": len(revisions), "approvals": len(approvals), "renders": len(renders), "work": len(work),
-                       "imports": len(imports)}}
+                       "imports": len(imports), "reviews": len(reviews)}}
+
+
+def reviews_since(p, start: dt.datetime, end: dt.datetime) -> list[dict]:
+    """Each review whose renders came back in the window and measured motion: its walk's (and tests') motion check
+    against the previous version's review (fixed / still there / new), newest first."""
+    qs = (Review.objects.filter(project=p).filter(Q(render_job__finished__gte=start, render_job__finished__lte=end)
+                                                  | Q(render_job__isnull=True, created__gte=start, created__lte=end))
+          .select_related("render_job", "item").order_by("-created", "-id"))
+    out = []
+    for r in qs:
+        motion = review_motion(r)
+        if not motion:
+            continue
+        out.append({"review": r.id, "target": r.target, "name": name_of(r.target), "at": finished_at(r),
+                    "verdict": (r.ai or {}).get("verdict"), "proposal": r.item_id is not None,
+                    "proposal_state": r.item.state if r.item_id else None, "motion": motion})
+    out.sort(key=lambda x: x["at"], reverse=True)
+    return out

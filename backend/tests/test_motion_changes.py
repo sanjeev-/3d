@@ -1,0 +1,98 @@
+"""The motion check across versions: in What changed and on Style's base-model cards (production.motion_changes)."""
+import datetime as dt
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
+
+from jobs.models import Job
+from production.models import Review
+from production.motion_changes import motion_changes
+
+from .test_production import setup, spawned, store  # noqa: F401  (fixtures)
+from .test_scenes import ev
+from jobs.services import apply_event
+
+
+def issue(kind, joint, frame, text=None):
+    return {"kind": kind, "joint": joint, "frame": frame, "value": 1, "unit": "mm", "severity": "high",
+            "text": text or f"{joint} {kind} at frame {frame}"}
+
+
+def check(*issues, skipped=None):
+    if skipped:
+        return {"skipped": skipped}
+    return {"frames": [1, 96], "ok": not issues, "issues": list(issues), "issue_count": len(issues), "feet": {}, "joints": {}}
+
+
+def test_matching_is_the_twin_of_motion_ts():
+    # the same case as frontend/tests/motion.test.ts "motionChanges": nearest in frames, one for one, by kind and joint
+    before = check(issue("foot_slide", "L ankle", 40), issue("foot_slide", "L ankle", 80), issue("joint_pop", "R knee", 12))
+    after = check(issue("foot_slide", "L ankle", 78), issue("ik_flip", "L knee", 50), issue("foot_slide", "L ankle", 79))
+    ch = motion_changes(before, after)
+    assert ch["status"] == ["still", "new", "still"]
+    assert [x["frame"] for x in ch["fixed"]] == [12] and ch["counts"] == {"fixed": 1, "still": 2, "new": 1}
+    assert motion_changes(None, after) is None and motion_changes(before, check(skipped="no rig")) is None
+    assert motion_changes(check(), check())["counts"] == {"fixed": 0, "still": 0, "new": 0}
+
+
+def _review(c, store, motion, tests=None, verdict="close"):
+    """Request a review of the current version and bring back its renders (with ``motion``) and AI verdict."""
+    rid = c.post("/api/projects/poc/reviews/", {"target": "style/base/adult"}, format="json").json()["reviews"][0]["id"]
+    job = Job.objects.filter(type="review.render").latest("created")
+    data = {"stills": {"turntable": [store.put_bytes(b"t")]}, "expressions": {}}
+    if motion is not None:
+        data["motion"] = motion
+    if tests:
+        data["tests"] = tests
+    apply_event(ev(job, 1, "done", **data))
+    Job.objects.filter(pk=job.pk).update(finished=timezone.now())
+    ai = Job.objects.filter(type="review.ai").latest("created")
+    apply_event(ev(ai, 1, "done", verdict=verdict, summary="", scores={"motion": 5}, strengths=[], issues=[]))
+    return rid
+
+
+def test_what_changed_and_style_card(setup, spawned, store):
+    c, p, _ = setup
+    up = lambda body: c.post("/api/projects/poc/style/base/", {"type": "adult", "file": SimpleUploadedFile("b.blend", body)})
+    card = lambda: c.get("/api/projects/poc/style/").json()["base_models"][0]["review"]["walk_motion"]
+    up(b"BLENDER v1")
+    _review(c, store, None)                                         # measured nothing: not listed, no card line
+    assert c.get("/api/projects/poc/activity/").json()["reviews"] == [] and card() is None
+
+    first = _review(c, store, check(issue("foot_slide", "L ankle", 40, "left foot slides 14 mm"), issue("joint_pop", "R knee", 12)))
+    rows = c.get("/api/projects/poc/activity/").json()["reviews"]   # none before: issues, nothing to compare with
+    assert [r["review"] for r in rows] == [first]
+    walk = rows[0]["motion"][0]
+    assert walk["key"] == "walk" and walk["issues"] == 2 and walk["against"] is None and walk["counts"] is None
+    assert rows[0]["name"] == "Adult (base model)" and rows[0]["verdict"] == "close"
+    assert card()["issues"] == 2 and card()["counts"] is None
+
+    up(b"BLENDER v2")                                               # fewer: the pop fixed, the slide still there
+    fewer = _review(c, store, check(issue("foot_slide", "L ankle", 42)),
+                    tests={"turn": {"label": "Turn in place", "motion": check(skipped="no rig")}})
+    rows = c.get("/api/projects/poc/activity/").json()["reviews"]
+    assert [r["review"] for r in rows] == [fewer, first]
+    walk, turn = rows[0]["motion"]
+    assert walk["against"] == first and walk["counts"] == {"fixed": 1, "still": 1, "new": 0} and walk["fixed"] == ["R knee joint_pop at frame 12"]
+    assert turn["key"] == "test_turn" and turn["label"] == "Turn in place test" and turn["skipped"] == "no rig" and turn["counts"] is None
+    w = card()
+    assert w["review"] == fewer and w["issues"] == 1 and w["counts"]["fixed"] == 1
+
+    up(b"BLENDER v3")                                               # more: two new
+    more = _review(c, store, check(issue("foot_slide", "L ankle", 41), issue("ik_flip", "L knee", 50, "left knee flips"),
+                                   issue("hand_in_body", "L wrist", 60)))
+    walk = c.get("/api/projects/poc/activity/").json()["reviews"][0]["motion"][0]
+    assert walk["against"] == fewer and walk["counts"] == {"fixed": 0, "still": 1, "new": 2} and walk["new"][0] == "left knee flips"
+    assert card()["review"] == more and card()["counts"]["new"] == 2
+
+    up(b"BLENDER v4")                                               # skipped: measured nothing to compare
+    _review(c, store, check(skipped="the walk has no keys"))
+    walk = c.get("/api/projects/poc/activity/").json()["reviews"][0]["motion"][0]
+    assert walk["skipped"] and walk["issues"] == 0 and walk["counts"] is None
+    assert card()["skipped"] and card()["counts"] is None
+
+    old = timezone.now() - dt.timedelta(days=3)                     # out of the window: only in the week's
+    Job.objects.filter(type="review.render").update(finished=old)
+    assert c.get("/api/projects/poc/activity/").json()["counts"]["reviews"] == 0
+    assert c.get("/api/projects/poc/activity/?hours=168").json()["counts"]["reviews"] == 4
+    assert Review.objects.count() == 5

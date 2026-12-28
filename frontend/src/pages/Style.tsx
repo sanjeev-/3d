@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, blobUrl, upload, VERDICT, type Verdict } from "../api";
 import { useJobStream } from "../useJobStream";
 import OpenInBlender from "../OpenInBlender";
+import { motionSince, type MotionRow } from "../motion";
 
 type Swatch = { name: string; hex: string };
 export type StyleSettings = { animate_on_twos: boolean; variable_line_thickness: boolean };
@@ -13,7 +14,9 @@ type StyleData = {
     settings: StyleSettings };
   guide: string;
   base_models: { type: string; path: string; hash: string; preview: string | null; previewing: boolean; characters: string[];
-    review: { latest_verdict: Verdict | null; latest_review: number | null; current_verdict: Verdict | null; reviewed_current: boolean; approved_current: boolean; reviews: number; waiting?: { created: string; summary: string } | null } }[];
+    review: { latest_verdict: Verdict | null; latest_review: number | null; current_verdict: Verdict | null; reviewed_current: boolean; approved_current: boolean; reviews: number; waiting?: { created: string; summary: string } | null;
+              /** The current version's walk, measured in its latest review, against the previous version's. */
+              walk_motion?: (MotionRow & { review: number }) | null } }[];
   refs: { name: string; path: string; hash: string }[];
   clone_sources: { slug: string; title: string }[];
 };
@@ -165,6 +168,9 @@ function BaseStatus({ r }: { r: StyleData["base_models"][number]["review"] }) {
         : <span className="chip mist">{r.reviewed_current ? "Not approved" : "This version not reviewed"}</span>}
       <span className="muted">{r.reviewed_current ? `Verdict: ${VERDICT[r.current_verdict!]}` : `Last review: ${VERDICT[r.latest_verdict!]}`}</span>
     </span>
+    {r.walk_motion && <span className="muted" style={{ fontSize: 13, display: "block", marginTop: 4 }}
+      title={[...r.walk_motion.fixed.map((t) => `Fixed: ${t}`), ...r.walk_motion.new.map((t) => `New: ${t}`)].join("\n") || r.walk_motion.headline || undefined}>
+      Walk · {motionSince(r.walk_motion)}</span>}
     {latest}
     </span>
   );

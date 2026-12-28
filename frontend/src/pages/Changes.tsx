@@ -2,23 +2,35 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, blobUrl } from "../api";
 import { TakeCircle } from "../doodles";
+import { motionSince, type MotionRow } from "../motion";
 import { stamp } from "../time";
 
 type At = { at: string };
 type Activity = {
   hours: number; since: string; until: string; waiting_approval: number;
-  counts: { revisions: number; approvals: number; renders: number; work: number; imports: number };
+  counts: { revisions: number; approvals: number; renders: number; work: number; imports: number; reviews: number };
   revisions: (At & { number: number; message: string; author: string; files: number; by_agent: boolean })[];
   approvals: (At & { kind: "change" | "look" | "script_fix" | "shot" | "note"; what: string; target: string; state: string; by: string | null })[];
   renders: (At & { id: number; shot: string; quality: string; poster: string | null; status: string })[];
   work: (At & { id: string; type: string; label: string; target: string; status: string; message: string; error: string; cost_usd: string; waiting: boolean })[];
   imports: (At & { id: number; source: string; summary: Record<string, number>; by: string | null })[];
+  /** Finished reviews that measured motion: the walk's and each test's check against the previous version's review. */
+  reviews: (At & { review: number; target: string; name: string; verdict: string | null; proposal: boolean;
+                   proposal_state: string | null; motion: MotionRow[] })[];
 };
 const WINDOWS: [number, string][] = [[24, "Since yesterday"], [72, "3 days"], [168, "7 days"]];
 const STATE: Record<string, string> = { approved: "Approved", rejected: "Rejected", conflict: "Conflict", withdrawn: "Approved, then withdrawn", open: "Open", resolved: "Resolved" };
 const COUNT_WORDS: [keyof Activity["counts"], string][] = [
-  ["revisions", "revision"], ["approvals", "decision"], ["renders", "render"], ["work", "agent or review job"], ["imports", "script import"],
+  ["revisions", "revision"], ["approvals", "decision"], ["renders", "render"], ["work", "agent or review job"], ["reviews", "review"],
+  ["imports", "script import"],
 ];
+
+/** A review's page: the base model's or character's Review page. */
+function reviewLink(t: string): string {
+  if (t.startsWith("style/base/")) return `../${t}`;
+  if (t.startsWith("characters/")) return `../${t}/review`;
+  return targetLink(t);
+}
 
 function targetLink(t: string): string {
   if (t.startsWith("characters/") || t.startsWith("scenes/")) return `../${t}`;
@@ -71,6 +83,16 @@ export default function Changes() {
         {d.work.length > 0 && <Section title="Agent and review work">
           {d.work.map((w) => <Row key={w.id} at={w.at} main={`${w.label} · ${w.target}`} to={targetLink(w.target)} mark={w.waiting}
             sub={`${w.waiting ? "Waiting for your approval" : w.status}${w.error ? `: ${w.error}` : w.message ? ` · ${w.message}` : ""}${Number(w.cost_usd) ? ` · $${Number(w.cost_usd).toFixed(2)}` : ""}`} />)}
+        </Section>}
+        {d.reviews?.length > 0 && <Section title="Reviews: the motion check">
+          {d.reviews.map((r) => {
+            const changed = r.motion.flatMap((m) => [...m.fixed.map((t) => `fixed: ${t}`), ...m.new.map((t) => `new: ${t}`)]);
+            return <Row key={r.review} at={r.at} to={reviewLink(r.target)} mark={r.motion.some((m) => (m.counts?.new ?? 0) > 0)}
+              main={`${r.name}${r.proposal ? " · a proposed version" : ""} · ${r.motion.map((m) => motionSince(m, m.label)).join(" · ")}`}
+              sub={(changed.length ? changed.slice(0, 3).join(" · ") + (changed.length > 3 ? ` · and ${changed.length - 3} more` : "")
+                : r.motion.some((m) => m.counts) ? "no change in what the check finds" : "the first measured version: nothing to compare with")
+                + (r.proposal && r.proposal_state ? ` · ${r.proposal_state === "pending" ? "waiting for you" : r.proposal_state}` : "")} />;
+          })}
         </Section>}
         {d.renders.length > 0 && <Section title="Renders">
           <div className="changes-renders">

@@ -126,3 +126,24 @@ export function motionChanges(before: MotionCheck | undefined, after: MotionChec
   return { status, fixed, counts: { fixed: fixed.length, still: status.filter((s) => s === "still").length, new: status.filter((s) => s === "new").length },
            slide: pick(before.feet, (f) => f.max_slide_mm), jump: pick(before.joints, (j) => j.max_jump_deg) };
 }
+
+/** One measured motion of a review against the previous version's (backend production.motion_changes.review_motion):
+ *  in What changed and on Style's base-model cards. ``counts`` is null when there was nothing to compare with. */
+export type MotionRow = {
+  key: string; label: string; skipped: string | null; issues: number; headline: string;
+  against: number | null; against_created: string | null;
+  counts: MotionChanges["counts"] | null; fixed: string[]; new: string[];
+};
+
+/** "2 motion issues · 1 fixed, 1 new since the last version" / "Clean · 2 fixed since the last version" /
+ *  "Not measured: no rig". ``what`` names the motion ("Walk: 2 issues"); without it, "motion issues". */
+export function motionSince(r: Pick<MotionRow, "skipped" | "issues" | "counts">, what = ""): string {
+  if (r.skipped) return `${what ? `${what} not` : "Not"} measured: ${r.skipped}`;
+  const n = r.issues;
+  const head = n ? `${what ? `${what}: ` : ""}${n} ${what ? "" : "motion "}issue${n === 1 ? "" : "s"}` : `${what ? `${what}: c` : "C"}lean`;
+  const c = r.counts;
+  if (!c) return head;
+  const parts = [c.fixed && `${c.fixed} fixed`, c.new && `${c.new} new`].filter(Boolean);
+  if (parts.length) return `${head} · ${parts.join(", ")} since the last version`;
+  return n ? `${head} · ${n === 1 ? "still there" : "all still there"} since the last version` : `${head}, as in the last version`;
+}
