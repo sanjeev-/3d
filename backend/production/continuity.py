@@ -9,6 +9,8 @@ is a creative judgement; each issue says what differs and where.
 - time of day: the scene heading says one time and the set file a shot links is named for another (e.g. the heading
   says NIGHT, the shot links lounge_day.blend). Dolly can only tell when a set file's name says its time.
 - screen direction, positions: see crossings() and mark_moves();
+- eyelines: see eyelines(): the line between two characters crossed when one (or both) of them is off screen, so a
+  look toward the other flips sides across a cut;
 - props: a local object (not the set's own, not a floor) that moves more than PROP_MOVED between consecutive shots on
   the same set, or that is in the shots either side of one but not in it;
 - dialogue timing: a recorded take that runs longer than its shot, past a cut, or within 0.2 s of one (timing.py).
@@ -16,6 +18,7 @@ is a creative judgement; each issue says what differs and where.
 from __future__ import annotations
 
 import json
+import math
 import re
 
 from dolly_core.camera import project
@@ -201,6 +204,66 @@ def crossings(a: tuple, b: tuple) -> list[dict]:
     return out
 
 
+IN_LINE = 0.2           # |sideways| / distance below this: the two stand nearly in line with the lens, no side to read
+
+
+def sideways(sheet: dict, cam: dict, canon) -> tuple[dict, set]:
+    """({character: camera-space x of its chest, metres to the right of the lens's axis}, {characters in frame}) for
+    every character with a mark, in frame or not: where one would have to look, across the frame, to see another."""
+    from dolly_core.camera import euler_matrix
+    import numpy as np
+    res = sheet.get("resolution") or (1920, 804)
+    cam = {"sensor_width": 36.0, "lens": 50.0, **cam}
+    m = euler_matrix(cam["rotation_euler"])
+    side, seen = {}, set()
+    for c in sheet.get("characters") or []:
+        mk = c.get("mark")
+        if not mk:
+            continue
+        pt = [mk[0], mk[1], mk[2] + CHEST]
+        local = m.T @ (np.asarray(pt, float) - np.asarray(cam["location"], float))
+        name = canon(c["name"])
+        side[name] = (float(local[0]), float(local[2]))
+        x, _ = project(pt, cam, res)
+        if abs(x) <= EDGE:
+            seen.add(name)
+    return side, seen
+
+
+def eyelines(a: tuple, b: tuple) -> list[dict]:
+    """Across a cut from set-up a to set-up b, each (label, (sideways, in frame)): two characters in both files, at
+    least one of them in frame each time and not both in frame both times (that's crossings()), whose look toward
+    each other flips sides of frame: a close-up of Mira looking screen right at Viktor, then one looking screen left."""
+    (la, (sa, fa)), (lb, (sb, fb)) = a, b
+    both = sorted(set(sa) & set(sb))
+    side = lambda d: "left" if d < 0 else "right"
+    out = []
+    for i, m in enumerate(both):
+        for n in both[i + 1:]:
+            if not ({m, n} & fa and {m, n} & fb) or {m, n} <= (fa & fb):
+                continue
+            look = []                                 # m -> n, sideways in each set-up, relative to their distance
+            for sd in (sa, sb):
+                (xm, zm), (xn, zn) = sd[m], sd[n]
+                dist = math.hypot(xn - xm, zn - zm)
+                look.append((xn - xm) / dist if dist > 1e-6 else 0.0)
+            da, db = look
+            if abs(da) < IN_LINE or abs(db) < IN_LINE or (da > 0) == (db > 0):
+                continue
+            x = m if m in fa else n                     # who we see looking, in each set-up
+            y = m if m in fb else n
+            ox, oy = (n if x == m else m), (n if y == m else m)
+            dx, dy = (da if x == m else -da), (db if y == m else -db)
+            if x == y:
+                msg = (f"{x} looks screen {side(dx)} toward {ox} in {la} and screen {side(dy)} in {lb}: "
+                       f"the eyelines don't match (the camera crosses the line between them).")
+            else:
+                msg = (f"{x} looks screen {side(dx)} toward {ox} in {la}, and {y} looks screen {side(dy)} toward {oy} in {lb}: "
+                       f"looking at each other across a cut, they should look opposite ways (the camera crosses the line between them).")
+            out.append({"pair": [m, n], "message": msg})
+    return out
+
+
 def check(p, store, scene_filter: str | None = None) -> dict:
     imp = current_import(p)
     if not imp:
@@ -275,6 +338,16 @@ def check(p, store, scene_filter: str | None = None) -> dict:
         for (sa, la, xa), (sb, lb, xb) in zip(setups, setups[1:]):
             for x in crossings((la, xa), (lb, xb)):
                 issues.append({"kind": "screen_direction", "severity": "warning", "character": " and ".join(x["pair"]),
+                               "shots": [sa] if sa == sb else [sa, sb], "message": x["message"]})
+        # eyelines: the same line, crossed while one of the two is off screen (a close-up and its reverse)
+        looks = []
+        for slug in checked:
+            cams = camera_setups(sheets[slug])
+            for cam in cams:
+                looks.append((slug, f"{slug} ({cam['name']})" if len(cams) > 1 else slug, sideways(sheets[slug], cam, canon)))
+        for (sa, la, xa), (sb, lb, xb) in zip(looks, looks[1:]):
+            for x in eyelines((la, xa), (lb, xb)):
+                issues.append({"kind": "eyeline", "severity": "note", "character": " and ".join(x["pair"]),
                                "shots": [sa] if sa == sb else [sa, sb], "message": x["message"]})
         # positions: a mark that moves between consecutive shots on the same set, with nothing keyed to explain it
         named = {slug: dict(sheets[slug], characters=[dict(c, name=canon(c["name"])) for c in sheets[slug].get("characters") or []])

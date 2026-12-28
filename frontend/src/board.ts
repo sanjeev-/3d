@@ -1,6 +1,6 @@
 /** The review board's per-shot rollups (pages/Board.tsx): continuity by shot, and what needs the filmmaker. Pure. */
 export type ContinuityIssue = {
-  kind: "wardrobe" | "missing" | "gap" | "time_of_day" | "screen_direction" | "position" | "prop" | "dialogue_timing";
+  kind: "wardrobe" | "missing" | "gap" | "time_of_day" | "screen_direction" | "eyeline" | "position" | "prop" | "dialogue_timing";
   severity: "warning" | "note"; character: string | null; shots: string[]; message: string;
 };
 export type ShotContinuity = { warnings: number; notes: number; issues: ContinuityIssue[] };

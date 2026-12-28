@@ -268,3 +268,69 @@ def test_props_across_a_scenes_shots(scene1, store):
     sc = next(s for s in c.get("/api/projects/poc/continuity/").json()["scenes"] if s["id"] == sid)
     props = [(i["prop"], i["shots"], i["severity"]) for i in sc["issues"] if i["kind"] == "prop"]
     assert props == [("Cup", ["sc01_sh010", "sc01_sh020"], "note"), ("Cup", ["sc01_sh020", "sc01_sh030", "sc01_sh040"], "note")], sc["issues"]
+
+
+# ---------- eyelines ----------
+from production.continuity import eyelines, sideways  # noqa: E402
+
+
+def cu(name, at, on):
+    """A close-up camera at ``at`` on the character standing at ``on``."""
+    return {"name": name, "location": at, "rotation_euler": look_at_euler(at, [on[0], on[1], 1.3]), "lens": 85.0,
+            "sensor_width": 36.0, "active": True}
+
+
+MIRA_CU, MIRA_CU_BEHIND = cu("CU_M", [-0.4, -2.2, 1.5], MIRA_AT), cu("CU_M2", [-0.4, 2.2, 1.5], MIRA_AT)
+VIKTOR_CU, VIKTOR_CU_BEHIND = cu("CU_V", [0.4, -2.2, 1.5], VIKTOR_AT), cu("CU_V2", [0.4, 2.2, 1.5], VIKTOR_AT)
+
+
+def test_who_looks_which_way_from_a_close_up():
+    canon = lambda n: n
+    s = two_shot()
+    side, seen = sideways(s, MIRA_CU, canon)
+    assert seen == {"Mira"} and side["Viktor"][0] < side["Mira"][0]       # Viktor off screen, to Mira's left on screen
+    side, seen = sideways(s, VIKTOR_CU, canon)
+    assert seen == {"Viktor"} and side["Mira"][0] > side["Viktor"][0]
+
+
+def test_eyelines_across_a_cut():
+    canon = lambda n: n
+    s = two_shot()
+    look = lambda c: (c["name"], sideways(s, c, canon))
+    assert eyelines(look(MIRA_CU), look(VIKTOR_CU)) == []                 # a reverse from the same side: opposite looks
+    same = eyelines(look(MIRA_CU), look(MIRA_CU_BEHIND))
+    assert same == [{"pair": ["Mira", "Viktor"], "message": "Mira looks screen left toward Viktor in CU_M and screen right in CU_M2: "
+                     "the eyelines don't match (the camera crosses the line between them)."}]
+    rev = eyelines(look(MIRA_CU), look(VIKTOR_CU_BEHIND))
+    assert len(rev) == 1 and rev[0]["message"] == (
+        "Mira looks screen left toward Viktor in CU_M, and Viktor looks screen left toward Mira in CU_V2: looking at each "
+        "other across a cut, they should look opposite ways (the camera crosses the line between them).")
+    assert eyelines(look(FRONT), look(BEHIND)) == []                      # both in frame both times: screen direction's
+    assert eyelines(look(FRONT), look(MIRA_CU_BEHIND))                    # a two-shot, then a crossed close-up
+    lined = two_shot(chars=[dict(LINKED, mark=[1, -1, 0]), {"name": "Mira", "mark": MIRA_AT}])   # Viktor behind the lens's line
+    lk = lambda c: (c["name"], sideways(lined, c, canon))
+    assert eyelines(lk(MIRA_CU), lk(MIRA_CU_BEHIND)) == []
+    away = cu("AWAY", [0, -6, 1.5], [8, 0])                               # neither in frame: nothing to read
+    assert eyelines(look(away), look(MIRA_CU_BEHIND)) == []
+
+
+def test_eyelines_across_a_scenes_shots(scene1, store):
+    c, p, sid = scene1
+    p.refresh_from_db()
+    files = files_at(p)
+    sheets = {"sc01_sh010": two_shot(MIRA_CU), "sc01_sh020": two_shot(VIKTOR_CU), "sc01_sh030": two_shot(MIRA_CU_BEHIND)}
+    for i, slug in enumerate(sheets):
+        Shot.objects.create(project=p, scene_id=sid, order=i, slug=slug, start=i * 2, end=i * 2 + 1, text_hash="x", status="approved")
+        files[f"scenes/{slug}/{slug}.blend"] = store.put_bytes(slug.encode())
+    commit(p, files, "shots", "t", expected_parent=p.head_revision, store=store)
+    p.refresh_from_db()
+    files = files_at(p)
+    for slug, sheet in sheets.items():
+        DerivedFile.objects.create(project=p, source_hash=scene_source(scene_inputs(files, slug)), kind="sheet",
+                                   blob=store.put_bytes(json.dumps(sheet).encode()))
+    sc = next(s for s in c.get("/api/projects/poc/continuity/").json()["scenes"] if s["id"] == sid)
+    ey = [i for i in sc["issues"] if i["kind"] == "eyeline"]
+    assert len(ey) == 1, sc["issues"]                                     # sh010 → sh020 matches; sh020 → sh030 doesn't
+    assert ey[0]["shots"] == ["sc01_sh020", "sc01_sh030"] and ey[0]["severity"] == "note"
+    assert ey[0]["message"].startswith("Viktor looks screen right toward Mira in sc01_sh020, and Mira looks screen right toward Viktor in sc01_sh030")
+    assert not [i for i in sc["issues"] if i["kind"] == "screen_direction"]
