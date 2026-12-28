@@ -1345,6 +1345,14 @@ def activity(request, slug):
 
 
 @api_view(["GET"])
+def waiting_for_you(request, slug):
+    """Everything waiting for the filmmaker's answer (production.waiting): changes to review, proposed start frames,
+    proposed shots, characters and sets the script needs, open notes. Read-only."""
+    from .waiting import waiting
+    return Response(waiting(project_for(request, slug)))
+
+
+@api_view(["GET"])
 def continuity(request, slug):
     """Continuity issues across each scene's shots (?scene=<id> for one): wardrobe, presence, time of day, screen direction,
     positions, props, dialogue timing. Report only."""

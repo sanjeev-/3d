@@ -68,6 +68,7 @@ urlpatterns = [
     path("api/projects/<slug:slug>/versions/preview/", prod.version_preview),
     path("api/projects/<slug:slug>/board/", prod.review_board),
     path("api/projects/<slug:slug>/activity/", prod.activity),
+    path("api/projects/<slug:slug>/waiting/", prod.waiting_for_you),
     path("api/projects/<slug:slug>/continuity/", prod.continuity),
     path("api/projects/<slug:slug>/references/", prod.references),
     path("api/projects/<slug:slug>/references/<int:ref_id>/", prod.reference_retire),

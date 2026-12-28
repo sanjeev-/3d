@@ -18,12 +18,24 @@ type Activity = {
   reviews: (At & { review: number; target: string; name: string; verdict: string | null; proposal: boolean;
                    proposal_state: string | null; motion: MotionRow[] })[];
 };
+/** Everything waiting for your answer (backend production.waiting), whatever the window. */
+type Waiting = { total: number; counts: Record<string, number>;
+  rows: { kind: "changes" | "dialogue" | "shots" | "script" | "notes"; target: string; count: number; at: string | null; text: string; what: string }[] };
+const WAITING_LABEL: Record<Waiting["rows"][number]["kind"], string> = {
+  changes: "Changes", dialogue: "Dialogue timing", shots: "Shots", script: "From the script", notes: "Notes" };
 const WINDOWS: [number, string][] = [[24, "Since yesterday"], [72, "3 days"], [168, "7 days"]];
 const STATE: Record<string, string> = { approved: "Approved", rejected: "Rejected", conflict: "Conflict", withdrawn: "Approved, then withdrawn", open: "Open", resolved: "Resolved" };
 const COUNT_WORDS: [keyof Activity["counts"], string][] = [
   ["revisions", "revision"], ["approvals", "decision"], ["renders", "render"], ["work", "agent or review job"], ["reviews", "review"],
   ["imports", "script import"],
 ];
+
+/** Where a waiting row is decided. */
+function waitingLink(r: Waiting["rows"][number]): string {
+  if (r.kind === "script") return `../${r.target}`;                       // characters | sets
+  if (r.kind === "shots") return `../${r.target}`;                        // scenes/script/<scene>
+  return targetLink(r.target);
+}
 
 /** A review's page: the base model's or character's Review page. */
 function reviewLink(t: string): string {
@@ -46,6 +58,7 @@ export default function Changes() {
   const [params, setParams] = useSearchParams();
   const hours = Number(params.get("hours") ?? 24);
   const q = useQuery({ queryKey: ["activity", slug, hours], queryFn: () => api<Activity>(`/projects/${slug}/activity/?hours=${hours}`), refetchInterval: 60_000 });
+  const w = useQuery({ queryKey: ["waiting", slug], queryFn: () => api<Waiting>(`/projects/${slug}/waiting/`), refetchInterval: 60_000 });
   const d = q.data;
   const summary = d ? COUNT_WORDS.filter(([k]) => d.counts[k]).map(([k, w]) => `${d.counts[k]} ${w}${d.counts[k] === 1 ? "" : "s"}`).join(" · ") : "";
   return (
@@ -65,8 +78,22 @@ export default function Changes() {
         {d && <span className="mono">since {stamp(d.since)}</span>}
       </div>
       {q.isError && <p className="error">{(q.error as Error).message}</p>}
+      {w.data && w.data.total > 0 && <section style={{ marginBottom: 8 }}>
+        <div className="section-head" style={{ marginBottom: 8 }}><h3>Waiting for you</h3>
+          <span className="mono">{w.data.total} to decide · Dolly proposes, you approve</span></div>
+        {w.data.rows.map((r, i) => (
+          <div key={i} className="changes-row">
+            <span className="mono changes-at">{WAITING_LABEL[r.kind].toUpperCase()}</span>
+            <Link to={waitingLink(r)} className="changes-body">
+              <span className="changes-main"><span className="dot" />{r.text}</span>
+              {r.what && <span className="muted" style={{ fontSize: 13 }}>{r.what}</span>}
+            </Link>
+          </div>
+        ))}
+      </section>}
+      {w.data && w.data.total === 0 && <p className="muted" style={{ marginTop: 0 }}>Nothing is waiting for you: no changes, proposals or open notes.</p>}
       {d && <>
-        <p style={{ marginTop: 0 }}>
+        <p style={{ marginTop: w.data?.total ? 32 : 0 }}>
           {summary || <span className="muted">Nothing changed in this window.</span>}
           {d.waiting_approval > 0 && <> · <Link to="../jobs">{d.waiting_approval} job{d.waiting_approval === 1 ? "" : "s"} waiting for your approval</Link></>}
         </p>
