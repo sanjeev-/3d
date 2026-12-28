@@ -319,6 +319,10 @@ a.changes-body:hover .changes-main { text-decoration: underline; text-decoration
 .changes-renders { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 18px; }
 .changes-render { display: flex; flex-direction: column; gap: 4px; color: inherit; text-decoration: none; }
 .section-head + .changes-row { border-top: 0; }
+.changes-scenes { list-style: none; margin: -4px 0 10px 166px; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.changes-scenes li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.changes-scenes .mono { font-size: 11px; min-width: 64px; }
+@media (max-width: 720px) { .changes-scenes { margin-left: 0; } }
 
 /* budget meter (Meta): ink fill on a chalk track; over budget adds a dot and words, never colour alone */
 .budget-meter { height: 6px; border-radius: 3px; background: var(--mist); margin-top: 10px; overflow: hidden; }

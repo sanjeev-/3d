@@ -13,7 +13,9 @@ type Activity = {
   approvals: (At & { kind: "change" | "look" | "script_fix" | "shot" | "note"; what: string; target: string; state: string; by: string | null })[];
   renders: (At & { id: number; shot: string; quality: string; poster: string | null; status: string })[];
   work: (At & { id: string; type: string; label: string; target: string; status: string; message: string; error: string; cost_usd: string; waiting: boolean })[];
-  imports: (At & { id: number; source: string; summary: Record<string, number>; by: string | null })[];
+  imports: (At & { id: number; source: string; summary: Record<string, number>; by: string | null;
+    /** Scenes it added, changed or removed, and the shots whose lines a change touched. */
+    scenes?: { id: string; change: "added" | "changed" | "removed"; order: number; heading: string; moved: boolean; shots: string[] }[] })[];
   /** Finished reviews that measured motion: the walk's and each test's check against the previous version's review. */
   reviews: (At & { review: number; target: string; name: string; verdict: string | null; proposal: boolean;
                    proposal_state: string | null; motion: MotionRow[] })[];
@@ -100,7 +102,20 @@ export default function Changes() {
         {d.imports.length > 0 && <Section title="Script imports">
           {d.imports.map((i) => {
             const parts = (["added", "changed", "removed"] as const).filter((k) => i.summary[k]).map((k) => `${i.summary[k]} ${k}`);
-            return <Row key={i.id} at={i.at} main={`Imported ${i.source}`} to="../script" sub={parts.join(", ") || "no scene changes"} />;
+            return <div key={i.id}>
+              <Row at={i.at} main={`Imported ${i.source}`} to="../script" sub={parts.join(", ") || "no scene changes"} />
+              {(i.scenes ?? []).length > 0 && <ul className="changes-scenes">
+                {i.scenes!.map((sc) => (
+                  <li key={`${sc.change}-${sc.id}`}>
+                    <span className="mono">{sc.change.toUpperCase()}</span>
+                    {sc.change === "removed" ? <span>{sc.heading || "Untitled scene"}</span>
+                      : <Link to={`../scenes/script/${sc.id}`}>{sc.order + 1}. {sc.heading || "Untitled scene"}</Link>}
+                    {sc.shots.length > 0 && <span className="muted">{sc.change === "removed"
+                      ? `its shots ${sc.shots.join(", ")} no longer have a scene` : `lines changed in ${sc.shots.join(", ")}`}</span>}
+                    {sc.moved && <span className="muted">moved</span>}
+                  </li>))}
+              </ul>}
+            </div>;
           })}
         </Section>}
         {d.approvals.length > 0 && <Section title="Decisions">

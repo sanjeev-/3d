@@ -42,3 +42,29 @@ def test_activity_since_yesterday(setup, store):
     c.post("/api/projects/poc/screenplay/import/", {"source": "project"}, format="json")
     imp = c.get("/api/projects/poc/activity/").json()["imports"]
     assert len(imp) == 1 and imp[0]["source"].endswith(".scriv") and imp[0]["summary"]
+
+
+def test_a_script_import_says_which_scenes_and_shots_it_touched(setup, store):
+    from dolly_core.screenplay.model import Element as E, Scene, Screenplay
+    from dolly_core.shots import range_hash
+    from production.models import Shot
+    from screenplay.services import record_import
+    from .test_dialogue import script
+    c, p, u = setup
+    first = record_import(p, script(), revision=p.head_revision, origin="test", user=u)
+    sc1 = first.scenes.order_by("order").first()
+    els = [{"type": e.type, "text": e.text} for e in sc1.elements.order_by("order")]
+    for i, (a, b) in enumerate(((0, 6), (7, 10))):
+        Shot.objects.create(project=p, scene_id=sc1.dolly_id, order=i, slug=f"sh0{i + 1}0", start=a, end=b,
+                            text_hash=range_hash(els, a, b), status="approved")
+    old = script()
+    s1 = old.scenes[0]
+    s1.elements[-1] = E("dialogue", "Please, now.")                    # a line in sh020's range
+    new = Screenplay(title="T", scenes=[s1, Scene("INT. CAR - NIGHT", [E("scene_heading", "INT. CAR - NIGHT"), E("action", "Rain on the glass.")])])
+    record_import(p, new, revision=p.head_revision, origin="test", user=u)
+    imp = c.get("/api/projects/poc/activity/").json()["imports"]
+    assert len(imp) == 2 and imp[1]["scenes"] == []                    # the first import: nothing to compare with
+    sc = imp[0]["scenes"]
+    assert [(x["change"], x["heading"]) for x in sc] == [("changed", "INT. LOUNGE - NIGHT"), ("added", "INT. CAR - NIGHT"),
+                                                         ("removed", "EXT. STREET - DAY")]
+    assert sc[0]["shots"] == ["sh020"] and sc[1]["shots"] == [] and sc[2]["shots"] == []

@@ -11,7 +11,7 @@ from changes.models import ChangesetItem
 from jobs.models import Job
 from screenplay.models import ScreenplayImport, ScriptFix
 
-from .models import Render, Review, ShotApproval, ShotNote
+from .models import Render, Review, Shot, ShotApproval, ShotNote
 from .motion_changes import finished_at, review_motion
 from .review import name_of
 
@@ -58,13 +58,36 @@ def since(p, start: dt.datetime, end: dt.datetime | None = None) -> dict:
                          "waiting": j.status == Job.Status.WAITING_APPROVAL})
     waiting = Job.objects.filter(project=p, status=Job.Status.WAITING_APPROVAL).count()
     imports = [{"id": i.id, "source": i.source, "at": i.created, "summary": i.summary,
-                "by": i.created_by.username if i.created_by else None}
+                "by": i.created_by.username if i.created_by else None, "scenes": scene_changes(p, i)}
                for i in ScreenplayImport.objects.filter(project=p, created__gte=start, created__lte=end).select_related("created_by")]
     reviews = reviews_since(p, start, end)
     return {"since": start, "until": end, "revisions": revisions, "approvals": approvals, "renders": renders,
             "work": work, "imports": imports, "reviews": reviews, "waiting_approval": waiting,
             "counts": {"revisions": len(revisions), "approvals": len(approvals), "renders": len(renders), "work": len(work),
                        "imports": len(imports), "reviews": len(reviews)}}
+
+
+def scene_changes(p, imp) -> list[dict]:
+    """The scenes an import added, changed or removed (unchanged and first imports left out), in script order, each
+    changed scene with the shots whose lines it touched (their saved text no longer matches this import's)."""
+    from dolly_core.shots import range_hash
+    from .shots import elements_of
+    out = []
+    shots: dict[str, list] = {}
+    for sh in Shot.objects.filter(project=p).order_by("order"):
+        shots.setdefault(str(sh.scene_id), []).append(sh)
+    for sc in imp.scenes.exclude(change__in=["unchanged", "first"]).prefetch_related("elements").order_by("order"):
+        touched = []
+        if sc.change == "changed":
+            els = elements_of(sc)
+            touched = [sh.slug for sh in shots.get(str(sc.dolly_id), [])
+                       if sh.end >= len(els) or range_hash(els, sh.start, sh.end) != sh.text_hash]
+        out.append({"id": str(sc.dolly_id), "change": sc.change, "order": sc.order, "heading": sc.heading,
+                    "moved": sc.previous_order is not None and sc.previous_order != sc.order, "shots": touched})
+    for r in imp.removed.order_by("previous_order"):
+        out.append({"id": str(r.dolly_id), "change": "removed", "order": r.previous_order, "heading": r.heading,
+                    "moved": False, "shots": [sh.slug for sh in shots.get(str(r.dolly_id), [])]})
+    return out
 
 
 def reviews_since(p, start: dt.datetime, end: dt.datetime) -> list[dict]:
