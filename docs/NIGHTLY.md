@@ -26,7 +26,7 @@ this way is invisible to the owner.
 
 ## Ready (top first)
 
-1. **Motion check: stiff joints.** *(2026-12-27: Modal still over its spend limit.)* *Built 2026-12-25 on branch `nightly/2026-12-25-stiff-joints` (core and frontend
+1. **Motion check: stiff joints.** *(2026-12-27 and 2026-12-28: Modal still over its spend limit.)* *Built 2026-12-25 on branch `nightly/2026-12-25-stiff-joints` (core and frontend
    tests pass); Modal was over its spend limit, so it still needs the Modal checks below, then merge (tune
    `stiff_deg` if the real base walk's spine or elbows flag).* VISION.md's realism bar ("no stiff joints") and milestone 2. A limb that stays
    frozen while the body moves (an arm that doesn't swing in a walk, a spine or neck locked through a turn) reads as a
@@ -55,6 +55,22 @@ this way is invisible to the owner.
    `motion_check.py` samples the head's yaw even when the character has no ARKit eye keys, so the locked-head check
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
+5. **Fix rounds: the motion check round by round.** VISION.md's realism gap (agent passes, review tools that prove
+   it). On the Review page's fix-round runs, each round shows its walk's (and tests') motion check against the round
+   before it (fixed / still there / new, `production.motion_changes`), and the run's summary says whether motion got
+   better ("walk: 3 → 1 issues"). Rounds store their renders on their `Review`, so the data is there. Verify: backend
+   tests on synthetic rounds (none measured, fewer, more, skipped), Node tests. No Modal needed.
+6. **Waiting for you: decide from the list.** VISION.md's "Dolly proposes, the filmmaker approves". In What changed's
+   *Waiting for you*, a proposed dialogue start frame and a scene's proposed shots get Approve right there (the same
+   endpoints as the Performance panel and the shot editor, refused when the proposal changed), each row saying what
+   Approve writes; everything else keeps its link. Verify: backend tests (approve from the list, stale proposal
+   refused), `tsc`, `vite build`, checked in the browser. No Modal needed.
+7. **Dialogue panel: each take against its shot, with its proposed start.** VISION.md's voices and dialogue
+   ("timing them"). The character page's Dialogue panel shows each recorded take's speech as the Performance panel's
+   bar between its shot's cuts (`TakeFit`) and its proposed start frame with Approve (`timing.propose_start`), so a
+   character's lines can be timed in one place. Verify: backend tests (the dialogue payload carries the proposal),
+   `tsc`, `vite build`, checked in the browser. No Modal needed.
+
 ## Not overnight (needs the Mac or a decision)
 
 - Content work that should land in the project as proposals (agent fix passes, realism reviews of real renders,
