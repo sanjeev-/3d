@@ -3,7 +3,7 @@ import json
 
 from dolly_core.scenes import scene_inputs, scene_source
 from production.models import DerivedFile, Shot
-from production.timing import fit, shot_issues, speech_span, take_start
+from production.timing import fit, needs_reapply, propose_start, shot_issues, speech_span, take_start
 from projects.revisions import commit, files_at
 from screenplay.services import record_import
 
@@ -98,3 +98,63 @@ def test_on_the_board_and_the_dialogue_panel(setup, store):
     assert first["takes"][1]["fit"] == {"state": "untimed", "message": None}
     assert dl["timing"] == [{"shot": "sh010", "item": "a1", "name": "take.wav", "state": "too_long",
                              "message": "Viktor's take runs 4.2 s; sh010 is 3.0 s."}]    # once, though it's on every line of the shot
+
+
+def test_a_start_frame_that_fits_is_proposed():
+    late = propose_start(take([(0.5, 1.5)], start_frame=1049), SHEET)                # speech 2.5–3.5 s of a 3.0 s shot
+    assert late == {"start_frame": 1031, "from": 1049, "shift": -18,
+                    "message": "Start at frame 1031 instead of 1049: the line then clears both cuts by 0.25 s."}
+    early = propose_start(take([(0.1, 1.0)], start_frame=989), SHEET)                # starts 0.4 s before the shot
+    assert early["start_frame"] == 1005 and early["shift"] == 16
+    tight = propose_start(take([(0.1, 1.0)]), SHEET)                                 # 0.1 s after the cut in
+    assert tight["start_frame"] == 1005 and tight["from"] == 1001
+    end = propose_start(take([(1.0, 2.9)]), SHEET)                                   # 0.1 s before the cut out
+    assert end["start_frame"] == 997
+    for p, words in ((tight, (0.1, 1.0)), (end, (1.0, 2.9)), (late, (0.5, 1.5)), (early, (0.1, 1.0))):
+        f = fit(take([words], start_frame=p["start_frame"]), SHEET, "sh020")
+        assert f["state"] == "fits" and f["speech"][0] >= 0.25 and f["shot_seconds"] - f["speech"][1] >= 0.25 - 1e-9
+    assert propose_start(take([(0.5, 1.0), (1.2, 2.4)]), SHEET) is None              # fits
+    assert propose_start(take([(0.1, 2.0), (2.2, 4.3)]), SHEET) is None              # too long: the filmmaker's call
+    assert propose_start(take([(0.1, 2.7)]), SHEET) is None                          # can't clear both cuts by 0.25 s
+    assert propose_start(take(transcript=False), SHEET) is None and propose_start(take([(0.1, 1.0)]), None) is None
+
+
+def test_a_take_with_lip_sync_applied():
+    applied = take([(0.5, 1.5)], start_frame=1049, applied=[{"job": "j", "start_frame": 1049, "frames": 36}])
+    assert propose_start(applied, SHEET)["start_frame"] == 1031 and needs_reapply(applied) is None
+    approved = dict(applied, start_frame=1031)                      # approved: the lip sync still sits at 1049
+    assert needs_reapply(approved) == {"applied": 1049, "start_frame": 1031}
+    assert fit(approved, SHEET, "sh020")["state"] == "past_cut"     # where it sits in the shot now
+    assert propose_start(approved, SHEET) is None                   # nothing more to propose until it's applied again
+
+
+def test_approve_writes_the_start_frame(setup, store):
+    c, p, _ = setup
+    late = dict(take([(0.5, 1.5)], start_frame=1049, applied=[{"job": "j", "start_frame": 1049, "frames": 36, "head": False}]),
+                character="CHAR_viktor", files={})
+    perf = {"items": [late, dict(take([(0.1, 2.0), (2.2, 4.3)]), id="a2", name="long.wav", character="CHAR_viktor", files={})]}
+    files = dict(files_at(p), **{"scenes/sh010/performance.json": store.put_bytes(json.dumps(perf).encode())})
+    commit(p, files, "takes", "t", p.head_revision, store=store)
+    p.refresh_from_db()
+    DerivedFile.objects.create(project=p, source_hash=scene_source(scene_inputs(files_at(p), "sh010")), kind="sheet",
+                               blob=store.put_bytes(json.dumps(dict(SHEET, characters=[], libraries=[])).encode()))
+    items = c.get("/api/projects/poc/shots/sh010/performance/").json()["items"]
+    assert items[0]["start_proposal"]["start_frame"] == 1031 and items[0]["reapply"] is None
+    assert items[1]["fit"]["state"] == "too_long" and items[1]["start_proposal"] is None
+    head = p.head_revision
+    url = "/api/projects/poc/shots/sh010/performance/a1/start/"
+    assert c.post(url, {"start_frame": 1030}, format="json").status_code == 409                  # not what was proposed
+    assert c.post(url, {}, format="json").status_code == 400
+    assert c.post("/api/projects/poc/shots/sh010/performance/a2/start/", {"start_frame": 1001}, format="json").status_code == 409
+    p.refresh_from_db()
+    assert p.head_revision == head                                  # nothing moved without an approval
+    r = c.post(url, {"start_frame": 1031}, format="json")
+    assert r.status_code == 200
+    d = r.json()
+    assert d["note"] == "take.wav now starts at frame 1031. Its lip sync was applied at frame 1049: apply it again to move it."
+    row = d["items"][0]
+    assert row["start_frame"] == 1031 and row["reapply"] == {"applied": 1049, "start_frame": 1031} and row["start_proposal"] is None
+    p.refresh_from_db()
+    assert p.revisions.get(number=p.head_revision).message == "Start take.wav at frame 1031 in sh010 (was 1049)"
+    assert c.post(url, {"start_frame": 1031}, format="json").status_code == 409                  # already approved
+    assert c.post("/api/projects/poc/shots/sh010/performance/zz/start/", {"start_frame": 1}, format="json").status_code == 404

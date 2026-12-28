@@ -853,10 +853,12 @@ def _perf_payload(p, shot):
         it["blobs"] = {k: files.get(v) for k, v in it["files"].items() if v}
         it["applied"] = [dict(a, state=states.get(a["job"], "pending")) for a in it.get("applied", [])]
     sheet = _shot_sheet(p, shot)
-    from .timing import fit
+    from .timing import fit, needs_reapply, propose_start
     for it in d["items"]:
         if it["kind"] == "audio":                         # how the take sits in the shot's frames (timing.py)
             it["fit"] = {k: v for k, v in fit(it, sheet, shot).items() if k in ("state", "message", "speech", "shot_seconds")}
+            it["start_proposal"] = propose_start(it, sheet)   # a proposal: only Approve moves the take
+            it["reapply"] = needs_reapply(it)
     chars = [{"collection": c["collection"], "name": c["name"]} for c in (sheet or {}).get("characters", [])]
     return {"items": d["items"], "characters": chars, "fps": (sheet or {}).get("fps", 24)}
 
@@ -940,6 +942,38 @@ def performance_apply(request, slug, shot, item):
     except ValueError as err:
         return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
     return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
+def performance_start(request, slug, shot, item):
+    """Approve the proposed start frame for a dialogue take (timing.propose_start): POST {"start_frame": the frame
+    proposed}. Writes the take's start_frame as a revision; applied lip sync stays where it was until applied again.
+    Refused when the proposal changed (the take, the shot or its sheet did) since it was shown."""
+    from .performance import item as find, write
+    from .timing import propose_start
+    p = project_for(request, slug)
+    d = _perf_payload(p, shot)
+    it = next((x for x in d["items"] if x["id"] == item), None)
+    if it is None:
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    prop = propose_start(it, _shot_sheet(p, shot))
+    try:
+        asked = int(request.data.get("start_frame"))
+    except (TypeError, ValueError):
+        return Response({"detail": "Send the start frame you approve."}, status=status.HTTP_400_BAD_REQUEST)
+    if prop is None or prop["start_frame"] != asked:
+        return Response({"detail": "The proposal changed since you looked: check the take's timing again."}, status=status.HTTP_409_CONFLICT)
+    from .performance import read
+    spec = read(p, shot)
+    raw = find(spec, item)
+    was = int(raw.get("start_frame") or 1)
+    raw["start_frame"] = asked
+    write(p, shot, spec, request.user, f"Start {raw['name']} at frame {asked} in {shot} (was {was})")
+    p.refresh_from_db()
+    out = _perf_payload(p, shot)
+    out["note"] = (f"{raw['name']} now starts at frame {asked}. Its lip sync was applied at frame {prop['from']}: "
+                   f"apply it again to move it." if raw.get("applied") else f"{raw['name']} now starts at frame {asked}.")
+    return Response(out)
 
 
 @api_view(["POST"])

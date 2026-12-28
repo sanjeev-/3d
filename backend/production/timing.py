@@ -1,14 +1,18 @@
 """Dialogue that doesn't fit its shot (VISION.md, voices and dialogue: "timing them"). A recorded take with a
 transcript sits in its shot at a frame (where it was applied, else where it was uploaded to start); the shot's Scene
 sheet gives the shot's frames and rate. A take whose speech runs longer than the shot, starts before it or runs past
-its end, or starts or ends within NEAR_CUT of a cut, is named. Report only: nothing is moved or trimmed, and where
-the line should sit is the filmmaker's call.
+its end, or starts or ends within NEAR_CUT of a cut, is named. Nothing is moved or trimmed on its own: for a take
+that starts before its shot, runs past its end or sits close to a cut (not one that's longer than the shot, which is
+the filmmaker's call), ``propose_start`` proposes the smallest shift that clears both cuts by MARGIN, and only the
+filmmaker's Approve writes it.
 """
 from __future__ import annotations
 
 import json
 
 NEAR_CUT = 0.2          # s: speech this close to a cut is clipped by it, or reads as clipped
+MARGIN = 0.25           # s: a proposed start clears both cuts by this much
+MOVABLE = ("before_cut", "past_cut", "near_cut")
 
 
 def take_start(item: dict) -> int:
@@ -60,6 +64,41 @@ def fit(item: dict, sheet: dict | None, shot: str, who: str = "") -> dict:
     if length - e < NEAR_CUT:
         return {**out, "state": "near_cut", "message": f"{who}'s line ends {length - e:.2f} s before the cut out of {shot}."}
     return {**out, "state": "fits", "message": None}
+
+
+def propose_start(item: dict, sheet: dict | None) -> dict | None:
+    """For a take that starts before its shot, runs past its end or sits within NEAR_CUT of a cut: the start frame
+    nearest to where it sits now whose speech clears both cuts by MARGIN, {"start_frame", "from", "shift"
+    (frames, + later), "message"}. None when it fits, is longer than the shot, can't clear both cuts, or the take or
+    shot isn't timed. A proposal only: nothing moves until the filmmaker approves it."""
+    import math
+    f = fit(item, sheet, "")
+    if f["state"] not in MOVABLE:
+        return None
+    span = speech_span(item.get("transcript"))
+    fps = float(sheet.get("fps") or 24)
+    first, last = (int(x) for x in sheet["frame_range"])
+    length = (last - first + 1) / fps
+    eps = 1e-6
+    lo = first + math.ceil((MARGIN - span[0]) * fps - eps)               # speech starts MARGIN after the cut in
+    hi = first + math.floor((length - MARGIN - span[1]) * fps + eps)     # and ends MARGIN before the cut out
+    if lo > hi:
+        return None
+    now = take_start(item)
+    new = min(max(now, lo), hi)
+    if new == now or (new == int(item.get("start_frame") or 1) and needs_reapply(item)):
+        return None                                 # already approved: waiting for the lip sync to be applied again
+    return {"start_frame": new, "from": now, "shift": new - now,
+            "message": f"Start at frame {new} instead of {now}: the line then clears both cuts by {MARGIN:g} s."}
+
+
+def needs_reapply(item: dict) -> dict | None:
+    """When the take's start frame was moved after its lip sync (or face take) was applied: where it was applied and
+    where it starts now, so the panel can say to apply it again. None otherwise."""
+    applied = [a for a in item.get("applied") or [] if a.get("start_frame") is not None]
+    if not applied or int(applied[-1]["start_frame"]) == int(item.get("start_frame") or 1):
+        return None
+    return {"applied": int(applied[-1]["start_frame"]), "start_frame": int(item.get("start_frame") or 1)}
 
 
 SEVERITY = {"too_long": "warning", "before_cut": "warning", "past_cut": "warning", "near_cut": "note"}

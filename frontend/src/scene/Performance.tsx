@@ -16,6 +16,10 @@ export type PerfItem = {
   /** How the take's speech sits in the shot (backend timing.py; audio only). Seconds from the shot's first frame. */
   fit?: { state: "fits" | "too_long" | "before_cut" | "past_cut" | "near_cut" | "untimed" | "no_sheet"; message: string | null;
     speech?: [number, number]; shot_seconds?: number };
+  /** A start frame that clears both cuts (timing.propose_start): a proposal, written only when you approve it. */
+  start_proposal?: { start_frame: number; from: number; shift: number; message: string } | null;
+  /** The take's start frame moved after its lip sync was applied: apply it again to move the keys and sound. */
+  reapply?: { applied: number; start_frame: number } | null;
 };
 export type PerfData = { items: PerfItem[]; characters: { collection: string; name: string }[]; fps: number };
 
@@ -173,6 +177,9 @@ function Row({ slug, shot, i, fps }: { slug: string; shot: string; i: PerfItem; 
       {running.map((j) => <span key={j.id} className="chip" style={{ marginTop: 6 }}><span className="dot ink pulse" />{LABEL[j.type] ?? j.type}{j.message ? ` · ${j.message}` : ""}</span>)}
       {failed && !running.length && !(failed.type === "perf.transcribe" && t) && <p className="error" style={{ fontSize: 13, margin: "6px 0 0" }}>{failed.error || "Failed"}</p>}
       {i.fit?.speech && i.fit.shot_seconds != null && <TakeFit fit={i.fit} />}
+      {i.start_proposal && <StartProposal slug={slug} shot={shot} i={i} p={i.start_proposal} />}
+      {i.reapply && <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>
+        Now starts at frame {i.reapply.start_frame}; its {i.kind === "audio" ? "lip sync" : "take"} is still at frame {i.reapply.applied} in the shot. {i.kind === "audio" ? `Lip sync ${i.character_name}` : "Apply"} again to move it.</p>}
       {i.kind === "audio" && i.blobs.source && <audio controls src={blobUrl(slug, i.blobs.source, i.name.split(".").pop())} style={{ width: "100%", marginTop: 8 }} />}
       {i.kind !== "audio" && (i.blobs.overlay || i.blobs.web) && (
         <div style={{ display: "grid", gridTemplateColumns: i.blobs.overlay && i.blobs.web ? "1fr 1fr" : "1fr", gap: 6, marginTop: 8 }}>
@@ -215,6 +222,26 @@ function Row({ slug, shot, i, fps }: { slug: string; shot: string; i: PerfItem; 
       </div>
       {(apply.error as Error | null) && <p className="error" style={{ fontSize: 13 }}>{(apply.error as Error).message}</p>}
       {(keys.error as Error | null) && <p className="error" style={{ fontSize: 13 }}>{(keys.error as Error).message}</p>}
+    </div>
+  );
+}
+
+/** A proposed start frame for a take that crosses or crowds a cut: the smallest shift that clears both cuts. Nothing
+ *  moves until you approve it; Approve writes the take's start frame as a revision. */
+function StartProposal({ slug, shot, i, p }: { slug: string; shot: string; i: PerfItem; p: NonNullable<PerfItem["start_proposal"]> }) {
+  const qc = useQueryClient();
+  const approve = useMutation({
+    mutationFn: () => api<PerfData & { note?: string }>(`/projects/${slug}/shots/${shot}/performance/${i.id}/start/`, { json: { start_frame: p.start_frame } }),
+    onSuccess: (d) => qc.setQueryData(["perf", slug, shot], d),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["perf", slug, shot] }),
+  });
+  const by = Math.abs(p.shift);
+  return (
+    <div className="take-proposal">
+      <span style={{ fontSize: 13 }}><span className="mono" style={{ fontSize: 11 }}>PROPOSED </span>{p.message}
+        <span className="muted"> · {by} frame{by === 1 ? "" : "s"} {p.shift > 0 ? "later" : "earlier"}</span></span>
+      <button className="btn btn-text" disabled={approve.isPending} onClick={() => approve.mutate()}>{approve.isPending ? "Approving…" : "Approve"}</button>
+      {(approve.error as Error | null) && <p className="error" style={{ fontSize: 13, margin: 0, flexBasis: "100%" }}>{(approve.error as Error).message}</p>}
     </div>
   );
 }
