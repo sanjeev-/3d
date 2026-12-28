@@ -357,6 +357,8 @@ a.changes-body:hover .changes-main { text-decoration: underline; text-decoration
 .shot-note.resolved span:first-child { text-decoration: line-through; text-decoration-color: var(--chalk); }
 .shot-notes-add { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-top: 8px; }
 .board-flags { display: flex; gap: 6px; flex-wrap: wrap; }
+.issue-tag .dot { display: inline-block; width: 6px; height: 6px; margin-right: 5px; vertical-align: 1px; }
+.board-needs { font-size: 13px; color: var(--ink); }
 @media (max-width: 720px) { .shot-note { grid-template-columns: 1fr; } }
 /* motion check: foot slide, pops, flipped knees (Review page, change card) */
 .motion-check.panel { padding: 16px; margin-bottom: 20px; }

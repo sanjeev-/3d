@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { blobUrl, api } from "../api";
 import { TakeCircle } from "../doodles";
 import { useJobStream } from "../useJobStream";
+import { continuityByShot, continuityLabel, needsYou, type ContinuityIssue, type ShotContinuity } from "../board";
 
 type Status = "no_file" | "needs_review" | "ready" | "rendered";
 type BoardShot = {
@@ -12,11 +13,12 @@ type BoardShot = {
   motion_issues: number | null;      // the motion check of the shot's characters (null: not measured yet)
   render: { id: number; quality: "preview" | "final"; poster: string | null; mp4: string | null; stale: boolean; created: string } | null;
 };
-type Issue = { kind: "wardrobe" | "missing" | "gap" | "time_of_day" | "screen_direction" | "position" | "prop" | "dialogue_timing"; severity: "warning" | "note"; character: string | null; shots: string[]; message: string };
+type Issue = ContinuityIssue;
 type Continuity = { scenes: { id: string; issues: Issue[]; unchecked: { shot: string; why: string }[] }[]; issues: number };
 type BoardData = { script_imported: boolean; scenes: { id: string; order: number; heading: string; shots: number }[]; shots: BoardShot[];
   counts: Record<Status, number> & { notes_open?: number; signed_off?: number; motion_issues?: number } };
-const STATUS: [Status | "all", string][] = [["all", "All"], ["needs_review", "Needs review"], ["ready", "Ready to render"], ["rendered", "Rendered"], ["no_file", "No file"]];
+type Filter = Status | "all" | "needs_you";
+const STATUS: [Filter, string][] = [["all", "All"], ["needs_you", "Needs you"], ["needs_review", "Needs review"], ["ready", "Ready to render"], ["rendered", "Rendered"], ["no_file", "No file"]];
 const LABEL: Record<Status, string> = { no_file: "No file", needs_review: "Needs review", ready: "Ready", rendered: "Rendered" };
 
 /** Every shot of every scene, in script order: its latest render, its status and what's waiting for you. */
@@ -27,15 +29,17 @@ export default function Board() {
   const q = useQuery({ queryKey: ["board", slug], queryFn: () => api<BoardData>(`/projects/${slug}/board/`), refetchInterval: 30_000 });
   const cont = useQuery({ queryKey: ["continuity", slug], queryFn: () => api<Continuity>(`/projects/${slug}/continuity/`), staleTime: 60_000 });
   const issuesOf = (id: string) => cont.data?.scenes.find((x) => x.id === id)?.issues ?? [];
-  const status = (params.get("status") ?? "all") as Status | "all";
+  const byShot = continuityByShot((cont.data?.scenes ?? []).flatMap((x) => x.issues));
+  const status = (params.get("status") ?? "all") as Filter;
   const scene = params.get("scene") ?? "";
   const set = (k: string, v: string) => { const n = new URLSearchParams(params); if (v) n.set(k, v); else n.delete(k); setParams(n, { replace: true }); };
   const d = q.data;
   if (q.isError) return <p className="error">{(q.error as Error).message}</p>;
   if (!d) return null;
   const inScene = d.shots.filter((s) => !scene || s.scene === scene);
-  const count = (k: Status | "all") => (k === "all" ? inScene.length : inScene.filter((s) => s.status === k).length);
-  const shown = inScene.filter((s) => status === "all" || s.status === status);
+  const matches = (s: BoardShot, k: Filter) => k === "all" || (k === "needs_you" ? needsYou(s, byShot[s.slug]).length > 0 : s.status === k);
+  const count = (k: Filter) => inScene.filter((s) => matches(s, k)).length;
+  const shown = inScene.filter((s) => matches(s, status));
   const groups = d.scenes.filter((sc) => !scene || sc.id === scene).map((sc) => ({ sc, shots: shown.filter((s) => s.scene === sc.id) })).filter((g) => g.shots.length);
   return (
     <div>
@@ -59,13 +63,14 @@ export default function Board() {
             {d.scenes.map((sc) => <option key={sc.id} value={sc.id}>{sc.order + 1}. {sc.heading || "Untitled scene"} ({sc.shots})</option>)}
           </select>
         </div>
-        {!groups.length && <p className="muted">{d.shots.length ? "No shots match." : "No shots yet. Open a scene in Scenes and split it into shots."}</p>}
+        {!groups.length && <p className="muted">{!d.shots.length ? "No shots yet. Open a scene in Scenes and split it into shots."
+          : status === "needs_you" ? "Nothing is waiting for you: no changes to review, open notes, continuity warnings or unapproved shots." : "No shots match."}</p>}
         {groups.map(({ sc, shots }) => (
           <section key={sc.id} style={{ marginBottom: 40 }}>
             <div className="board-scene"><span className="mono">SCENE {sc.order + 1}</span><h3>{sc.heading || "Untitled scene"}</h3>
               <Link to={`../scenes/script/${sc.id}`} className="btn btn-text" style={{ marginLeft: "auto" }}>Shots →</Link></div>
             <ContinuityNotes issues={issuesOf(sc.id)} />
-            <div className="board-grid">{shots.map((s) => <ShotCard key={s.slug} slug={slug} s={s} />)}</div>
+            <div className="board-grid">{shots.map((s) => <ShotCard key={s.slug} slug={slug} s={s} c={byShot[s.slug]} needs={status === "needs_you"} />)}</div>
           </section>
         ))}
       </>}
@@ -73,8 +78,10 @@ export default function Board() {
   );
 }
 
-function ShotCard({ slug, s }: { slug: string; s: BoardShot }) {
+function ShotCard({ slug, s, c, needs }: { slug: string; s: BoardShot; c?: ShotContinuity; needs: boolean }) {
   const img = s.render?.poster ?? s.thumb;
+  const why = needsYou(s, c);
+  const cl = continuityLabel(c);
   const to = s.has_file ? `../scenes/${s.slug}` : `../scenes/script/${s.scene}`;
   return (
     <Link to={to} className="board-card">
@@ -87,11 +94,14 @@ function ShotCard({ slug, s }: { slug: string; s: BoardShot }) {
         <span className={`chip${s.status === "rendered" ? "" : " mist"}`}>{s.status === "needs_review" && <span className="dot" />}
           {s.status === "rendered" && <span className="dot ink" />}{LABEL[s.status]}{s.pending > 1 ? ` · ${s.pending}` : ""}</span>
       </div>
-      {(s.signed_off || s.notes_open > 0 || !!s.motion_issues) && <span className="board-flags">
+      {(s.signed_off || s.notes_open > 0 || !!s.motion_issues || !!cl) && <span className="board-flags">
         {s.signed_off && <span className="issue-tag still" title={`Approved by ${s.signed_off.by ?? "someone"}, ${new Date(s.signed_off.at).toLocaleString()}`}>approved</span>}
         {s.notes_open > 0 && <span className="issue-tag">{s.notes_open} open note{s.notes_open === 1 ? "" : "s"}</span>}
         {!!s.motion_issues && <span className="issue-tag" title="Motion check of the shot's characters (foot slide, pops, flipped knees, a dead stare): marked on their timeline lanes">
-          {s.motion_issues} motion issue{s.motion_issues === 1 ? "" : "s"}</span>}</span>}
+          {s.motion_issues} motion issue{s.motion_issues === 1 ? "" : "s"}</span>}
+        {cl && <span className="issue-tag" title={c!.issues.map((i) => `${i.severity === "warning" ? "Warning" : "Note"}: ${i.message}`).join("\n")}>
+          {c!.warnings > 0 && <span className="dot" aria-label="warning" />}{cl}</span>}</span>}
+      {needs && why.length > 0 && <span className="board-needs">Needs you: {why.join(" · ")}</span>}
       {s.title && <span className="board-title">{s.title}</span>}
       <span className="muted" style={{ fontSize: 13 }}>
         {[s.size, s.characters.join(", ")].filter(Boolean).join(" · ") || "\u00a0"}
