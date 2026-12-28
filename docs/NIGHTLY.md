@@ -55,19 +55,13 @@ this way is invisible to the owner.
    `motion_check.py` samples the head's yaw even when the character has no ARKit eye keys, so the locked-head check
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
-5. **The motion check in What changed and on Style's base models.** VISION.md's review tools that "prove it shot by
-   shot" and "what changed since yesterday". What changed lists each finished review with its walk's (and tests')
-   motion check against the previous version's review (fixed / still there / new, a Python twin of `motion.ts`
-   `motionChanges`, matched by kind and joint, nearest frame), and Style's base-model cards show the current
-   version's walk ("2 motion issues · 1 fixed since the last version"). Verify: backend tests on synthetic reviews
-   (none before, fewer, more, skipped), Node tests. No Modal needed.
-6. **Dialogue: propose a start frame that fits.** VISION.md's voices and dialogue ("timing them"); after
+5. **Dialogue: propose a start frame that fits.** VISION.md's voices and dialogue ("timing them"); after
    `timing.py`. For a take that starts before its shot, runs past its end or sits within 0.2 s of a cut (not one
    that's simply longer than the shot: that's the filmmaker's call), the Performance panel proposes the smallest
    shift that clears both cuts by 0.25 s ("Start at frame 1006 instead of 1001"); Approve writes the take's
    `start_frame` (a revision) and says its lip sync needs applying again. Never moves it on its own. Verify: backend
    tests (each state; a take with lip sync applied; too long gets no proposal). No Modal needed.
-7. **Board: continuity on each shot, and "needs you".** VISION.md's review board ("what's waiting for approval")
+6. **Board: continuity on each shot, and "needs you".** VISION.md's review board ("what's waiting for approval")
    and continuity. Each shot card counts its continuity warnings and notes (from `GET /continuity/`, by shot) next to
    its motion issues and open notes, and a filter shows only the shots that need the filmmaker (pending changes,
    open notes, warnings, unapproved). A pure helper with Node tests. Verify: `npm test`, `tsc`, `vite build`. No Modal
@@ -90,6 +84,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-28 · `571f4ce` · **The motion check in What changed and on Style's base models.** What changed lists each finished review that measured motion, its walk's and tests' check against the previous version's review (fixed / still there / new, a Python twin of `motion.ts` `motionChanges`), and each base model's card on Style shows the current version's walk ("Walk · 2 motion issues · 1 fixed, 1 new since the last version"). Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-27 · `1cfd663` · **Performance panel: a take against the shot's cuts** (added and built the same night, after "dialogue that doesn't fit its shot"). Each dialogue take shows its speech as a bar between the shot's two cuts, and names what doesn't fit. Backend test; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-27 · `4a12f64` · **Jobs: what each job cost** (added and built the same night; VISION.md's budget: "Dolly should show what each job cost"). A Cost column on the Jobs list and, in a job's detail, "Modal ~$0.08 · 6.0 min on 1 GPU (estimate)", from the budget meter's estimate. Backend and Node tests. No deploy needed (restart the backend).
 - 2026-12-27 · `299b70e` · **Review page: the motion check across versions** (added and built the same night). Against the previous version's review (or the one you compare with), each motion issue is tagged still there / new, fixed ones listed, and each foot's worst slide and joint's biggest jump show what they were ("14 mm (was 31 mm)"). Node tests. No deploy needed (frontend only).
