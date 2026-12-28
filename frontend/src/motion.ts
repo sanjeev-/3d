@@ -147,3 +147,26 @@ export function motionSince(r: Pick<MotionRow, "skipped" | "issues" | "counts">,
   if (parts.length) return `${head} · ${parts.join(", ")} since the last version`;
   return n ? `${head} · ${n === 1 ? "still there" : "all still there"} since the last version` : `${head}, as in the last version`;
 }
+
+/** A reviewed version's motion check in brief (backend production.motion_changes.motion_numbers), by motion key. */
+export type MotionNumbers = Record<string, { label: string; issues: number; slide_mm: number | null }>;
+export type MotionSeries = { key: string; label: string; unit: "issues" | "mm"; values: (number | null)[]; max: number };
+
+/** One line per measured motion across reviewed versions (oldest first) for the Review page's history: the walk's
+ *  issues and its worst planted slide, then each test's issues. A version that didn't measure it is null (a gap).
+ *  Lower is better; ``max`` is the line's own scale (at least 1 issue or 10 mm). */
+export function motionSeries(points: { motion?: MotionNumbers }[]): MotionSeries[] {
+  const keys: [string, string][] = [];
+  for (const p of points) for (const [k, v] of Object.entries(p.motion ?? {}))
+    if (!keys.some(([x]) => x === k)) keys.push([k, v.label]);
+  keys.sort(([a], [b]) => (a === "walk" ? -1 : b === "walk" ? 1 : a.localeCompare(b)));
+  const out: MotionSeries[] = [];
+  for (const [k, label] of keys) {
+    const issues = points.map((p) => p.motion?.[k]?.issues ?? null);
+    out.push({ key: `${k}:issues`, label: `${label} issues`, unit: "issues", values: issues, max: Math.max(1, ...issues.map((v) => v ?? 0)) });
+    const slide = points.map((p) => p.motion?.[k]?.slide_mm ?? null);
+    if (k === "walk" && slide.some((v) => v != null))
+      out.push({ key: `${k}:slide`, label: `${label}: worst slide`, unit: "mm", values: slide, max: Math.max(10, ...slide.map((v) => v ?? 0)) });
+  }
+  return out;
+}

@@ -96,3 +96,22 @@ def test_what_changed_and_style_card(setup, spawned, store):
     assert c.get("/api/projects/poc/activity/").json()["counts"]["reviews"] == 0
     assert c.get("/api/projects/poc/activity/?hours=168").json()["counts"]["reviews"] == 4
     assert Review.objects.count() == 5
+
+
+def test_review_history_carries_the_motion_check(setup, spawned, store):
+    c, p, _ = setup
+    up = lambda body: c.post("/api/projects/poc/style/base/", {"type": "adult", "file": SimpleUploadedFile("b.blend", body)})
+    up(b"BLENDER v1")
+    walk = dict(check(issue("foot_slide", "L ankle", 40), issue("joint_pop", "R knee", 12)),
+                feet={"L": {"max_slide_mm": 31.2}, "R": {"max_slide_mm": 4}})
+    _review(c, store, walk, tests={"turn": {"label": "Turn in place", "motion": check(issue("ik_flip", "L knee", 9))}})
+    up(b"BLENDER v2")
+    _review(c, store, dict(check(issue("foot_slide", "L ankle", 41)), feet={"L": {"max_slide_mm": 14}}),
+            tests={"turn": {"label": "Turn in place", "motion": check(skipped="no rig")}})
+    up(b"BLENDER v3")
+    _review(c, store, None)                                         # nothing measured
+    h = c.get("/api/projects/poc/reviews/?target=style/base/adult").json()["history"]
+    assert [x["motion"] for x in h] == [
+        {"walk": {"label": "Walk", "issues": 2, "slide_mm": 31.2}, "test_turn": {"label": "Turn in place test", "issues": 1, "slide_mm": None}},
+        {"walk": {"label": "Walk", "issues": 1, "slide_mm": 14.0}},            # the skipped turn is left out
+        {}]

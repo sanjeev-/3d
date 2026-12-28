@@ -1,7 +1,7 @@
 // The motion check's labels and rows (src/motion.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkRange, footRows, frameTime, issueMarkers, jointLabel, jointRows, motionChanges, motionHeadline, motionSince, timeFrame, type MotionCheck, type MotionIssue } from "../src/motion.ts";
+import { checkRange, footRows, frameTime, issueMarkers, jointLabel, jointRows, motionChanges, motionHeadline, motionSeries, motionSince, timeFrame, type MotionCheck, type MotionIssue } from "../src/motion.ts";
 
 const m: MotionCheck = {
   frames: [1, 109], ok: false, summary: "",
@@ -118,4 +118,22 @@ test("motionSince says how a version's walk compares with the last version's", (
   assert.equal(motionSince({ skipped: null, issues: 2, counts: counts(0, 1, 1) }, "Walk"), "Walk: 2 issues · 1 new since the last version");
   assert.equal(motionSince({ skipped: null, issues: 0, counts: null }, "Turn test"), "Turn test: clean");
   assert.equal(motionSince({ skipped: "no keys", issues: 0, counts: null }, "Walk"), "Walk not measured: no keys");
+});
+
+test("motionSeries: a line per measured motion across versions, the walk first", () => {
+  const s = motionSeries([
+    { motion: { test_turn: { label: "Turn in place test", issues: 1, slide_mm: null }, walk: { label: "Walk", issues: 2, slide_mm: 31.2 } } },
+    { motion: { walk: { label: "Walk", issues: 1, slide_mm: 14 } } },
+    { motion: {} }, {},
+  ]);
+  assert.deepEqual(s.map((x) => x.key), ["walk:issues", "walk:slide", "test_turn:issues"]);
+  assert.deepEqual(s[0].values, [2, 1, null, null]);
+  assert.equal(s[0].max, 2);
+  assert.deepEqual(s[1].values, [31.2, 14, null, null]);
+  assert.equal(s[1].max, 31.2);
+  assert.equal(s[1].label, "Walk: worst slide"); assert.equal(s[2].label, "Turn in place test issues");
+  assert.deepEqual(s[2].values, [1, null, null, null]);
+  assert.equal(s[2].max, 1);
+  assert.deepEqual(motionSeries([{}, { motion: {} }]), []);
+  assert.equal(motionSeries([{ motion: { walk: { label: "Walk", issues: 0, slide_mm: 2 } } }])[1].max, 10);   // a floor for the scale
 });

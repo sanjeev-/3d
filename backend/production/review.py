@@ -9,7 +9,7 @@ from dolly_core.config import store_from_env
 from projects.revisions import commit, files_at
 
 from .models import Review
-from .motion_changes import current_walk
+from .motion_changes import current_walk, motion_numbers
 
 
 def blend_of(target: str) -> str:
@@ -163,7 +163,8 @@ def history(project, target, current: str | None) -> list[dict]:
             by_hash.pop(r.blend_hash, None)              # re-insert so order follows the version's latest review
             by_hash[r.blend_hash] = r
     return [{"review": r.id, "blend_hash": h, "created": r.created, "verdict": r.ai.get("verdict"),
-             "scores": r.ai.get("scores") or {}, "approved": bool(r.approved_at), "current": h == current}
+             "scores": r.ai.get("scores") or {}, "approved": bool(r.approved_at), "current": h == current,
+             "motion": motion_numbers(r)}
             for h, r in sorted(by_hash.items(), key=lambda kv: (kv[1].created, kv[1].id))]
 
 

@@ -8,7 +8,7 @@ import Review from "../Review";
 import Versions from "../Versions";
 import LatestVersions from "../LatestVersions";
 import MotionCheckPanel, { IssueStrip } from "../MotionCheck";
-import { checkRange, frameTime, timeFrame, type MotionCheck, type VideoRange } from "../motion";
+import { checkRange, frameTime, motionSeries, timeFrame, type MotionCheck, type MotionNumbers, type VideoRange } from "../motion";
 import { useJobStream } from "../useJobStream";
 import { okToSpend, useBudget } from "../budget";
 
@@ -24,7 +24,9 @@ type ReviewRow = {
     tests?: Record<string, MotionTest> };           // the file's motion tests (turn, talk): videos test_<key>, each measured
   ai: { verdict?: "reads_as_human" | "close" | "not_yet"; summary?: string; scores?: Record<string, number>; issues?: Issue[]; strengths?: string[] };
 };
-type HistoryPoint = { review: number; blend_hash: string; created: string; verdict: Verdict; scores: Record<string, number>; approved: boolean; current: boolean };
+type HistoryPoint = { review: number; blend_hash: string; created: string; verdict: Verdict; scores: Record<string, number>; approved: boolean; current: boolean;
+  /** The motion check of that review's walk and tests, in brief (left out where it wasn't measured). */
+  motion?: MotionNumbers };
 type RoundRow = { review: number; item: number; state: "pending" | "approved" | "rejected" | "conflict"; verdict: Verdict; scores: Record<string, number>; summary: string };
 type RoundsJob = { job: string; status: string; message: string; progress: number | null; created: string; review: number; focus: string[];
   cap: { rounds?: number; gpu_minutes?: number; usage_usd?: number }; stopped: string | null; stopped_text: string | null; error: string;
@@ -481,6 +483,7 @@ function ScoreHistory({ points, onPick }: { points: HistoryPoint[]; onPick: (rev
   const x = (i: number) => PAD + (points.length === 1 ? (W - 2 * PAD) / 2 : (i * (W - 2 * PAD)) / (points.length - 1));
   const y = (v: number) => H - PAD - (v / 10) * (H - 2 * PAD);
   const when = (p: HistoryPoint) => new Date(p.created).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const motion = motionSeries(points);
   return (
     <section className="panel score-history">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 16, flexWrap: "wrap" }}>
@@ -518,6 +521,41 @@ function ScoreHistory({ points, onPick }: { points: HistoryPoint[]; onPick: (rev
         })}
       </div>
       <p className="muted" style={{ fontSize: 12, margin: "8px 0 0" }}>Each line is 0–10. Filled point: the current version; ringed: an approved version. Click a point to open its review.</p>
+      {motion.length > 0 && <>
+        <span className="label" style={{ margin: "18px 0 0", display: "block" }}>MOTION CHECK ACROSS THE SAME VERSIONS · MEASURED ON THE RIG · LOWER IS BETTER</span>
+        <div className="score-history-grid">
+          {motion.map((m) => {
+            const known = m.values.map((v, i) => ({ v, i })).filter((d): d is { v: number; i: number } => d.v != null);
+            const first = known[0]?.v, last = known[known.length - 1]?.v;
+            const delta = first != null && last != null && known.length > 1 ? Math.round(last - first) : null;
+            const ym = (v: number) => H - PAD - (v / m.max) * (H - 2 * PAD);
+            const fmt = (v: number) => m.unit === "mm" ? `${Math.round(v)} mm` : `${v}`;
+            return (
+              <div key={m.key} className="score-history-row">
+                <span className="score-history-name">{m.label}</span>
+                <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${m.label}: ${known.map((d) => `v${d.i + 1} ${fmt(d.v)}`).join(", ")}`}>
+                  <line x1={PAD} x2={W - PAD} y1={ym(0)} y2={ym(0)} stroke="var(--chalk)" strokeWidth={1} />
+                  <polyline fill="none" stroke="var(--ink)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
+                    points={known.map((d) => `${x(d.i)},${ym(d.v)}`).join(" ")} />
+                  {known.map((d) => {
+                    const p = points[d.i];
+                    return (
+                      <g key={d.i} style={{ cursor: "pointer" }} onClick={() => onPick(p.review)}>
+                        <title>{`v${d.i + 1} · ${when(p)} · ${m.label} ${fmt(d.v)}${p.current ? " · current version" : ""}`}</title>
+                        <circle cx={x(d.i)} cy={ym(d.v)} r={12} fill="transparent" />
+                        <circle cx={x(d.i)} cy={ym(d.v)} r={4} fill={p.current ? "var(--ink)" : "var(--sheet)"} stroke="var(--ink)" strokeWidth={2} />
+                        {p.approved && <circle cx={x(d.i)} cy={ym(d.v)} r={8} fill="none" stroke="var(--ink)" strokeWidth={1.2} />}
+                      </g>
+                    );
+                  })}
+                </svg>
+                <span className="mono score-history-value">{last != null ? fmt(last) : "–"}{delta ? <span className={delta > 0 ? "worse" : undefined}> ({delta > 0 ? "+" : "−"}{Math.abs(delta)})</span> : null}</span>
+              </div>
+            );
+          })}
+        </div>
+        <p className="muted" style={{ fontSize: 12, margin: "8px 0 0" }}>Each line on its own scale, from 0. A version whose review didn&apos;t measure it has no point.</p>
+      </>}
     </section>
   );
 }

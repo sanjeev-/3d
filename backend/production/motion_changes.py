@@ -82,6 +82,19 @@ def review_motion(review: Review, versions: list[Review] | None = None) -> list[
     return rows
 
 
+def motion_numbers(review: Review) -> dict[str, dict]:
+    """For the Review page's history: each measured motion's issue count and, where feet were measured, the most a
+    planted foot slid (mm), by key. A motion that wasn't measured (skipped) is left out."""
+    out = {}
+    for key, (label, m) in motions_of(review).items():
+        if m.get("skipped"):
+            continue
+        slides = [float(f.get("max_slide_mm") or 0) for f in (m.get("feet") or {}).values()]
+        out[key] = {"label": label, "issues": int(m.get("issue_count") or len(m.get("issues") or [])),
+                    "slide_mm": round(max(slides), 1) if slides else None}
+    return out
+
+
 def finished_at(review: Review):
     """When the review's renders (and so its motion check) came back: the render job's finish, else its creation
     (fix rounds bring their renders with them)."""
