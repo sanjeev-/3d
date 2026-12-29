@@ -26,7 +26,7 @@ this way is invisible to the owner.
 
 ## Ready (top first)
 
-1. **Motion check: stiff joints.** *(2026-12-27 and 2026-12-28: Modal still over its spend limit.)* *Built 2026-12-25 on branch `nightly/2026-12-25-stiff-joints` (core and frontend
+1. **Motion check: stiff joints.** *(2026-12-27, 2026-12-28 and 2026-12-29: Modal still over its spend limit.)* *Built 2026-12-25 on branch `nightly/2026-12-25-stiff-joints` (core and frontend
    tests pass); Modal was over its spend limit, so it still needs the Modal checks below, then merge (tune
    `stiff_deg` if the real base walk's spine or elbows flag).* VISION.md's realism bar ("no stiff joints") and milestone 2. A limb that stays
    frozen while the body moves (an arm that doesn't swing in a walk, a spine or neck locked through a turn) reads as a
