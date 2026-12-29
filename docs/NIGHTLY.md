@@ -55,17 +55,12 @@ this way is invisible to the owner.
    `motion_check.py` samples the head's yaw even when the character has no ARKit eye keys, so the locked-head check
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
-5. **Fix rounds: the motion check round by round.** VISION.md's realism gap (agent passes, review tools that prove
-   it). On the Review page's fix-round runs, each round shows its walk's (and tests') motion check against the round
-   before it (fixed / still there / new, `production.motion_changes`), and the run's summary says whether motion got
-   better ("walk: 3 → 1 issues"). Rounds store their renders on their `Review`, so the data is there. Verify: backend
-   tests on synthetic rounds (none measured, fewer, more, skipped), Node tests. No Modal needed.
-6. **Waiting for you: decide from the list.** VISION.md's "Dolly proposes, the filmmaker approves". In What changed's
+5. **Waiting for you: decide from the list.** VISION.md's "Dolly proposes, the filmmaker approves". In What changed's
    *Waiting for you*, a proposed dialogue start frame and a scene's proposed shots get Approve right there (the same
    endpoints as the Performance panel and the shot editor, refused when the proposal changed), each row saying what
    Approve writes; everything else keeps its link. Verify: backend tests (approve from the list, stale proposal
    refused), `tsc`, `vite build`, checked in the browser. No Modal needed.
-7. **Dialogue panel: each take against its shot, with its proposed start.** VISION.md's voices and dialogue
+6. **Dialogue panel: each take against its shot, with its proposed start.** VISION.md's voices and dialogue
    ("timing them"). The character page's Dialogue panel shows each recorded take's speech as the Performance panel's
    bar between its shot's cuts (`TakeFit`) and its proposed start frame with Approve (`timing.propose_start`), so a
    character's lines can be timed in one place. Verify: backend tests (the dialogue payload carries the proposal),
@@ -88,6 +83,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-29 · `601b3eb` · **Fix rounds: the motion check round by round.** On the Review page's fix-round runs, each round's walk and tests against the round before it (round 1 against the review the run started from): fixed / still there / new; under the rounds, whether motion got better ("Motion better: walk 3 → 1 issue"). Backend and Node tests; checked in the browser.
 - 2026-12-28 · `d886161` · **What changed: a script import names the scenes and shots it touched** (added and built the same night). Each import lists the scenes it added, changed or removed, each changed scene with the shots whose lines changed ("lines changed in sh010, sc01_sh020"), and the shots a removed scene leaves behind. Backend test; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-28 · `5a50770` · **What changed: everything waiting for you** (added and built the same night). At the top of What changed, whatever the window: changes to review by target, proposed dialogue start frames, proposed shots by scene, characters and sets the script needs (not dismissed), open notes, each linking to where it's decided (`GET /waiting/`). Backend tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-28 · `22f2a39` · **Continuity: eyelines across a cut** (added and built the same night). The line between two characters crossed while one of them is off screen: a close-up of Mira looking screen right toward Viktor, then one looking screen left, or a reverse where both look the same way, is a note ("…looking at each other across a cut, they should look opposite ways"); on the Board and in `GET /continuity/`. From where they stand, not where their heads turn. Backend tests on synthetic sheets. No deploy needed (restart the backend).
