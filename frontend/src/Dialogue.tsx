@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "./api";
+import { StartProposal, TakeFit, type PerfItem } from "./scene/Performance";
 
 /** How a take sits in its shot's frames (timing.py): only too_long, before_cut, past_cut and near_cut carry a message. */
 type Fit = { state: "fits" | "too_long" | "before_cut" | "past_cut" | "near_cut" | "untimed" | "no_sheet"; message: string | null };
@@ -16,8 +17,13 @@ type DialogueData = {
   character: { slug: string; name: string }; voice: { kind: string } | null; voice_status: { ready: boolean; missing: string[] };
   imported: boolean; lines: Line[];
   timing?: { shot: string; item: string; name: string; state: Fit["state"]; message: string }[];   // takes that don't fit their shot
+  takes?: TakeTiming[];
   counts?: { lines: number; scenes: number; in_shots: number; with_file: number; recorded: number };
 };
+/** Each recorded take once, against its shot's cuts, with the start frame Dolly proposes when it doesn't fit and, once
+ *  moved, where its applied lip sync still sits (backend production.dialogue). */
+type TakeTiming = { shot: string; item: string; name: string; start_frame: number; scene_number: number;
+  fit: NonNullable<PerfItem["fit"]>; start_proposal: PerfItem["start_proposal"]; reapply: PerfItem["reapply"] };
 const KIND: Record<string, string> = { synthetic: "synthetic", recorded: "recorded", converted: "recorded and converted" };
 
 /** Every line the script gives the character, in script order: the shot it falls in, the voice it would use, and any
@@ -47,15 +53,7 @@ export default function Dialogue({ slug, item }: { slug: string; item: string })
         : <>
           {c && <p className="muted" style={{ fontSize: 14, margin: "6px 0 12px" }}>
             {c.lines} line{c.lines === 1 ? "" : "s"} in {c.scenes} scene{c.scenes === 1 ? "" : "s"} · {c.in_shots} in a shot · {c.with_file} in a shot with a file · <span style={{ color: "var(--ink)" }}>{c.recorded} recorded</span></p>}
-          {d.timing && d.timing.length > 0 && (
-            <ul className="continuity" aria-label="Takes that don't fit their shot" style={{ marginBottom: 12 }}>
-              {d.timing.map((t) => (
-                <li key={`${t.shot}/${t.item}`} className={t.state === "near_cut" ? "note" : "warning"}>
-                  {t.state !== "near_cut" && <span className="dot" aria-label="warning" />}
-                  <span className="label" style={{ margin: 0 }}>TIMING</span>
-                  <span>{t.message} <span className="mono" style={{ fontSize: 11 }}>{t.name}</span></span></li>
-              ))}
-            </ul>)}
+          {d.takes && d.takes.length > 0 && <Takes slug={slug} item={item} takes={d.takes} />}
           <label style={{ fontSize: 13, display: "inline-flex", gap: 6, alignItems: "center", marginBottom: 8 }}>
             <input type="checkbox" checked={missingOnly} onChange={(e) => setMissingOnly(e.target.checked)} />Only lines without a recorded take</label>
           {scenes.map((s) => (
@@ -83,6 +81,33 @@ export default function Dialogue({ slug, item }: { slug: string; item: string })
             </div>
           ))}
         </>}
+    </div>
+  );
+}
+
+/** The character's recorded takes against their shots: the speech as a bar between the shot's two cuts (as in the
+ *  Performance panel), what doesn't fit named, and the start frame Dolly proposes with Approve (the Performance panel's
+ *  endpoint: a revision of the shot's performance; refused when the proposal changed). Where a line sits is yours. */
+function Takes({ slug, item, takes }: { slug: string; item: string; takes: TakeTiming[] }) {
+  const off = takes.filter((t) => t.fit.message && t.fit.state !== "near_cut").length;
+  return (
+    <div className="dialogue-takes">
+      <span className="label">TAKES IN THEIR SHOTS · {takes.length}{off ? ` · ${off} don't fit` : ""}</span>
+      {takes.map((t) => (
+        <div key={`${t.shot}/${t.item}`} className="dialogue-take">
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
+            <span><Link className="mono" to={`../../scenes/${t.shot}`} relative="path">{t.shot}</Link>
+              <span style={{ color: "var(--ink)", marginLeft: 8 }}>{t.name}</span></span>
+            <span className="mono" style={{ fontSize: 12 }}>scene {t.scene_number} · frame {t.start_frame}</span>
+          </div>
+          {t.fit.speech && t.fit.shot_seconds != null ? <TakeFit fit={t.fit} />
+            : <span className="muted" style={{ fontSize: 12 }}>{t.fit.state === "no_sheet" ? `${t.shot} isn't timed yet (no Scene sheet)` : "Not transcribed yet"}</span>}
+          {t.start_proposal && <StartProposal slug={slug} shot={t.shot} i={{ id: t.item }} p={t.start_proposal} refresh={[["dialogue", slug, item]]} />}
+          {t.reapply && <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>
+            Now starts at frame {t.reapply.start_frame}; its lip sync is still at frame {t.reapply.applied} in the shot.{" "}
+            <Link to={`../../scenes/${t.shot}`} relative="path">Lip sync it again in {t.shot}</Link> to move it.</p>}
+        </div>
+      ))}
     </div>
   );
 }

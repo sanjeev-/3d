@@ -228,12 +228,13 @@ function Row({ slug, shot, i, fps }: { slug: string; shot: string; i: PerfItem; 
 
 /** A proposed start frame for a take that crosses or crowds a cut: the smallest shift that clears both cuts. Nothing
  *  moves until you approve it; Approve writes the take's start frame as a revision. */
-function StartProposal({ slug, shot, i, p }: { slug: string; shot: string; i: PerfItem; p: NonNullable<PerfItem["start_proposal"]> }) {
+export function StartProposal({ slug, shot, i, p, refresh = [] }: { slug: string; shot: string; i: Pick<PerfItem, "id">;
+  p: NonNullable<PerfItem["start_proposal"]>; refresh?: unknown[][] }) {
   const qc = useQueryClient();
   const approve = useMutation({
     mutationFn: () => api<PerfData & { note?: string }>(`/projects/${slug}/shots/${shot}/performance/${i.id}/start/`, { json: { start_frame: p.start_frame } }),
     onSuccess: (d) => qc.setQueryData(["perf", slug, shot], d),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["perf", slug, shot] }),
+    onSettled: () => { for (const k of [["perf", slug, shot], ["waiting", slug], ...refresh]) qc.invalidateQueries({ queryKey: k }); },
   });
   const by = Math.abs(p.shift);
   return (

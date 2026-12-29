@@ -158,3 +158,35 @@ def test_approve_writes_the_start_frame(setup, store):
     assert p.revisions.get(number=p.head_revision).message == "Start take.wav at frame 1031 in sh010 (was 1049)"
     assert c.post(url, {"start_frame": 1031}, format="json").status_code == 409                  # already approved
     assert c.post("/api/projects/poc/shots/sh010/performance/zz/start/", {"start_frame": 1}, format="json").status_code == 404
+
+
+def test_the_dialogue_panel_times_each_take_and_proposes_its_start(setup, store):
+    """The character page's Dialogue panel: each recorded take once, against its shot's cuts (the Performance panel's
+    bar), with the start frame Dolly proposes; approved through the Performance panel's endpoint."""
+    c, p, u = setup
+    imp = record_import(p, script(), revision=p.head_revision, origin="test", user=u)
+    sc1 = imp.scenes.order_by("order").first()
+    Shot.objects.create(project=p, scene_id=sc1.dolly_id, order=0, slug="sh010", start=0, end=10, text_hash="x")
+    late = dict(take([(0.5, 1.5)], start_frame=1049, applied=[{"job": "j", "start_frame": 1049}]), files={})
+    late["transcript"]["lines"] = [{"element": 4, "speaker": "VIKTOR", "text": "Leave it on the table.", "start": 0.5, "end": 1.5, "matched": 0.9}]
+    ok = dict(take([(0.8, 1.6)]), id="a2", name="fits.wav", files={})
+    ok["transcript"]["lines"] = [{"element": 9, "speaker": "VIKTOR", "text": "The red one.", "start": 0.8, "end": 1.6, "matched": 1.0}]
+    mira = dict(take([(0.5, 1.0)], name="Mira"), id="a3", name="mira.wav", files={})
+    files = dict(files_at(p), **{"characters/viktor/character.json": store.put_bytes(json.dumps({"name": "Viktor"}).encode()),
+                                 "scenes/sh010/performance.json": store.put_bytes(json.dumps({"items": [late, ok, mira]}).encode()),
+                                 "scenes/sh010/sh010.blend": store.put_bytes(b"sh010")})
+    commit(p, files, "takes", "t", p.head_revision, store=store)
+    p.refresh_from_db()
+    DerivedFile.objects.create(project=p, source_hash=scene_source(scene_inputs(files_at(p), "sh010")), kind="sheet",
+                               blob=store.put_bytes(json.dumps(dict(SHEET, characters=[], libraries=[])).encode()))
+    takes = c.get("/api/projects/poc/characters/viktor/dialogue/").json()["takes"]
+    assert [(t["shot"], t["item"]) for t in takes] == [("sh010", "a1"), ("sh010", "a2")]        # once each; not Mira's
+    a1, a2 = takes
+    assert a1["start_frame"] == 1049 and a1["scene_number"] == 1 and a1["reapply"] is None
+    assert a1["fit"]["state"] == "past_cut" and a1["fit"]["speech"] == [2.5, 3.5] and a1["fit"]["shot_seconds"] == 3.0
+    assert a1["start_proposal"]["start_frame"] == 1031 and a1["start_proposal"]["from"] == 1049
+    assert a2["fit"]["state"] == "fits" and a2["start_proposal"] is None
+    r = c.post("/api/projects/poc/shots/sh010/performance/a1/start/", {"start_frame": a1["start_proposal"]["start_frame"]}, format="json")
+    assert r.status_code == 200
+    a1 = c.get("/api/projects/poc/characters/viktor/dialogue/").json()["takes"][0]
+    assert a1["start_frame"] == 1031 and a1["start_proposal"] is None and a1["reapply"] == {"applied": 1049, "start_frame": 1031}

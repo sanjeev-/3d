@@ -1,7 +1,9 @@
 """A character's dialogue (VISION.md: voices and dialogue): every line the script gives them, in script order, with the
 shot it falls in, the voice it would use and the recorded takes already uploaded for that shot, each with how it fits
 the shot's frames (timing.py: too long, past a cut, close to one). Read-only: nothing
-is generated or recorded here; it shows what is ready and what is missing."""
+is generated or recorded here; it shows what is ready and what is missing. ``takes`` lists each recorded take once,
+against its shot's cuts, with the start frame Dolly proposes when it doesn't fit (approved through the Performance
+panel's endpoint, ``…/performance/<take>/start/``)."""
 from __future__ import annotations
 
 import re
@@ -13,7 +15,7 @@ from projects.revisions import files_at
 from screenplay.services import current_import
 
 from .services import catalog, norm
-from .timing import current_sheet, fit
+from .timing import current_sheet, fit, needs_reapply, propose_start
 
 EXTENSION = re.compile(r"\((V\.?O\.?|O\.?S\.?|O\.?C\.?|ON PHONE|PRE-?LAP|FILTERED)\)", re.I)
 
@@ -35,7 +37,7 @@ def character_dialogue(project, slug: str) -> dict | None:
     keys = _keys(entry)
     voice = entry["spec"].get("voice") if isinstance(entry["spec"].get("voice"), dict) else None
     out = {"character": {"slug": slug, "name": entry["name"]}, "voice": voice, "voice_status": readiness(voice),
-           "imported": False, "lines": [], "timing": []}
+           "imported": False, "lines": [], "timing": [], "takes": []}
     imp = current_import(project)
     if imp is None:
         return out
@@ -97,10 +99,18 @@ def character_dialogue(project, slug: str) -> dict | None:
                      "in_shots": sum(1 for l in lines if l["shot"]),
                      "with_file": sum(1 for l in lines if l["shot"] and l["shot"]["has_file"]),
                      "recorded": sum(1 for l in lines if any(t["heard"] > 0 for t in l["takes"]))}
-    seen = set()                                        # each take that doesn't fit its shot, once
+    seen = set()                                        # each take, once: against its shot, and what's proposed
     for l in lines:
         for t in l["takes"]:
-            if t["fit"]["message"] and (l["shot"]["slug"], t["item"]) not in seen:
-                seen.add((l["shot"]["slug"], t["item"]))
-                out["timing"].append({"shot": l["shot"]["slug"], "item": t["item"], "name": t["name"], **t["fit"]})
+            shot = l["shot"]["slug"]
+            if (shot, t["item"]) in seen:
+                continue
+            seen.add((shot, t["item"]))
+            if t["fit"]["message"]:
+                out["timing"].append({"shot": shot, "item": t["item"], "name": t["name"], **t["fit"]})
+            it = next(x for x in takes_in(shot) if x["id"] == t["item"])
+            sheet = sheet_of(shot)
+            out["takes"].append({"shot": shot, "item": t["item"], "name": t["name"], "start_frame": int(it.get("start_frame") or 1),
+                                 "scene_number": l["scene_number"], "fit": fit(it, sheet, shot, entry["name"]),
+                                 "start_proposal": propose_start(it, sheet), "reapply": needs_reapply(it)})
     return out
