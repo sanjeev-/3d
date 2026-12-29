@@ -25,8 +25,10 @@ type Waiting = { total: number; counts: Record<string, number>;
   rows: WaitingRow[] };
 /** ``approve``: decide it right here (a proposed start frame, a scene's proposed shots): the same request as the
  *  Performance panel's or the shot editor's Approve, refused there when the proposal changed; ``writes`` says what it does. */
+type Approve = { path: string; method: "POST" | "PUT"; json: Record<string, unknown>; label: string; writes: string };
 type WaitingRow = { kind: "changes" | "dialogue" | "shots" | "script" | "notes"; target: string; count: number; at: string | null; text: string; what: string;
-  approve?: { path: string; method: "POST" | "PUT"; json: Record<string, unknown>; label: string; writes: string } };
+  approve?: Approve;
+  proposals?: { key: string; name: string; scenes: number[]; quote: string; approve: Approve }[] };   // script: each name the script needs
 const WAITING_LABEL: Record<WaitingRow["kind"], string> = {
   changes: "Changes", dialogue: "Dialogue timing", shots: "Shots", script: "From the script", notes: "Notes" };
 const WINDOWS: [number, string][] = [[24, "Since yesterday"], [72, "3 days"], [168, "7 days"]];
@@ -44,29 +46,47 @@ function waitingLink(r: WaitingRow): string {
 }
 
 /** One row of Waiting for you: a link to where it's decided and, for a proposal that can be decided here, Approve
- *  with what it writes. A refusal (the proposal changed since the list was shown) says so and refreshes the list. */
+ *  with what it writes (for what the script needs, one per name, with the script's own words). */
 function WaitingItem({ slug, r }: { slug: string; r: WaitingRow }) {
-  const qc = useQueryClient();
-  const a = r.approve;
-  const m = useMutation({
-    mutationFn: () => api(a!.path, { method: a!.method, json: a!.json }),
-    onSettled: () => { qc.invalidateQueries({ queryKey: ["waiting", slug] }); qc.invalidateQueries({ queryKey: ["activity", slug] }); },
-  });
   return (
     <div className="changes-row">
       <span className="mono changes-at">{WAITING_LABEL[r.kind].toUpperCase()}</span>
-      <div className={a ? "waiting-decide" : undefined}>
-        <Link to={waitingLink(r)} className="changes-body">
-          <span className="changes-main"><span className="dot" />{r.text}</span>
-          {r.what && <span className="muted" style={{ fontSize: 13 }}>{r.what}</span>}
-        </Link>
-        {a && <div className="waiting-approve">
-          <button className="btn btn-secondary btn-small" disabled={m.isPending || m.isSuccess} onClick={() => m.mutate()}>
-            {m.isPending ? "Approving…" : m.isSuccess ? "Approved" : a.label}</button>
-          <span className="muted">{a.writes}</span>
-          {(m.error as Error | null) && <span className="error">{(m.error as Error).message}</span>}
-        </div>}
+      <div>
+        <div className={r.approve ? "waiting-decide" : undefined}>
+          <Link to={waitingLink(r)} className="changes-body">
+            <span className="changes-main"><span className="dot" />{r.text}</span>
+            {r.what && <span className="muted" style={{ fontSize: 13 }}>{r.what}</span>}
+          </Link>
+          {r.approve && <ApproveHere slug={slug} a={r.approve} />}
+        </div>
+        {r.proposals && r.proposals.length > 0 && <ul className="waiting-proposals">
+          {r.proposals.map((x) => (
+            <li key={x.key} className="waiting-decide">
+              <span><span style={{ color: "var(--ink)" }}>{x.name}</span>
+                {x.scenes.length > 0 && <span className="mono" style={{ fontSize: 11 }}> · scene{x.scenes.length === 1 ? "" : "s"} {x.scenes.join(", ")}</span>}
+                {x.quote && <span className="muted" style={{ display: "block", fontSize: 13 }}>“{x.quote}”</span>}</span>
+              <ApproveHere slug={slug} a={x.approve} />
+            </li>))}
+        </ul>}
       </div>
+    </div>
+  );
+}
+
+/** Approve, right here: the same request as the page where it's decided, refused there when the proposal changed
+ *  since the list was shown (the error says so, and the list refreshes). */
+function ApproveHere({ slug, a }: { slug: string; a: Approve }) {
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: () => api(a.path, { method: a.method, json: a.json }),
+    onSettled: () => { for (const k of ["waiting", "activity", "prod"]) qc.invalidateQueries({ queryKey: [k, slug] }); },
+  });
+  return (
+    <div className="waiting-approve">
+      <button className="btn btn-secondary btn-small" disabled={m.isPending || m.isSuccess} onClick={() => m.mutate()}>
+        {m.isPending ? "Approving…" : m.isSuccess ? "Approved" : a.label}</button>
+      <span className="muted">{a.writes}</span>
+      {(m.error as Error | null) && <span className="error">{(m.error as Error).message}</span>}
     </div>
   );
 }

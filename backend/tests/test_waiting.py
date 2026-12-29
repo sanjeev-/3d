@@ -103,3 +103,24 @@ def test_decide_from_the_list(setup, store, monkeypatch):
     rows = {r["kind"] for r in c.get("/api/projects/poc/waiting/").json()["rows"]}
     assert "dialogue" not in rows and "shots" not in rows
     assert c.put("/api" + sh["path"], {"approve": True, "as_proposed": r.json()["version"]}, format="json").status_code == 400  # nothing left
+
+
+def test_approve_what_the_script_needs_from_the_list(setup, store, monkeypatch):
+    """Each character or set the script needs carries the Characters or Sets page's Approve (spec only), saying what
+    it writes; approved, it leaves the list. A name that's gone from the script is refused."""
+    c, p, u = setup
+    monkeypatch.setattr("production.waiting.store_from_env", lambda: store)
+    record_import(p, script(), revision=p.head_revision, origin="test", user=u)
+    row = next(r for r in c.get("/api/projects/poc/waiting/").json()["rows"] if r["kind"] == "script" and r["target"] == "characters")
+    mira = next(x for x in row["proposals"] if x["name"] == "Mira")
+    assert [x["name"] for x in row["proposals"]] == row["names"] and mira["scenes"] == [1]
+    a = mira["approve"]
+    assert a["path"] == f"/projects/poc/characters/proposals/{mira['key']}/approve/" and a["method"] == "POST" and a["label"] == "Approve Mira"
+    assert a["writes"] == "Writes characters/mira/character.json: the character's name and the script's own words (scene 1). No .blend is made."
+    r = c.post("/api" + a["path"], a["json"], format="json")
+    assert r.status_code == 201 and r.json()["slug"] == "mira"
+    p.refresh_from_db()
+    assert "characters/mira/character.json" in files_at(p) and not any(k.startswith("characters/mira/") and k.endswith(".blend") for k in files_at(p))
+    rows = [r for r in c.get("/api/projects/poc/waiting/").json()["rows"] if r["kind"] == "script" and r["target"] == "characters"]
+    assert all("Mira" not in r["names"] for r in rows)
+    assert c.post("/api" + a["path"], a["json"], format="json").status_code == 404           # already exists: refused

@@ -325,6 +325,8 @@ a.changes-body:hover .changes-main { text-decoration: underline; text-decoration
 .section-head + .changes-row { border-top: 0; }
 .waiting-decide { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 340px); gap: 6px 24px; align-items: start; }
 .waiting-approve { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-size: 12px; }
+.waiting-proposals { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 0; }
+.waiting-proposals li { padding: 8px 0 8px 16px; border-top: 1px solid var(--mist); font-size: 14px; }
 @media (max-width: 720px) { .waiting-decide { grid-template-columns: minmax(0, 1fr); } }
 .changes-scenes { list-style: none; margin: -4px 0 10px 166px; padding: 0; display: grid; gap: 4px; font-size: 13px; }
 .changes-scenes li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }

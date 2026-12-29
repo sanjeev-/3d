@@ -1,11 +1,11 @@
 """What's waiting for the filmmaker, across the project (VISION.md: "Dolly proposes, the filmmaker approves" and, at
 feature scale, "what's waiting for approval", "so nothing slips"): every proposal Dolly has made and not had an answer
-to, from data Dolly already keeps. Read-only: each row links to where it's decided, and a proposed dialogue start frame
-or a scene's proposed shots also carry ``approve``: the request that decides it right from the list (the same endpoint
+to, from data Dolly already keeps. Read-only: each row links to where it's decided, and a proposed dialogue start frame,
+a scene's proposed shots and each character or set the script needs also carry ``approve``: the request that decides it right from the list (the same endpoint
 as the Performance panel or the shot editor, refused there when the proposal changed) and what it writes.
 
 - changes: proposed changes (agent work, Latest versions, applied takes) not yet approved or rejected, by target;
-- script: characters and sets the script needs that aren't in the project, not dismissed;
+- script: characters and sets the script needs that aren't in the project, not dismissed (each with Approve);
 - shots: proposed shots (from the script's cuts) not yet approved, by scene;
 - notes: open shot notes, by shot;
 - dialogue: a proposed start frame for a take that doesn't fit its shot (timing.propose_start).
@@ -49,8 +49,24 @@ def _script(p, store, files) -> list[dict]:
             names = [display_name(kind, x["name"]) for x in props]
             out.append({"kind": "script", "target": area, "count": len(props), "at": imp.created, "names": names,
                         "text": f"The script needs {len(props)} {word}{'s' if len(props) != 1 else ''} not in the project",
-                        "what": ", ".join(names[:6]) + (f" and {len(names) - 6} more" if len(names) > 6 else "")})
+                        "what": ", ".join(names[:6]) + (f" and {len(names) - 6} more" if len(names) > 6 else ""),
+                        "proposals": [_proposal(p, kind, area, word, x, n) for x, n in zip(props, names)]})
     return out
+
+
+def _proposal(p, kind: str, area: str, word: str, prop: dict, name: str) -> dict:
+    """One character or set the script needs, with the Characters or Sets page's Approve (spec only)."""
+    from django.utils.text import slugify
+    from .services import AREAS, SPEC
+    scenes = sorted({int(n) + 1 for n in prop.get("scenes") or []})            # 1-based, as the pages show them
+    where = (f"scene {scenes[0]}" if len(scenes) == 1 else f"scenes {', '.join(map(str, scenes[:5]))}"
+             + (f" and {len(scenes) - 5} more" if len(scenes) > 5 else "")) if scenes else ""
+    quote = next((q.get("text", "") for q in prop.get("quotes") or [] if q.get("text")), "")
+    return {"key": prop["key"], "name": name, "scenes": scenes, "quote": quote[:200],
+            "approve": {"path": f"/projects/{p.slug}/{area}/proposals/{prop['key']}/approve/", "method": "POST", "json": {},
+                        "label": f"Approve {name}",
+                        "writes": f"Writes {AREAS[kind]}/{slugify(name)}/{SPEC[kind]}: the {word}'s name and the script's own "
+                                  f"words{f' ({where})' if where else ''}. No .blend is made."}}
 
 
 def _shots(p) -> list[dict]:
