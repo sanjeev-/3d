@@ -124,3 +124,29 @@ def test_approve_what_the_script_needs_from_the_list(setup, store, monkeypatch):
     rows = [r for r in c.get("/api/projects/poc/waiting/").json()["rows"] if r["kind"] == "script" and r["target"] == "characters"]
     assert all("Mira" not in r["names"] for r in rows)
     assert c.post("/api" + a["path"], a["json"], format="json").status_code == 404           # already exists: refused
+
+
+def test_a_shot_list_approval_records_who_and_when(setup, store, monkeypatch):
+    """VISION.md: approvals that record who approved. The shot editor's Approve and Approve from the list record the
+    approver on each shot they approve; What changed lists each as one decision."""
+    c, p, u = setup
+    monkeypatch.setattr("production.waiting.store_from_env", lambda: store)
+    imp = record_import(p, script(), revision=p.head_revision, origin="test", user=u)
+    sc1, sc2 = imp.scenes.order_by("order")
+    url = f"/api/projects/poc/script-scenes/{sc1.dolly_id}/shots/"
+    shots = [{"start": 0, "end": 6, "title": "Wide"}, {"start": 7, "end": 10, "title": "Close on Viktor"}]
+    d = c.put(url, {"shots": shots}, format="json").json()                    # saved, not approved
+    assert [(x["status"], x["approved_by"], x["approved_at"]) for x in d["shots"]] == [("proposed", None, None)] * 2
+    d = c.put(url, {"shots": shots, "approve": True}, format="json").json()   # the shot editor's Approve
+    assert {x["approved_by"] for x in d["shots"]} == {"w"} and len({x["approved_at"] for x in d["shots"]}) == 1
+    Shot.objects.create(project=p, scene_id=sc2.dolly_id, order=0, slug="sc02_sh010", start=0, end=4, text_hash="x")
+    row = next(r for r in c.get("/api/projects/poc/waiting/").json()["rows"] if r["kind"] == "shots")
+    c.put("/api" + row["approve"]["path"], row["approve"]["json"], format="json")      # from the list
+    sh = Shot.objects.get(slug="sc02_sh010")
+    assert sh.approved_by == u and sh.approved_at is not None
+    decisions = [a for a in c.get("/api/projects/poc/activity/").json()["approvals"] if a["kind"] == "shot_list"]
+    assert sorted(a["what"] for a in decisions) == ["Approved the shot list of scene 1: sc01_sh010, sc01_sh020",
+                                                    "Approved the shot list of scene 2: sc02_sh010"]
+    assert {a["by"] for a in decisions} == {"w"} and decisions[0]["target"].startswith("scenes/script/")
+    d = c.put(url, {"shots": shots}, format="json").json()                    # edited again: proposed, approval cleared
+    assert [(x["status"], x["approved_by"]) for x in d["shots"]] == [("proposed", None)] * 2

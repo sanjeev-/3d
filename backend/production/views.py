@@ -623,7 +623,7 @@ def scene_shots(request, slug, scene_id):
         if not request.data.get("approve"):
             return Response({"detail": "as_proposed only approves: send approve: true."}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            approve_as_proposed(p, sc, str(request.data.get("as_proposed") or ""))
+            approve_as_proposed(p, sc, str(request.data.get("as_proposed") or ""), user=request.user)
         except LookupError as err:
             return Response({"detail": str(err)}, status=status.HTTP_409_CONFLICT)
         except ValueError as err:
@@ -633,7 +633,7 @@ def scene_shots(request, slug, scene_id):
         if not isinstance(shots, list):
             return Response({"detail": "shots must be a list"}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            save_breakdown(p, sc, shots, approve=bool(request.data.get("approve")))
+            save_breakdown(p, sc, shots, approve=bool(request.data.get("approve")), user=request.user)
         except (ValueError, TypeError, KeyError) as err:
             return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
     els = elements_of(sc)

@@ -6,6 +6,7 @@ import Review from "../Review";
 import { ExportToResolve } from "../scene/Renders";
 import type { Breakdown, CameraMark, ScriptRow, ShotRow } from "../scene/types";
 import { useJobStream } from "../useJobStream";
+import { stamp } from "../time";
 
 const SIZES = ["unspecified", "wide", "full", "medium", "close", "extreme close", "insert", "over the shoulder", "two shot"];
 
@@ -184,7 +185,7 @@ export function ShotEditor() {
         <div><Link to="../.." relative="path" className="mono">← Scenes</Link>
           <h2 style={{ marginTop: 6 }}>Scene {d.order + 1} shots<span className="muted" style={{ fontSize: 22 }}> · {d.heading}</span></h2></div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-          <span className="mono">{shots.length} shots{approved && !dirty ? " · approved" : dirty ? " · unsaved" : " · proposed"}</span>
+          <span className="mono" title={approved && !dirty ? lastApproval(d.shots) : undefined}>{shots.length} shots{approved && !dirty ? ` · approved${approvedBy(d.shots)}` : dirty ? " · unsaved" : " · proposed"}</span>
           <button className="btn" disabled={!dirty || save.isPending} onClick={() => save.mutate(false)}>Save</button>
           <button className="btn btn-primary" disabled={save.isPending || (approved && !dirty)} onClick={() => save.mutate(true)}>Approve shot list</button>
         </div>
@@ -288,3 +289,16 @@ export function CameraFromScript({ slug, shot, mark, dirty }: { slug: string; sh
     </div>
   );
 }
+
+/** " by w · Dec 29" from the latest approval in the list (an approval records who made it; the time is in the tooltip). */
+function approvedBy(shots: ShotRow[]): string {
+  const last = shots.filter((s) => s.approved_at).sort((a, b) => b.approved_at!.localeCompare(a.approved_at!))[0];
+  if (!last) return "";
+  const day = new Date(last.approved_at!).toLocaleDateString([], { month: "short", day: "numeric" });
+  return `${last.approved_by ? ` by ${last.approved_by}` : ""} · ${day}`;
+}
+
+const lastApproval = (shots: ShotRow[]) => {
+  const at = shots.map((s) => s.approved_at).filter(Boolean).sort().pop();
+  return at ? `Approved ${stamp(at)}` : undefined;
+};

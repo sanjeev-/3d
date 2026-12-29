@@ -10,7 +10,7 @@ type Activity = {
   hours: number; since: string; until: string; waiting_approval: number;
   counts: { revisions: number; approvals: number; renders: number; work: number; imports: number; reviews: number };
   revisions: (At & { number: number; message: string; author: string; files: number; by_agent: boolean })[];
-  approvals: (At & { kind: "change" | "look" | "script_fix" | "shot" | "note"; what: string; target: string; state: string; by: string | null })[];
+  approvals: (At & { kind: "change" | "look" | "script_fix" | "shot" | "shot_list" | "note"; what: string; target: string; state: string; by: string | null })[];
   renders: (At & { id: number; shot: string; quality: string; poster: string | null; status: string })[];
   work: (At & { id: string; type: string; label: string; target: string; status: string; message: string; error: string; cost_usd: string; waiting: boolean })[];
   imports: (At & { id: number; source: string; summary: Record<string, number>; by: string | null;
@@ -164,7 +164,7 @@ export default function Changes() {
         </Section>}
         {d.approvals.length > 0 && <Section title="Decisions">
           {d.approvals.map((a, i) => <Row key={i} at={a.at} main={a.what} to={targetLink(a.target)}
-            sub={`${STATE[a.state] ?? a.state}${a.by ? ` by ${a.by}` : ""} · ${a.target}`} />)}
+            sub={`${STATE[a.state] ?? a.state}${a.by ? ` by ${a.by}` : ""}${a.kind === "shot_list" ? "" : ` · ${a.target}`}`} />)}
         </Section>}
         {d.work.length > 0 && <Section title="Agent and review work">
           {d.work.map((w) => <Row key={w.id} at={w.at} main={`${w.label} · ${w.target}`} to={targetLink(w.target)} mark={w.waiting}

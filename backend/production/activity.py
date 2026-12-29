@@ -10,6 +10,7 @@ from django.utils import timezone
 from changes.models import ChangesetItem
 from jobs.models import Job
 from screenplay.models import ScreenplayImport, ScriptFix
+from screenplay.services import current_import
 
 from .models import Render, Review, Shot, ShotApproval, ShotNote
 from .motion_changes import finished_at, review_motion
@@ -43,6 +44,7 @@ def since(p, start: dt.datetime, end: dt.datetime | None = None) -> dict:
         approvals.append({"kind": "shot", "what": f"Approved {a.shot}" + (f" (revision {a.revision})" if a.revision else ""),
                           "target": f"scenes/{a.shot}", "state": "withdrawn" if a.withdrawn_at else "approved",
                           "by": a.approved_by.username if a.approved_by else None, "at": a.approved_at})
+    approvals += shot_lists_approved(p, start, end)
     for n in ShotNote.objects.filter(project=p, created__gte=start, created__lte=end).select_related("author"):
         approvals.append({"kind": "note", "what": f"Note on {n.shot}: {n.text[:160]}", "target": f"scenes/{n.shot}",
                           "state": "resolved" if n.resolved_at else "open", "by": n.author.username if n.author else None, "at": n.created})
@@ -65,6 +67,22 @@ def since(p, start: dt.datetime, end: dt.datetime | None = None) -> dict:
             "work": work, "imports": imports, "reviews": reviews, "waiting_approval": waiting,
             "counts": {"revisions": len(revisions), "approvals": len(approvals), "renders": len(renders), "work": len(work),
                        "imports": len(imports), "reviews": len(reviews)}}
+
+
+def shot_lists_approved(p, start: dt.datetime, end: dt.datetime) -> list[dict]:
+    """Each approval of a scene's shot list (one decision, however many shots it approved), with who made it."""
+    imp = current_import(p)
+    order = {str(s.dolly_id): s.order for s in imp.scenes.all()} if imp else {}
+    groups: dict[tuple, list[str]] = {}
+    for sh in (Shot.objects.filter(project=p, approved_at__gte=start, approved_at__lte=end)
+               .select_related("approved_by").order_by("order")):
+        groups.setdefault((str(sh.scene_id), sh.approved_at, sh.approved_by.username if sh.approved_by_id else None), []).append(sh.slug)
+    out = []
+    for (sid, at, by), slugs in groups.items():
+        where = f"scene {order[sid] + 1}" if sid in order else "a scene"
+        out.append({"kind": "shot_list", "what": f"Approved the shot list of {where}: {', '.join(slugs)}",
+                    "target": f"scenes/script/{sid}", "state": "approved", "by": by, "at": at})
+    return out
 
 
 def scene_changes(p, imp) -> list[dict]:

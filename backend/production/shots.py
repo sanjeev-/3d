@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 
 from django.db import transaction
+from django.utils import timezone
 
 from dolly_core.config import store_from_env
 
@@ -97,7 +98,7 @@ def breakdown_version(project, sc) -> str:
     return hashlib.sha1(json.dumps(rows).encode()).hexdigest()[:16]
 
 
-def approve_as_proposed(project, sc, version: str) -> list[Shot]:
+def approve_as_proposed(project, sc, version: str, user=None) -> list[Shot]:
     """Approve the scene's shot list exactly as it stands (as the shot editor's Approve with nothing edited): refused
     (ValueError) when it changed since ``version`` was read, or when there's nothing proposed."""
     with transaction.atomic():
@@ -106,11 +107,11 @@ def approve_as_proposed(project, sc, version: str) -> list[Shot]:
         qs = Shot.objects.select_for_update().filter(project=project, scene_id=sc.dolly_id)
         if not qs.filter(status=Shot.Status.PROPOSED).exists():
             raise ValueError("Nothing in this scene's shot list is waiting for approval.")
-        qs.update(status=Shot.Status.APPROVED)
+        qs.filter(status=Shot.Status.PROPOSED).update(status=Shot.Status.APPROVED, approved_by=user, approved_at=timezone.now())
     return list(Shot.objects.filter(project=project, scene_id=sc.dolly_id).order_by("order"))
 
 
-def save_breakdown(project, sc, shots: list[dict], approve: bool = False) -> list[Shot]:
+def save_breakdown(project, sc, shots: list[dict], approve: bool = False, user=None) -> list[Shot]:
     """Replace a scene's breakdown. Existing shots that already have a file keep their slug: each passes it to the new
     shot it overlaps most (or the payload names it explicitly with "slug"). The first time, scene files already linked
     to this script scene (scene.json, e.g. sh010) become its first shots."""
@@ -140,6 +141,7 @@ def save_breakdown(project, sc, shots: list[dict], approve: bool = False) -> lis
     taken |= {p.split("/")[1] for p in files if p.startswith("scenes/") and p.count("/") >= 2}
     _assign_slugs(sc.order, shots, taken)
     Shot.objects.filter(project=project, scene_id=sc.dolly_id).delete()
+    now = timezone.now() if approve else None              # approving the list approves every shot in it, now
     out = []
     for i, s in enumerate(shots):
         out.append(Shot.objects.create(
@@ -147,7 +149,8 @@ def save_breakdown(project, sc, shots: list[dict], approve: bool = False) -> lis
             text_hash=range_hash(els, s["start"], s["end"]), title=str(s.get("title", ""))[:300], size=str(s.get("size", ""))[:40],
             characters=[str(c) for c in s.get("characters", [])][:20], description=str(s.get("description", ""))[:2000],
             frames=estimate_frames(els, s["start"], s["end"], DEFAULT_FPS),
-            status=Shot.Status.APPROVED if approve else Shot.Status.PROPOSED))
+            status=Shot.Status.APPROVED if approve else Shot.Status.PROPOSED,
+            approved_by=user if approve else None, approved_at=now))
     return out
 
 
@@ -214,4 +217,5 @@ def shot_dict(project, sc, shot: Shot, els: list[dict], files: dict, entries: di
     return {"id": shot.id, "slug": shot.slug, "order": shot.order, "start": shot.start, "end": shot.end,
             "title": shot.title, "size": shot.size, "characters": shot.characters, "description": shot.description,
             "frames": shot.frames, "status": shot.status, "script_changed": stale, "has_file": has_file,
-            "file": entries.get(shot.slug), "needs": n, "camera": camera_mark(shot, els) if in_range else None}
+            "file": entries.get(shot.slug), "needs": n, "camera": camera_mark(shot, els) if in_range else None,
+            "approved_by": shot.approved_by.username if shot.approved_by_id else None, "approved_at": shot.approved_at}
