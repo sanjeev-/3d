@@ -73,6 +73,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-29 · `e25e431` · **Dialogue panel: a recording sheet** (added and built the same night). The character's lines without a recorded take as plain text to print or send: by scene and shot, each with its parenthetical, the line it answers and the shot's length. Backend and Node tests; checked in the browser.
 - 2026-12-29 · `841cd79` · **Waiting for you: approve what the script needs** (added and built the same night: the Ready list's other tasks need Modal). Each character or set the script needs gets the Characters or Sets page's Approve (spec only) on its row, saying the file it writes. Backend test; checked in the browser.
 - 2026-12-29 · `7f7cca7` · **Dialogue panel: each take against its shot, with its proposed start.** On the character page, each recorded take once, its speech as the Performance panel's bar between its shot's cuts, and the proposed start frame with Approve (then where its lip sync still sits). Backend test; checked in the browser.
 - 2026-12-29 · `87ddd86` · **Waiting for you: decide from the list.** A proposed dialogue start frame and a scene's proposed shots get Approve right on the row, each saying what it writes; the same endpoints as the Performance panel and the shot editor, refused when the proposal changed (the shot list by a fingerprint, `as_proposed`). Backend tests; checked in the browser.
