@@ -1,0 +1,47 @@
+// The recording sheet (src/recording.ts). Run: npm test
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { recordingSheet, type SheetLine } from "../src/recording.ts";
+
+const line = (o: Partial<SheetLine>): SheetLine => ({ scene_number: 1, heading: "INT. LOUNGE - NIGHT", element: 0, cue: "VIKTOR",
+  extension: "", parenthetical: "", text: "", before: null, shot: null, takes: [], ...o });
+
+const lines = [
+  line({ element: 4, parenthetical: "(quietly)", text: "Leave it on the table.", shot: { slug: "sh010", seconds: 2, timed: false } }),
+  line({ element: 8, text: "The red one.", before: { cue: "MIRA", text: "Which one?" }, shot: { slug: "sc01_sh020", seconds: 3, timed: true }, takes: [{ heard: 0.9 }] }),
+  line({ element: 9, text: "Please.", shot: { slug: "sc01_sh020", seconds: 3, timed: true } }),
+  line({ scene_number: 2, heading: "EXT. STREET - DAY", element: 1, extension: "VO", text: "I knew." }),
+];
+
+test("the sheet lists the lines without a take, by scene and shot, with the line each answers", () => {
+  assert.equal(recordingSheet("Viktor", lines, { project: "The Stranger" }), [
+    "Viktor · recording sheet · The Stranger",
+    "3 lines without a recorded take (of 4)",
+    "",
+    "SCENE 1 · INT. LOUNGE - NIGHT",
+    "",
+    "  sh010 · about 2.0 s",
+    "",
+    "    VIKTOR (quietly)",
+    "    Leave it on the table.",
+    "",
+    "  sc01_sh020 · 3.0 s",
+    "",
+    "    VIKTOR",
+    "    Please.",
+    "",
+    "SCENE 2 · EXT. STREET - DAY",
+    "",
+    "  (not in a shot yet)",
+    "",
+    "    VIKTOR (VO)",
+    "    I knew.",
+    ""].join("\n"));
+});
+
+test("all lines, the recorded ones marked; nothing left to record", () => {
+  const all = recordingSheet("Viktor", lines, { all: true });
+  assert.ok(all.startsWith("Viktor · recording sheet\n4 lines, 1 already recorded\n"));
+  assert.ok(all.includes("      MIRA: Which one?\n    VIKTOR  [recorded]\n    The red one.\n"));
+  assert.ok(recordingSheet("Viktor", [lines[1]]).includes("Every line has a recorded take."));
+});

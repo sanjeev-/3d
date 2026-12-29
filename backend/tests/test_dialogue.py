@@ -48,7 +48,9 @@ def test_a_characters_lines_shots_voice_and_takes(setup, store):
     assert [l["text"] for l in d["lines"]] == ["Leave it on the table.", "The red one.", "Please.", "I knew."]
     first, red, please, knew = d["lines"]
     assert first["parenthetical"] == "(quietly)" and first["cue"] == "VIKTOR" and first["scene_number"] == 1
-    assert first["shot"] == {"slug": "sh010", "title": "", "has_file": True}
+    assert first["shot"] == {"slug": "sh010", "title": "", "has_file": True, "seconds": 2.0, "timed": False}   # the script's estimate
+    assert first["before"] is None and red["before"] == {"cue": "MIRA", "text": "Which one?"}     # the line it answers
+    assert please["before"] is None and knew["before"] is None                                  # his own line just before
     assert first["takes"] == [{"item": "a1", "name": "take1.wav", "transcribed": True, "heard": 0.9, "start": 0.2,
                                "fit": {"state": "no_sheet", "message": None}},          # sh010 isn't prepared: no frames to fit
                               {"item": "a3", "name": "untimed.wav", "transcribed": False, "heard": 0.0, "start": None,

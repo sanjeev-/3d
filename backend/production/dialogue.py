@@ -10,11 +10,13 @@ import re
 
 from dolly_core.config import store_from_env
 from dolly_core.screenplay.model import cue_name
+
 from dolly_core.voices import readiness
 from projects.revisions import files_at
 from screenplay.services import current_import
 
 from .services import catalog, norm
+from .shots import DEFAULT_FPS
 from .timing import current_sheet, fit, needs_reapply, propose_start
 
 EXTENSION = re.compile(r"\((V\.?O\.?|O\.?S\.?|O\.?C\.?|ON PHONE|PRE-?LAP|FILTERED)\)", re.I)
@@ -26,7 +28,9 @@ def _keys(entry: dict) -> set[str]:
 
 def character_dialogue(project, slug: str) -> dict | None:
     """None when there's no such character. Lines: {"scene", "scene_number", "heading", "element", "cue", "extension",
-    "parenthetical", "text", "shot": {slug, title, has_file} | None, "takes": [...]}."""
+    "parenthetical", "text", "before": the line it answers {cue, text} (someone else's, just before) | None,
+    "shot": {slug, title, has_file, seconds: its length (the Scene sheet's when timed, else the script's estimate),
+    timed} | None, "takes": [...]}."""
     from .models import Shot
     from .performance import read as read_perf
     store = store_from_env()
@@ -64,6 +68,7 @@ def character_dialogue(project, slug: str) -> dict | None:
 
     for sc in imp.scenes.order_by("order").prefetch_related("elements"):
         speaker, cue, paren = None, "", ""
+        said = None                                     # the scene's last line, for a line's cue (the recording sheet)
         for i, el in enumerate(sc.elements.order_by("order")):
             if el.type == "character":
                 cue, paren = el.text.strip(), ""
@@ -75,16 +80,23 @@ def character_dialogue(project, slug: str) -> dict | None:
             if el.type != "dialogue":
                 speaker = None                          # action, a heading, a transition: the speech is over
                 continue
+            before, said = said, {"speaker": speaker, "cue": cue_name(cue) if cue else "", "text": el.text}
             if speaker not in keys:
                 continue
             shot = next((s for s in shots_by_scene.get(str(sc.dolly_id), []) if s.start <= i <= s.end), None)
             line = {"scene": str(sc.dolly_id), "scene_number": sc.order + 1, "heading": sc.heading, "element": i,
                     "cue": cue, "extension": (m.group(1).upper().replace(".", "") if (m := EXTENSION.search(cue)) else ""),
-                    "parenthetical": paren, "text": el.text, "shot": None, "takes": []}
+                    "parenthetical": paren, "text": el.text, "shot": None, "takes": [],
+                    "before": {"cue": before["cue"], "text": before["text"]} if before and before["speaker"] not in keys else None}
             paren = ""
             if shot:
                 has_file = f"scenes/{shot.slug}/{shot.slug}.blend" in files
-                line["shot"] = {"slug": shot.slug, "title": shot.title, "has_file": has_file}
+                fr = ((sheet_of(shot.slug) if has_file else None) or {}).get("frame_range")
+                timed = bool(fr and len(fr) == 2)
+                fps = float(((sheet_of(shot.slug) if has_file else None) or {}).get("fps") or DEFAULT_FPS)
+                frames = (int(fr[1]) - int(fr[0]) + 1) if timed else int(shot.frames or 0)
+                line["shot"] = {"slug": shot.slug, "title": shot.title, "has_file": has_file,
+                                "seconds": round(frames / fps, 1) if frames else None, "timed": timed}
                 for it in takes_in(shot.slug) if has_file else []:
                     tr = it.get("transcript") or {}
                     heard = next((l for l in tr.get("lines", []) if l.get("element") == i), None)

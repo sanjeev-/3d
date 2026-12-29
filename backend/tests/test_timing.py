@@ -188,5 +188,7 @@ def test_the_dialogue_panel_times_each_take_and_proposes_its_start(setup, store)
     assert a2["fit"]["state"] == "fits" and a2["start_proposal"] is None
     r = c.post("/api/projects/poc/shots/sh010/performance/a1/start/", {"start_frame": a1["start_proposal"]["start_frame"]}, format="json")
     assert r.status_code == 200
+    line = c.get("/api/projects/poc/characters/viktor/dialogue/").json()["lines"][0]
+    assert line["shot"]["seconds"] == 3.0 and line["shot"]["timed"] is True                 # the Scene sheet's length
     a1 = c.get("/api/projects/poc/characters/viktor/dialogue/").json()["takes"][0]
     assert a1["start_frame"] == 1031 and a1["start_proposal"] is None and a1["reapply"] == {"applied": 1049, "start_frame": 1031}

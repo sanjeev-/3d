@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "./api";
+import { recorded, recordingSheet } from "./recording";
 import { StartProposal, TakeFit, type PerfItem } from "./scene/Performance";
 
 /** How a take sits in its shot's frames (timing.py): only too_long, before_cut, past_cut and near_cut carry a message. */
@@ -11,7 +12,8 @@ const FIT_TAG: Record<string, string> = { too_long: "longer than the shot", befo
   past_cut: "runs past the cut", near_cut: "close to a cut" };
 type Line = {
   scene: string; scene_number: number; heading: string; element: number; cue: string; extension: string; parenthetical: string; text: string;
-  shot: { slug: string; title: string; has_file: boolean } | null; takes: Take[];
+  shot: { slug: string; title: string; has_file: boolean; seconds?: number | null; timed?: boolean } | null; takes: Take[];
+  before?: { cue: string; text: string } | null;                 // the line it answers (someone else's, just before)
 };
 type DialogueData = {
   character: { slug: string; name: string }; voice: { kind: string } | null; voice_status: { ready: boolean; missing: string[] };
@@ -34,7 +36,6 @@ export default function Dialogue({ slug, item }: { slug: string; item: string })
   const d = q.data;
   if (!d) return null;
   const c = d.counts;
-  const recorded = (l: Line) => l.takes.some((t) => t.heard > 0);
   const lines = missingOnly ? d.lines.filter((l) => !recorded(l)) : d.lines;
   const scenes: { number: number; heading: string; lines: Line[] }[] = [];
   for (const l of lines) {
@@ -54,8 +55,14 @@ export default function Dialogue({ slug, item }: { slug: string; item: string })
           {c && <p className="muted" style={{ fontSize: 14, margin: "6px 0 12px" }}>
             {c.lines} line{c.lines === 1 ? "" : "s"} in {c.scenes} scene{c.scenes === 1 ? "" : "s"} · {c.in_shots} in a shot · {c.with_file} in a shot with a file · <span style={{ color: "var(--ink)" }}>{c.recorded} recorded</span></p>}
           {d.takes && d.takes.length > 0 && <Takes slug={slug} item={item} takes={d.takes} />}
-          <label style={{ fontSize: 13, display: "inline-flex", gap: 6, alignItems: "center", marginBottom: 8 }}>
-            <input type="checkbox" checked={missingOnly} onChange={(e) => setMissingOnly(e.target.checked)} />Only lines without a recorded take</label>
+          <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+            <label style={{ fontSize: 13, display: "inline-flex", gap: 6, alignItems: "center" }}>
+              <input type="checkbox" checked={missingOnly} onChange={(e) => setMissingOnly(e.target.checked)} />Only lines without a recorded take</label>
+            <span style={{ flex: 1 }} />
+            <button className="btn btn-text" disabled={d.lines.every(recorded)}
+              title={d.lines.every(recorded) ? "Every line has a recorded take" : "The lines without a recorded take, by scene and shot, each with the line it answers: plain text to print or send"}
+              onClick={() => download(`${d.character.slug}-recording-sheet.txt`, recordingSheet(d.character.name, d.lines))}>Recording sheet</button>
+          </div>
           {scenes.map((s) => (
             <div key={s.number} className="dialogue-scene">
               <span className="label">SCENE {s.number} · {s.heading || "untitled"}</span>
@@ -110,4 +117,11 @@ function Takes({ slug, item, takes }: { slug: string; item: string; takes: TakeT
       ))}
     </div>
   );
+}
+
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
