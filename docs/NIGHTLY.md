@@ -73,6 +73,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-29 · `bb765c3` · **Shot lists: who approved them, and when** (added and built the same night; VISION.md: "approvals that record who approved"). Recorded on each shot a list approval approves; shown in the shot editor and as one decision in What changed. Backend tests; checked in the browser.
 - 2026-12-29 · `e25e431` · **Dialogue panel: a recording sheet** (added and built the same night). The character's lines without a recorded take as plain text to print or send: by scene and shot, each with its parenthetical, the line it answers and the shot's length. Backend and Node tests; checked in the browser.
 - 2026-12-29 · `841cd79` · **Waiting for you: approve what the script needs** (added and built the same night: the Ready list's other tasks need Modal). Each character or set the script needs gets the Characters or Sets page's Approve (spec only) on its row, saying the file it writes. Backend test; checked in the browser.
 - 2026-12-29 · `7f7cca7` · **Dialogue panel: each take against its shot, with its proposed start.** On the character page, each recorded take once, its speech as the Performance panel's bar between its shot's cuts, and the proposed start frame with Approve (then where its lip sync still sits). Backend test; checked in the browser.
