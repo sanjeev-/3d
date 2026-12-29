@@ -68,18 +68,47 @@ def earlier_with(review: Review, key: str, versions: list[Review] | None = None)
 def review_motion(review: Review, versions: list[Review] | None = None) -> list[dict]:
     """One row per measured motion (walk first, then the tests): its issues, and against the previous version's
     review of the same motion, fixed / still there / new. ``against`` is None when there's nothing to compare."""
-    rows = []
-    for key, (label, m) in motions_of(review).items():
-        prev = earlier_with(review, key, versions)
-        ch = motion_changes(_measured(prev, key), m) if prev else None
-        rows.append({"key": key, "label": label, "skipped": m.get("skipped") or None,
-                     "issues": 0 if m.get("skipped") else int(m.get("issue_count") or len(m.get("issues") or [])),
-                     "headline": ((m.get("issues") or [{}])[0].get("text") or "") if not m.get("skipped") else "",
-                     "against": prev.id if ch else None, "against_created": prev.created if ch else None,
-                     "counts": ch["counts"] if ch else None,
-                     "fixed": [x.get("text", "") for x in ch["fixed"]] if ch else [],
-                     "new": [x.get("text", "") for x, s in zip(m.get("issues") or [], ch["status"]) if s == "new"] if ch else []})
-    return rows
+    return [_row(key, label, m, earlier_with(review, key, versions)) for key, (label, m) in motions_of(review).items()]
+
+
+def _issues(m: dict) -> int:
+    return 0 if m.get("skipped") else int(m.get("issue_count") or len(m.get("issues") or []))
+
+
+def _row(key: str, label: str, m: dict, prev: Review | None) -> dict:
+    """One measured motion against the same motion in ``prev`` (None: nothing to compare with)."""
+    ch = motion_changes(_measured(prev, key), m) if prev else None
+    return {"key": key, "label": label, "skipped": m.get("skipped") or None, "issues": _issues(m),
+            "headline": ((m.get("issues") or [{}])[0].get("text") or "") if not m.get("skipped") else "",
+            "against": prev.id if ch else None, "against_created": prev.created if ch else None,
+            "counts": ch["counts"] if ch else None,
+            "fixed": [x.get("text", "") for x in ch["fixed"]] if ch else [],
+            "new": [x.get("text", "") for x, s in zip(m.get("issues") or [], ch["status"]) if s == "new"] if ch else []}
+
+
+def round_motion(review: Review, before: Review | None) -> list[dict]:
+    """A fix round's measured motions (walk first, then the tests), each against the same motion in the round before
+    it (``before``: the previous round's review, or the review the run started from for round 1). Rows as
+    ``review_motion``'s; ``counts`` is None when the round before didn't measure that motion."""
+    return [_row(key, label, m, before) for key, (label, m) in motions_of(review).items()]
+
+
+def run_motion(start: Review | None, rounds: list[Review]) -> list[dict]:
+    """A fix-round run in brief, per measured motion: its issues where the run started (None if not measured there)
+    and in the last round that measured it (``round``: 1-based). Only motions some round measured; walk first."""
+    keys: dict[str, str] = {}
+    for r in rounds:
+        for key, (label, m) in motions_of(r).items():
+            if not m.get("skipped"):
+                keys.setdefault(key, label)
+    out = []
+    for key in sorted(keys, key=lambda k: (k != "walk", k)):
+        first = _measured(start, key) if start else None
+        last = next(((n, m) for n, r in reversed(list(enumerate(rounds, 1)))
+                     if (m := _measured(r, key)) and not m.get("skipped")), None)
+        out.append({"key": key, "label": keys[key], "before": _issues(first) if first and not first.get("skipped") else None,
+                    "after": _issues(last[1]), "round": last[0]})
+    return out
 
 
 def motion_numbers(review: Review) -> dict[str, dict]:

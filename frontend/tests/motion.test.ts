@@ -1,7 +1,7 @@
 // The motion check's labels and rows (src/motion.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkRange, footRows, frameTime, issueMarkers, jointLabel, jointRows, motionChanges, motionHeadline, motionSeries, motionSince, timeFrame, type MotionCheck, type MotionIssue } from "../src/motion.ts";
+import { checkRange, footRows, frameTime, issueMarkers, jointLabel, jointRows, motionChanges, motionHeadline, motionSeries, motionSince, runMotionSummary, timeFrame, type MotionCheck, type MotionIssue } from "../src/motion.ts";
 
 const m: MotionCheck = {
   frames: [1, 109], ok: false, summary: "",
@@ -136,4 +136,22 @@ test("motionSeries: a line per measured motion across versions, the walk first",
   assert.equal(s[2].max, 1);
   assert.deepEqual(motionSeries([{}, { motion: {} }]), []);
   assert.equal(motionSeries([{ motion: { walk: { label: "Walk", issues: 0, slide_mm: 2 } } }])[1].max, 10);   // a floor for the scale
+});
+
+test("motionSince can name what a fix round is compared with", () => {
+  const counts = (fixed: number, still: number, n: number) => ({ fixed, still, new: n });
+  assert.equal(motionSince({ skipped: null, issues: 1, counts: counts(2, 1, 0) }, "Walk", "round 1"), "Walk: 1 issue · 2 fixed since round 1");
+  assert.equal(motionSince({ skipped: null, issues: 0, counts: counts(0, 0, 0) }, "Walk", "the start"), "Walk: clean, as in the start");
+});
+
+test("runMotionSummary says whether a fix-round run made the motion better", () => {
+  assert.deepEqual(runMotionSummary([]), { text: "", trend: null });
+  assert.deepEqual(runMotionSummary([{ key: "walk", label: "Walk", before: 3, after: 1, round: 2 }]),
+    { text: "Motion better: walk 3 → 1 issue", trend: "better" });
+  assert.deepEqual(runMotionSummary([{ key: "walk", label: "Walk", before: 1, after: 1, round: 2 },
+                                     { key: "test_turn", label: "Turn in place test", before: 0, after: 2, round: 1 }]),
+    { text: "Motion worse: walk 1 → 1 issue · turn in place test 0 → 2 issues", trend: "worse" });
+  assert.deepEqual(runMotionSummary([{ key: "walk", label: "Walk", before: 2, after: 2, round: 1 }]).trend, "same");
+  assert.deepEqual(runMotionSummary([{ key: "test_talk", label: "Talk test", before: null, after: 0, round: 1 }]),
+    { text: "Motion: talk test 0 issues (not measured at the start)", trend: null });
 });

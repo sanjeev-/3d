@@ -137,15 +137,15 @@ export type MotionRow = {
 
 /** "2 motion issues · 1 fixed, 1 new since the last version" / "Clean · 2 fixed since the last version" /
  *  "Not measured: no rig". ``what`` names the motion ("Walk: 2 issues"); without it, "motion issues". */
-export function motionSince(r: Pick<MotionRow, "skipped" | "issues" | "counts">, what = ""): string {
+export function motionSince(r: Pick<MotionRow, "skipped" | "issues" | "counts">, what = "", since = "the last version"): string {
   if (r.skipped) return `${what ? `${what} not` : "Not"} measured: ${r.skipped}`;
   const n = r.issues;
   const head = n ? `${what ? `${what}: ` : ""}${n} ${what ? "" : "motion "}issue${n === 1 ? "" : "s"}` : `${what ? `${what}: c` : "C"}lean`;
   const c = r.counts;
   if (!c) return head;
   const parts = [c.fixed && `${c.fixed} fixed`, c.new && `${c.new} new`].filter(Boolean);
-  if (parts.length) return `${head} · ${parts.join(", ")} since the last version`;
-  return n ? `${head} · ${n === 1 ? "still there" : "all still there"} since the last version` : `${head}, as in the last version`;
+  if (parts.length) return `${head} · ${parts.join(", ")} since ${since}`;
+  return n ? `${head} · ${n === 1 ? "still there" : "all still there"} since ${since}` : `${head}, as in ${since}`;
 }
 
 /** A reviewed version's motion check in brief (backend production.motion_changes.motion_numbers), by motion key. */
@@ -169,4 +169,23 @@ export function motionSeries(points: { motion?: MotionNumbers }[]): MotionSeries
       out.push({ key: `${k}:slide`, label: `${label}: worst slide`, unit: "mm", values: slide, max: Math.max(10, ...slide.map((v) => v ?? 0)) });
   }
   return out;
+}
+
+/** A fix-round run in brief (backend production.motion_changes.run_motion): per measured motion, its issues where the
+ *  run started (null: not measured there) and in the last round that measured it. */
+export type RunMotion = { key: string; label: string; before: number | null; after: number; round: number };
+
+/** "Motion better: walk 3 → 1 issues · turn in place test 2 issues (not measured at the start)". Better when some
+ *  motion has fewer issues and none more; worse when any has more; else unchanged. Empty when nothing was measured. */
+export function runMotionSummary(rows: RunMotion[]): { text: string; trend: "better" | "worse" | "same" | null } {
+  if (!rows.length) return { text: "", trend: null };
+  const issues = (n: number) => `${n} issue${n === 1 ? "" : "s"}`;
+  const parts = rows.map((r) => {
+    const name = r.key === "walk" ? "walk" : r.label.charAt(0).toLowerCase() + r.label.slice(1);
+    return r.before == null ? `${name} ${issues(r.after)} (not measured at the start)` : `${name} ${r.before} → ${issues(r.after)}`;
+  });
+  const known = rows.filter((r) => r.before != null);
+  const trend = !known.length ? null : known.some((r) => r.after > r.before!) ? "worse" : known.some((r) => r.after < r.before!) ? "better" : "same";
+  const head = trend === "better" ? "Motion better" : trend === "worse" ? "Motion worse" : trend === "same" ? "Motion unchanged" : "Motion";
+  return { text: `${head}: ${parts.join(" · ")}`, trend };
 }

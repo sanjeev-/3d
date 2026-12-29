@@ -115,3 +115,43 @@ def test_review_history_carries_the_motion_check(setup, spawned, store):
         {"walk": {"label": "Walk", "issues": 2, "slide_mm": 31.2}, "test_turn": {"label": "Turn in place test", "issues": 1, "slide_mm": None}},
         {"walk": {"label": "Walk", "issues": 1, "slide_mm": 14.0}},            # the skipped turn is left out
         {}]
+
+
+def test_fix_rounds_show_the_motion_check_round_by_round(setup, spawned, store):
+    """Each fix round's walk and tests against the round before it (round 1 against the run's starting review), and
+    the run in brief: the walk's issues where it started and in the last round that measured it."""
+    from projects.revisions import files_at
+    c, p, _ = setup
+    c.post("/api/projects/poc/style/base/", {"type": "adult", "file": SimpleUploadedFile("b.blend", b"BLENDER v1")})
+    walk0 = check(issue("foot_slide", "L ankle", 40), issue("joint_pop", "R knee", 12), issue("ik_flip", "L knee", 70))
+    rid = _review(c, store, walk0, tests={"turn": {"label": "Turn in place", "motion": check(skipped="no rig")}})
+    Review.objects.filter(pk=rid).update(ai={"verdict": "not_yet", "summary": "", "scores": {"motion": 3}, "strengths": [],
+                                             "issues": [{"aspect": "motion", "severity": "high", "where": "walk", "what": "slides", "fix": "x"}]})
+    assert c.post(f"/api/projects/poc/reviews/{rid}/rounds/", {"focus": ["motion"], "rounds": 4}, format="json").status_code == 201
+    job = Job.objects.get(type="character.rounds")
+    assert c.get("/api/projects/poc/reviews/?target=style/base/adult").json()["rounds"][0]["motion"] == []   # no rounds yet
+    p.refresh_from_db()
+    old = files_at(p)["style/base/adult.blend"]
+    renders = [
+        {"motion": check(issue("foot_slide", "L ankle", 42)),                                        # fewer: 2 fixed, 1 still
+         "tests": {"turn": {"label": "Turn in place", "motion": check(issue("joint_pop", "L knee", 30))}}},
+        {"motion": check(skipped="no rig"),                                                           # skipped
+         "tests": {"turn": {"label": "Turn in place", "motion": check(issue("joint_pop", "L knee", 31), issue("ik_flip", "R knee", 5))}}},
+        {},                                                                                           # none measured
+    ]
+    for n, rd in enumerate(renders, 1):
+        rv = {"verdict": "close", "summary": "", "scores": {"motion": 4 + n}, "issues": [], "strengths": []}
+        apply_event(ev(job, n, "proposal", summary=f"Round {n}", items=[{"path": "style/base/adult.blend", "old": old,
+                                                                         "new": store.put_bytes(f"v{n}".encode())}],
+                       round={"n": n, "fixes": [], "renders": rd, "review": rv}))
+    run = c.get("/api/projects/poc/reviews/?target=style/base/adult").json()["rounds"][0]
+    r1, r2, r3 = [{x["key"]: x for x in r["motion"]} for r in run["rounds"]]
+    assert list(r1) == ["walk", "test_turn"] and r1["walk"]["issues"] == 1 and r1["walk"]["against"] == rid
+    assert r1["walk"]["counts"] == {"fixed": 2, "still": 1, "new": 0} and r1["walk"]["fixed"] == ["R knee joint_pop at frame 12", "L knee ik_flip at frame 70"]
+    assert r1["test_turn"]["counts"] is None and r1["test_turn"]["issues"] == 1          # the start didn't measure the turn
+    assert r2["walk"]["skipped"] == "no rig" and r2["walk"]["counts"] is None
+    assert r2["test_turn"]["counts"] == {"fixed": 0, "still": 1, "new": 1} and r2["test_turn"]["new"] == ["R knee ik_flip at frame 5"]
+    assert r2["test_turn"]["against"] == run["rounds"][0]["review"]
+    assert r3 == {}
+    assert run["motion"] == [{"key": "walk", "label": "Walk", "before": 3, "after": 1, "round": 1},
+                             {"key": "test_turn", "label": "Turn in place test", "before": None, "after": 2, "round": 2}]

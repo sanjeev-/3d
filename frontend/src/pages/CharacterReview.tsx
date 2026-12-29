@@ -8,7 +8,7 @@ import Review from "../Review";
 import Versions from "../Versions";
 import LatestVersions from "../LatestVersions";
 import MotionCheckPanel, { IssueStrip } from "../MotionCheck";
-import { checkRange, frameTime, motionSeries, timeFrame, type MotionCheck, type MotionNumbers, type VideoRange } from "../motion";
+import { checkRange, frameTime, motionSeries, motionSince, runMotionSummary, timeFrame, type MotionCheck, type MotionNumbers, type MotionRow, type RunMotion, type VideoRange } from "../motion";
 import { useJobStream } from "../useJobStream";
 import { okToSpend, useBudget } from "../budget";
 
@@ -27,10 +27,11 @@ type ReviewRow = {
 type HistoryPoint = { review: number; blend_hash: string; created: string; verdict: Verdict; scores: Record<string, number>; approved: boolean; current: boolean;
   /** The motion check of that review's walk and tests, in brief (left out where it wasn't measured). */
   motion?: MotionNumbers };
-type RoundRow = { review: number; item: number; state: "pending" | "approved" | "rejected" | "conflict"; verdict: Verdict; scores: Record<string, number>; summary: string };
+type RoundRow = { review: number; item: number; state: "pending" | "approved" | "rejected" | "conflict"; verdict: Verdict; scores: Record<string, number>; summary: string;
+  motion?: MotionRow[] };
 type RoundsJob = { job: string; status: string; message: string; progress: number | null; created: string; review: number; focus: string[];
   cap: { rounds?: number; gpu_minutes?: number; usage_usd?: number }; stopped: string | null; stopped_text: string | null; error: string;
-  cost_usd: number | null; rounds: RoundRow[]; control?: "scripts" | "computer_use";
+  cost_usd: number | null; rounds: RoundRow[]; motion?: RunMotion[]; control?: "scripts" | "computer_use";
   campaign?: { run: number; target: number; ended: string | null; next: string | null } | null };
 type Ref = { path: string; hash: string; name: string; own: boolean };
 type Data = { target: string; current: string | null; reviews: ReviewRow[]; history: HistoryPoint[]; rounds: RoundsJob[]; refs?: Ref[] };
@@ -444,13 +445,19 @@ function Rounds({ runs, reviews, onOpen }: { runs: RoundsJob[]; reviews: ReviewR
                     <td className="mono" style={{ width: 80 }}>Round {i + 1}</td>
                     <td style={{ width: 150 }}>{VERDICT[x.verdict] ?? "—"}</td>
                     <td className="mono" style={{ width: 150 }}>focus {s != null ? s.toFixed(1) : "—"}{delta ? <span className={delta < 0 ? "worse" : undefined}> ({delta > 0 ? "+" : "−"}{Math.abs(delta).toFixed(1)})</span> : null}</td>
-                    <td style={{ whiteSpace: "normal" }}>{x.summary}</td>
+                    <td style={{ whiteSpace: "normal" }}>{x.summary}
+                      {(x.motion ?? []).length > 0 && <div className="round-motion">
+                        {x.motion!.map((m) => <span key={m.key} className={m.counts?.new ? "worse" : undefined}
+                          title={[...m.fixed.map((t) => `Fixed: ${t}`), ...m.new.map((t) => `New: ${t}`)].join("\n") || undefined}>
+                          {motionSince(m, m.label, i ? `round ${i}` : "the start")}</span>)}</div>}</td>
                     <td style={{ width: 200 }} className="muted">{STATE_LABEL[x.state]}</td>
                     <td style={{ width: 110 }}><button className="btn btn-text" onClick={() => onOpen(x.review)}>Open review</button></td>
                   </tr>
                 );
               })}
             </tbody></table>}
+            {(() => { const sm = runMotionSummary(j.motion ?? []);
+              return sm.text ? <p className={`round-motion-summary${sm.trend === "worse" ? " worse" : ""}`}>{sm.text}</p> : null; })()}
             {j.rounds.length > 0 && <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>Decide on each round in Changes below; approving one makes the others conflict.</p>}
           </div>
         );

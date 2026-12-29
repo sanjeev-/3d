@@ -9,7 +9,7 @@ from dolly_core.config import store_from_env
 from projects.revisions import commit, files_at
 
 from .models import Review
-from .motion_changes import current_walk, motion_numbers
+from .motion_changes import current_walk, motion_numbers, round_motion, run_motion
 
 
 def blend_of(target: str) -> str:
@@ -252,13 +252,17 @@ def rounds_of(project, target) -> list[dict]:
     for j in Job.objects.filter(project=project, type="character.rounds", target=target).order_by("-created")[:5]:
         p, res = j.params or {}, j.result or {}
         rows = []
-        for r in Review.objects.filter(item__changeset__job=j).select_related("item").order_by("created", "id"):
+        revs = list(Review.objects.filter(item__changeset__job=j).select_related("item", "fix_of").order_by("created", "id"))
+        start = Review.objects.filter(project=project, pk=p.get("review")).first() if p.get("review") else None
+        for r in revs:
             rows.append({"review": r.id, "item": r.item_id, "state": r.item.state, "verdict": (r.ai or {}).get("verdict"),
-                         "scores": (r.ai or {}).get("scores") or {}, "summary": r.item.summary})
+                         "scores": (r.ai or {}).get("scores") or {}, "summary": r.item.summary,
+                         "motion": round_motion(r, r.fix_of or start)})
         out.append({"job": j.id, "status": j.status, "message": j.last_message, "progress": j.progress, "created": j.created,
                     "review": p.get("review"), "focus": p.get("focus") or [], "cap": p.get("cap") or {},
                     "stopped": res.get("stopped"), "stopped_text": res.get("stopped_text"), "error": j.error,
                     "cost_usd": float(j.cost_usd) if j.cost_usd is not None else None, "rounds": rows,
+                    "motion": run_motion(start, revs),
                     "control": p.get("control") or "scripts",
                     "campaign": ({"run": len((p["campaign"].get("history") or [])) + 1, "target": p["campaign"].get("target"),
                                   "ended": p["campaign"].get("ended"), "next": p["campaign"].get("next")}
