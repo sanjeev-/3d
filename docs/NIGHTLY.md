@@ -55,12 +55,7 @@ this way is invisible to the owner.
    `motion_check.py` samples the head's yaw even when the character has no ARKit eye keys, so the locked-head check
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
-5. **Waiting for you: decide from the list.** VISION.md's "Dolly proposes, the filmmaker approves". In What changed's
-   *Waiting for you*, a proposed dialogue start frame and a scene's proposed shots get Approve right there (the same
-   endpoints as the Performance panel and the shot editor, refused when the proposal changed), each row saying what
-   Approve writes; everything else keeps its link. Verify: backend tests (approve from the list, stale proposal
-   refused), `tsc`, `vite build`, checked in the browser. No Modal needed.
-6. **Dialogue panel: each take against its shot, with its proposed start.** VISION.md's voices and dialogue
+5. **Dialogue panel: each take against its shot, with its proposed start.** VISION.md's voices and dialogue
    ("timing them"). The character page's Dialogue panel shows each recorded take's speech as the Performance panel's
    bar between its shot's cuts (`TakeFit`) and its proposed start frame with Approve (`timing.propose_start`), so a
    character's lines can be timed in one place. Verify: backend tests (the dialogue payload carries the proposal),
@@ -83,6 +78,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-29 · `87ddd86` · **Waiting for you: decide from the list.** A proposed dialogue start frame and a scene's proposed shots get Approve right on the row, each saying what it writes; the same endpoints as the Performance panel and the shot editor, refused when the proposal changed (the shot list by a fingerprint, `as_proposed`). Backend tests; checked in the browser.
 - 2026-12-29 · `601b3eb` · **Fix rounds: the motion check round by round.** On the Review page's fix-round runs, each round's walk and tests against the round before it (round 1 against the review the run started from): fixed / still there / new; under the rounds, whether motion got better ("Motion better: walk 3 → 1 issue"). Backend and Node tests; checked in the browser.
 - 2026-12-28 · `d886161` · **What changed: a script import names the scenes and shots it touched** (added and built the same night). Each import lists the scenes it added, changed or removed, each changed scene with the shots whose lines changed ("lines changed in sh010, sc01_sh020"), and the shots a removed scene leaves behind. Backend test; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-28 · `5a50770` · **What changed: everything waiting for you** (added and built the same night). At the top of What changed, whatever the window: changes to review by target, proposed dialogue start frames, proposed shots by scene, characters and sets the script needs (not dismissed), open notes, each linking to where it's decided (`GET /waiting/`). Backend tests; checked in the browser. No deploy needed (restart the backend).
