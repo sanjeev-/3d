@@ -57,3 +57,49 @@ def test_everything_waiting_for_you(setup, store, monkeypatch):
     key = next(x for x in c.get("/api/projects/poc/characters/").json()["script"]["proposals"] if x["name"].upper() == "MIRA")["key"]
     DismissedProposal.objects.create(project=p, kind="character", key=key, name="Mira")
     assert c.get("/api/projects/poc/waiting/").json()["counts"]["script"] == before - 1   # dismissed: no longer waiting
+
+
+def test_decide_from_the_list(setup, store, monkeypatch):
+    """A proposed start frame and a scene's proposed shots are approved right from Waiting for you, through the same
+    endpoints as the Performance panel and the shot editor, and refused when the proposal changed since."""
+    c, p, u = setup
+    monkeypatch.setattr("production.waiting.store_from_env", lambda: store)
+    monkeypatch.setattr("production.performance.store_from_env", lambda: store)
+    imp = record_import(p, script(), revision=p.head_revision, origin="test", user=u)
+    sc1 = imp.scenes.order_by("order").first()
+    Shot.objects.create(project=p, scene_id=sc1.dolly_id, order=0, slug="sc01_sh010", start=0, end=6, text_hash="x")
+    Shot.objects.create(project=p, scene_id=sc1.dolly_id, order=1, slug="sc01_sh020", start=7, end=10, text_hash="y")
+    late = dict(take([(0.5, 1.5)], start_frame=1049, applied=[{"job": "job-x", "start_frame": 1049}]), files={})
+    files = dict(files_at(p), **{"scenes/sh010/performance.json": store.put_bytes(json.dumps({"items": [late]}).encode())})
+    commit(p, files, "takes", "t", p.head_revision, store=store)
+    p.refresh_from_db()
+    DerivedFile.objects.create(project=p, source_hash=scene_source(scene_inputs(files_at(p), "sh010")), kind="sheet",
+                               blob=store.put_bytes(json.dumps(dict(SHEET, characters=[], libraries=[])).encode()))
+    rows = {r["kind"]: r for r in c.get("/api/projects/poc/waiting/").json()["rows"]}
+    dl, sh = rows["dialogue"]["approve"], rows["shots"]["approve"]
+    assert dl == {"path": "/projects/poc/shots/sh010/performance/a1/start/", "method": "POST", "json": {"start_frame": 1031},
+                  "label": "Start at frame 1031", "writes": dl["writes"]}
+    assert dl["writes"].startswith("Writes start frame 1031 (was 1049) to take.wav in sh010's performance") and "lip sync stays" in dl["writes"]
+    assert sh["method"] == "PUT" and sh["path"] == f"/projects/poc/script-scenes/{sc1.dolly_id}/shots/"
+    assert "sc01_sh010, sc01_sh020" in sh["writes"] and "No file is created" in sh["writes"]
+    # a stale start frame is refused; the one shown is written
+    assert c.post("/api" + dl["path"], {"start_frame": 1030}, format="json").status_code == 409
+    r = c.post("/api" + dl["path"], dl["json"], format="json")
+    assert r.status_code == 200 and "apply it again" in r.json()["note"]
+    p.refresh_from_db()
+    assert json.loads(store.get_bytes(files_at(p)["scenes/sh010/performance.json"]))["items"][0]["start_frame"] == 1031
+    # the shot list changed since it was shown (a shot renamed): refused, nothing approved
+    Shot.objects.filter(slug="sc01_sh020").update(title="Viktor at the bar")
+    r = c.put("/api" + sh["path"], sh["json"], format="json")
+    assert r.status_code == 409 and "changed since you looked" in r.json()["detail"]
+    assert set(Shot.objects.values_list("status", flat=True)) == {"proposed"}
+    assert c.put("/api" + sh["path"], {"as_proposed": sh["json"]["as_proposed"]}, format="json").status_code == 400   # approve only
+    # shown again, approved as it stands: every shot approved, untouched otherwise
+    rows = {r["kind"]: r for r in c.get("/api/projects/poc/waiting/").json()["rows"]}
+    sh = rows["shots"]["approve"]
+    r = c.put("/api" + sh["path"], sh["json"], format="json")
+    assert r.status_code == 200 and [x["status"] for x in r.json()["shots"]] == ["approved", "approved"]
+    assert [x["title"] for x in r.json()["shots"]][1] == "Viktor at the bar"
+    rows = {r["kind"] for r in c.get("/api/projects/poc/waiting/").json()["rows"]}
+    assert "dialogue" not in rows and "shots" not in rows
+    assert c.put("/api" + sh["path"], {"approve": True, "as_proposed": r.json()["version"]}, format="json").status_code == 400  # nothing left

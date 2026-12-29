@@ -613,11 +613,22 @@ def _script_scene_or_404(p, scene_id):
 @api_view(["GET", "PUT"])
 def scene_shots(request, slug, scene_id):
     """GET: the scene's script lines and its shot list. PUT {"shots": [{start, end, title, size, characters,
-    description, slug?}], "approve": bool}: replace the breakdown (shots with files keep their slug)."""
-    from .shots import cast_of, elements_of, save_breakdown, shot_dict
+    description, slug?}], "approve": bool}: replace the breakdown (shots with files keep their slug). PUT {"approve":
+    true, "as_proposed": version}: approve the list as it stands (What changed's Waiting for you), refused (409) when
+    it changed since that ``version`` was read."""
+    from .shots import approve_as_proposed, breakdown_version, cast_of, elements_of, save_breakdown, shot_dict
     p = project_for(request, slug)
     sc = _script_scene_or_404(p, scene_id)
-    if request.method == "PUT":
+    if request.method == "PUT" and "as_proposed" in request.data:
+        if not request.data.get("approve"):
+            return Response({"detail": "as_proposed only approves: send approve: true."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            approve_as_proposed(p, sc, str(request.data.get("as_proposed") or ""))
+        except LookupError as err:
+            return Response({"detail": str(err)}, status=status.HTTP_409_CONFLICT)
+        except ValueError as err:
+            return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    elif request.method == "PUT":
         shots = request.data.get("shots")
         if not isinstance(shots, list):
             return Response({"detail": "shots must be a list"}, status=status.HTTP_400_BAD_REQUEST)
@@ -630,7 +641,7 @@ def scene_shots(request, slug, scene_id):
     entries = {e["slug"]: e for e in _scene_entries(p, store_from_env())[0]}
     return Response({"id": str(sc.dolly_id), "order": sc.order, "heading": sc.heading, "elements": els, "cast": cast_of(els),
                      "shots": [shot_dict(p, sc, x, els, files, entries) for x in Shot.objects.filter(project=p, scene_id=sc.dolly_id)],
-                     "breaking_down": str(sc.dolly_id) in running_breakdowns(p)})
+                     "breaking_down": str(sc.dolly_id) in running_breakdowns(p), "version": breakdown_version(p, sc)})
 
 
 @api_view(["POST"])

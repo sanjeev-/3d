@@ -1,6 +1,8 @@
 """What's waiting for the filmmaker, across the project (VISION.md: "Dolly proposes, the filmmaker approves" and, at
 feature scale, "what's waiting for approval", "so nothing slips"): every proposal Dolly has made and not had an answer
-to, from data Dolly already keeps. Read-only: each row links to where it's decided.
+to, from data Dolly already keeps. Read-only: each row links to where it's decided, and a proposed dialogue start frame
+or a scene's proposed shots also carry ``approve``: the request that decides it right from the list (the same endpoint
+as the Performance panel or the shot editor, refused there when the proposal changed) and what it writes.
 
 - changes: proposed changes (agent work, Latest versions, applied takes) not yet approved or rejected, by target;
 - script: characters and sets the script needs that aren't in the project, not dismissed;
@@ -57,13 +59,22 @@ def _shots(p) -> list[dict]:
     by: dict[str, list[str]] = {}
     for sh in Shot.objects.filter(project=p, status=Shot.Status.PROPOSED).order_by("order"):
         by.setdefault(str(sh.scene_id), []).append(sh.slug)
+    from .shots import breakdown_version
+    scenes = {str(s.dolly_id): s for s in imp.scenes.all()} if imp else {}
     out = []
     for sid, slugs in sorted(by.items(), key=lambda kv: headings.get(kv[0], (9999, ""))[0]):
         order, heading = headings.get(sid, (None, ""))
-        out.append({"kind": "shots", "target": f"scenes/script/{sid}", "count": len(slugs), "at": None, "shots": slugs,
-                    "text": f"{len(slugs)} proposed shot{'s' if len(slugs) != 1 else ''} to approve"
-                            + (f" in scene {order + 1}" if order is not None else ""),
-                    "what": heading or ", ".join(slugs)})
+        n = len(slugs)
+        row = {"kind": "shots", "target": f"scenes/script/{sid}", "count": n, "at": None, "shots": slugs,
+               "text": f"{n} proposed shot{'s' if n != 1 else ''} to approve" + (f" in scene {order + 1}" if order is not None else ""),
+               "what": heading or ", ".join(slugs)}
+        if sid in scenes:
+            row["approve"] = {"path": f"/projects/{p.slug}/script-scenes/{sid}/shots/", "method": "PUT",
+                              "json": {"approve": True, "as_proposed": breakdown_version(p, scenes[sid])},
+                              "label": "Approve shot list",
+                              "writes": f"Marks the scene's shot list approved as proposed ({', '.join(slugs)}), so each "
+                                        f"shot's file can be made. No file is created."}
+        out.append(row)
     return out
 
 
@@ -91,9 +102,16 @@ def _dialogue(p, store, files) -> list[dict]:
         for it in items:
             prop = propose_start(it, sheet)
             if prop:
+                name = it.get("name", "")
+                writes = f"Writes start frame {prop['start_frame']} (was {prop['from']}) to {name} in {shot}'s performance, as a new revision."
+                if it.get("applied"):
+                    writes += " Its applied lip sync stays where it is until you apply it again."
                 out.append({"kind": "dialogue", "target": f"scenes/{shot}", "count": 1, "at": None,
-                            "text": f"{it.get('character_name') or 'A character'}'s take {it.get('name', '')} in {shot}: a start frame that fits",
-                            "what": prop["message"]})
+                            "text": f"{it.get('character_name') or 'A character'}'s take {name} in {shot}: a start frame that fits",
+                            "what": prop["message"],
+                            "approve": {"path": f"/projects/{p.slug}/shots/{shot}/performance/{it['id']}/start/", "method": "POST",
+                                        "json": {"start_frame": prop["start_frame"]},
+                                        "label": f"Start at frame {prop['start_frame']}", "writes": writes}})
     return out
 
 

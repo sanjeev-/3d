@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, blobUrl } from "../api";
 import { TakeCircle } from "../doodles";
@@ -22,8 +22,12 @@ type Activity = {
 };
 /** Everything waiting for your answer (backend production.waiting), whatever the window. */
 type Waiting = { total: number; counts: Record<string, number>;
-  rows: { kind: "changes" | "dialogue" | "shots" | "script" | "notes"; target: string; count: number; at: string | null; text: string; what: string }[] };
-const WAITING_LABEL: Record<Waiting["rows"][number]["kind"], string> = {
+  rows: WaitingRow[] };
+/** ``approve``: decide it right here (a proposed start frame, a scene's proposed shots): the same request as the
+ *  Performance panel's or the shot editor's Approve, refused there when the proposal changed; ``writes`` says what it does. */
+type WaitingRow = { kind: "changes" | "dialogue" | "shots" | "script" | "notes"; target: string; count: number; at: string | null; text: string; what: string;
+  approve?: { path: string; method: "POST" | "PUT"; json: Record<string, unknown>; label: string; writes: string } };
+const WAITING_LABEL: Record<WaitingRow["kind"], string> = {
   changes: "Changes", dialogue: "Dialogue timing", shots: "Shots", script: "From the script", notes: "Notes" };
 const WINDOWS: [number, string][] = [[24, "Since yesterday"], [72, "3 days"], [168, "7 days"]];
 const STATE: Record<string, string> = { approved: "Approved", rejected: "Rejected", conflict: "Conflict", withdrawn: "Approved, then withdrawn", open: "Open", resolved: "Resolved" };
@@ -33,10 +37,38 @@ const COUNT_WORDS: [keyof Activity["counts"], string][] = [
 ];
 
 /** Where a waiting row is decided. */
-function waitingLink(r: Waiting["rows"][number]): string {
+function waitingLink(r: WaitingRow): string {
   if (r.kind === "script") return `../${r.target}`;                       // characters | sets
   if (r.kind === "shots") return `../${r.target}`;                        // scenes/script/<scene>
   return targetLink(r.target);
+}
+
+/** One row of Waiting for you: a link to where it's decided and, for a proposal that can be decided here, Approve
+ *  with what it writes. A refusal (the proposal changed since the list was shown) says so and refreshes the list. */
+function WaitingItem({ slug, r }: { slug: string; r: WaitingRow }) {
+  const qc = useQueryClient();
+  const a = r.approve;
+  const m = useMutation({
+    mutationFn: () => api(a!.path, { method: a!.method, json: a!.json }),
+    onSettled: () => { qc.invalidateQueries({ queryKey: ["waiting", slug] }); qc.invalidateQueries({ queryKey: ["activity", slug] }); },
+  });
+  return (
+    <div className="changes-row">
+      <span className="mono changes-at">{WAITING_LABEL[r.kind].toUpperCase()}</span>
+      <div className={a ? "waiting-decide" : undefined}>
+        <Link to={waitingLink(r)} className="changes-body">
+          <span className="changes-main"><span className="dot" />{r.text}</span>
+          {r.what && <span className="muted" style={{ fontSize: 13 }}>{r.what}</span>}
+        </Link>
+        {a && <div className="waiting-approve">
+          <button className="btn btn-secondary btn-small" disabled={m.isPending || m.isSuccess} onClick={() => m.mutate()}>
+            {m.isPending ? "Approving…" : m.isSuccess ? "Approved" : a.label}</button>
+          <span className="muted">{a.writes}</span>
+          {(m.error as Error | null) && <span className="error">{(m.error as Error).message}</span>}
+        </div>}
+      </div>
+    </div>
+  );
 }
 
 /** A review's page: the base model's or character's Review page. */
@@ -83,15 +115,7 @@ export default function Changes() {
       {w.data && w.data.total > 0 && <section style={{ marginBottom: 8 }}>
         <div className="section-head" style={{ marginBottom: 8 }}><h3>Waiting for you</h3>
           <span className="mono">{w.data.total} to decide · Dolly proposes, you approve</span></div>
-        {w.data.rows.map((r, i) => (
-          <div key={i} className="changes-row">
-            <span className="mono changes-at">{WAITING_LABEL[r.kind].toUpperCase()}</span>
-            <Link to={waitingLink(r)} className="changes-body">
-              <span className="changes-main"><span className="dot" />{r.text}</span>
-              {r.what && <span className="muted" style={{ fontSize: 13 }}>{r.what}</span>}
-            </Link>
-          </div>
-        ))}
+        {w.data.rows.map((r) => <WaitingItem key={`${r.kind}:${r.target}:${r.text}`} slug={slug} r={r} />)}
       </section>}
       {w.data && w.data.total === 0 && <p className="muted" style={{ marginTop: 0 }}>Nothing is waiting for you: no changes, proposals or open notes.</p>}
       {d && <>

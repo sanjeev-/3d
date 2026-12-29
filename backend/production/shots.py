@@ -85,6 +85,31 @@ def _overlap(a, b) -> int:
 
 
 @transaction.atomic
+def breakdown_version(project, sc) -> str:
+    """A fingerprint of the scene's shot list as it stands (cuts, names, cast, status, and the script lines under each
+    shot): Approve from elsewhere (What changed's Waiting for you) sends the one it was shown, and is refused when the
+    list or its lines changed since."""
+    import hashlib
+    import json
+    els = elements_of(sc)
+    rows = [[x.slug, x.start, x.end, range_hash(els, x.start, x.end), x.title, x.size, x.characters, x.description, x.status]
+            for x in Shot.objects.filter(project=project, scene_id=sc.dolly_id).order_by("order")]
+    return hashlib.sha1(json.dumps(rows).encode()).hexdigest()[:16]
+
+
+def approve_as_proposed(project, sc, version: str) -> list[Shot]:
+    """Approve the scene's shot list exactly as it stands (as the shot editor's Approve with nothing edited): refused
+    (ValueError) when it changed since ``version`` was read, or when there's nothing proposed."""
+    with transaction.atomic():
+        if breakdown_version(project, sc) != version:
+            raise LookupError("The proposed shots changed since you looked: open the shot list to check them again.")
+        qs = Shot.objects.select_for_update().filter(project=project, scene_id=sc.dolly_id)
+        if not qs.filter(status=Shot.Status.PROPOSED).exists():
+            raise ValueError("Nothing in this scene's shot list is waiting for approval.")
+        qs.update(status=Shot.Status.APPROVED)
+    return list(Shot.objects.filter(project=project, scene_id=sc.dolly_id).order_by("order"))
+
+
 def save_breakdown(project, sc, shots: list[dict], approve: bool = False) -> list[Shot]:
     """Replace a scene's breakdown. Existing shots that already have a file keep their slug: each passes it to the new
     shot it overlaps most (or the payload names it explicitly with "slug"). The first time, scene files already linked
