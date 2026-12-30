@@ -56,18 +56,12 @@ this way is invisible to the owner.
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
 
-5. **Review page: decide on a fix round from its row.** VISION.md's realism gap (agent passes whose results are easy
-   to judge) and "Dolly proposes, the filmmaker approves". On the Review page's fix-round runs, each pending round gets
-   Approve / Reject on its row (the change card's `changeset-items/<id>/approve|reject/`, refused once another round is
-   approved), saying what Approve writes (the file becomes this round's version; the other rounds conflict), next to
-   its scores and motion check. Verify: backend test (approve one round from the run, the others conflict), `tsc`,
-   `vite build`, checked in the browser. No Modal needed.
-6. **What changed: overnight fix rounds in brief.** VISION.md's "content overnight … all of it waits for approval in
+5. **What changed: overnight fix rounds in brief.** VISION.md's "content overnight … all of it waits for approval in
    the morning" and "what changed since yesterday". Under *Agent and review work*, a fix-round run shows why it
    stopped, its best round's focus score against where it started, and its motion summary (`run_motion`: "walk 3 → 1
    issue"), linking to the Review page. Verify: backend test on a synthetic run (rounds measured, none measured,
    failed), Node test for the line, checked in the browser. No Modal needed.
-7. **Characters list: each character's dialogue at a glance.** VISION.md's voices and dialogue, at feature scale. On
+6. **Characters list: each character's dialogue at a glance.** VISION.md's voices and dialogue, at feature scale. On
    Characters, each character in the script shows its voice (kind, ready or what's missing) and its lines recorded
    ("12 of 30 lines recorded · 2 takes don't fit"), from `production.dialogue` counts, linking to its Dialogue panel;
    computed once per list, not per character request. Verify: backend test (counts for two characters, no script
@@ -90,6 +84,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-30 · `70cfc9d` · **Review page: decide on a fix round from its row.** Each pending fix round has Approve / Reject on its row, saying what Approve writes; approving one marks the run's other rounds as conflicts at once (the run closes), and a round made from a file that changed since can't be approved and says why. Backend tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-29 · `bb765c3` · **Shot lists: who approved them, and when** (added and built the same night; VISION.md: "approvals that record who approved"). Recorded on each shot a list approval approves; shown in the shot editor and as one decision in What changed. Backend tests; checked in the browser.
 - 2026-12-29 · `e25e431` · **Dialogue panel: a recording sheet** (added and built the same night). The character's lines without a recorded take as plain text to print or send: by scene and shot, each with its parenthetical, the line it answers and the shot's length. Backend and Node tests; checked in the browser.
 - 2026-12-29 · `841cd79` · **Waiting for you: approve what the script needs** (added and built the same night: the Ready list's other tasks need Modal). Each character or set the script needs gets the Characters or Sets page's Approve (spec only) on its row, saying the file it writes. Backend test; checked in the browser.
