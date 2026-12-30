@@ -28,11 +28,12 @@ type Waiting = { total: number; counts: Record<string, number>;
 /** ``approve``: decide it right here (a proposed start frame, a scene's proposed shots): the same request as the
  *  Performance panel's or the shot editor's Approve, refused there when the proposal changed; ``writes`` says what it does. */
 type Approve = { path: string; method: "POST" | "PUT"; json: Record<string, unknown>; label: string; writes: string };
-type WaitingRow = { kind: "changes" | "dialogue" | "shots" | "script" | "notes"; target: string; count: number; at: string | null; text: string; what: string;
+type WaitingRow = { kind: "rounds" | "changes" | "dialogue" | "shots" | "script" | "notes"; target: string; count: number; at: string | null; text: string; what: string;
   approve?: Approve;
+  review?: number | null;                                                   // rounds: the best round's review
   proposals?: { key: string; name: string; scenes: number[]; quote: string; approve: Approve }[] };   // script: each name the script needs
 const WAITING_LABEL: Record<WaitingRow["kind"], string> = {
-  changes: "Changes", dialogue: "Dialogue timing", shots: "Shots", script: "From the script", notes: "Notes" };
+  rounds: "Fix rounds", changes: "Changes", dialogue: "Dialogue timing", shots: "Shots", script: "From the script", notes: "Notes" };
 const WINDOWS: [number, string][] = [[24, "Since yesterday"], [72, "3 days"], [168, "7 days"]];
 const STATE: Record<string, string> = { approved: "Approved", rejected: "Rejected", conflict: "Conflict", withdrawn: "Approved, then withdrawn", open: "Open", resolved: "Resolved" };
 const COUNT_WORDS: [keyof Activity["counts"], string][] = [
@@ -44,6 +45,7 @@ const COUNT_WORDS: [keyof Activity["counts"], string][] = [
 function waitingLink(r: WaitingRow): string {
   if (r.kind === "script") return `../${r.target}`;                       // characters | sets
   if (r.kind === "shots") return `../${r.target}`;                        // scenes/script/<scene>
+  if (r.kind === "rounds") return reviewLink(r.target) + (r.review ? `?review=${r.review}` : "");   // compare the rounds there
   return targetLink(r.target);
 }
 
@@ -81,7 +83,7 @@ function ApproveHere({ slug, a }: { slug: string; a: Approve }) {
   const qc = useQueryClient();
   const m = useMutation({
     mutationFn: () => api(a.path, { method: a.method, json: a.json }),
-    onSettled: () => { for (const k of ["waiting", "activity", "prod"]) qc.invalidateQueries({ queryKey: [k, slug] }); },
+    onSettled: () => { for (const k of ["waiting", "activity", "prod", "reviews", "changesets"]) qc.invalidateQueries({ queryKey: [k, slug] }); },
   });
   return (
     <div className="waiting-approve">

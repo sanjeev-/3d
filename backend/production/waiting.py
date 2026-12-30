@@ -5,6 +5,7 @@ a scene's proposed shots and each character or set the script needs also carry `
 as the Performance panel or the shot editor, refused there when the proposal changed) and what it writes.
 
 - changes: proposed changes (agent work, Latest versions, applied takes) not yet approved or rejected, by target;
+- rounds: a finished fix-round run with rounds still pending, as one decision (its best round, with Approve);
 - script: characters and sets the script needs that aren't in the project, not dismissed (each with Approve);
 - shots: proposed shots (from the script's cuts) not yet approved, by scene;
 - notes: open shot notes, by shot;
@@ -19,18 +20,51 @@ from screenplay.services import current_import
 
 from .models import DismissedProposal, Shot, ShotNote
 
-KIND_ORDER = ("changes", "dialogue", "shots", "script", "notes")
+KIND_ORDER = ("rounds", "changes", "dialogue", "shots", "script", "notes")
 
 
 def _changes(p) -> list[dict]:
     by: dict[str, dict] = {}
     for it in (ChangesetItem.objects.filter(changeset__project=p, state=ChangesetItem.State.PENDING)
+               .exclude(changeset__job__type="character.rounds")            # fix rounds: one row per run (_rounds)
                .select_related("changeset").order_by("-changeset__created", "-id")):
         t = it.changeset.target or it.path
         row = by.setdefault(t, {"kind": "changes", "target": t, "count": 0, "at": it.changeset.created,
                                 "what": (it.summary or it.changeset.summary or it.path).split("\n")[0][:160]})
         row["count"] += 1
     return [dict(r, text=f"{r['count']} change{'s' if r['count'] != 1 else ''} to review on {r['target']}") for r in by.values()]
+
+
+def _rounds(p, files) -> list[dict]:
+    """Each fix-round run with rounds still to decide: one row, its best round (by focus score) with Approve, unless
+    the file changed since the rounds were made from it (then approving would conflict: decide on the Review page)."""
+    from jobs.models import Job
+    from .review import name_of, rounds_brief
+    out = []
+    for j in (Job.objects.filter(project=p, type="character.rounds", changeset__items__state=ChangesetItem.State.PENDING)
+              .exclude(status__in=["queued", "running", "stuck"]).distinct().order_by("-created")):   # still going: not yet
+        b = rounds_brief(j, files)
+        if not b["pending"]:
+            continue
+        name = name_of(b["target"])
+        stopped = "failed" if j.status == Job.Status.FAILED else f"stopped: {b['stopped_text'] or (b['stopped'] or 'done').replace('_', ' ')}"
+        best = b["best"]
+        what = [stopped[0].upper() + stopped[1:]]
+        if best:
+            what.append(f"best round {best['round']}: focus {best['score']:.1f}"
+                        + (f" (from {b['start_score']:.1f})" if b["start_score"] is not None else ""))
+        row = {"kind": "rounds", "target": b["target"], "count": 1, "at": j.finished or j.created, "review": best and best["review"],
+               "text": f"Fix rounds on {name}: {b['pending']} round{'s' if b['pending'] != 1 else ''} to decide",
+               "what": " · ".join(what)}
+        if best and best["state"] == ChangesetItem.State.PENDING and not best["stale"]:
+            row["approve"] = {"path": f"/changeset-items/{best['item']}/approve/", "method": "POST", "json": {},
+                              "label": f"Approve round {best['round']}",
+                              "writes": f"{best['path']} becomes round {best['round']}'s version, as a new revision; the run's "
+                                        f"other rounds conflict. Open the review to compare the rounds first."}
+        elif best and best["stale"]:
+            row["what"] += " · the file has changed since: decide on the Review page"
+        out.append(row)
+    return out
 
 
 def _script(p, store, files) -> list[dict]:
@@ -134,6 +168,6 @@ def _dialogue(p, store, files) -> list[dict]:
 def waiting(p) -> dict:
     store = store_from_env()
     files = files_at(p) if p.head_revision else {}
-    rows = _changes(p) + _dialogue(p, store, files) + _shots(p) + _script(p, store, files) + _notes(p)
+    rows = _rounds(p, files) + _changes(p) + _dialogue(p, store, files) + _shots(p) + _script(p, store, files) + _notes(p)
     counts = {k: sum(r["count"] for r in rows if r["kind"] == k) for k in KIND_ORDER}
     return {"rows": rows, "counts": counts, "total": sum(counts.values())}

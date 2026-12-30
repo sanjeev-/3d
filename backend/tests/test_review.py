@@ -440,3 +440,50 @@ def _rounds_run_failing(c, p, store, rid):
                    round={"n": 1, "fixes": [], "renders": {}, "review": rv}))
     apply_event(ev(job, 2, "failed", error="the agent crashed"))
     return job
+
+
+def test_a_finished_fix_round_run_waits_for_you_as_one_decision(setup, spawned, store, monkeypatch):
+    c, p, _ = setup
+    monkeypatch.setattr("production.waiting.store_from_env", lambda: store)
+    rid = _reviewed_base(c, store, spawned, {"motion": 3})
+    # still running: not yet a decision
+    assert c.post(f"/api/projects/poc/reviews/{rid}/rounds/", {"focus": ["motion"], "rounds": 3}, format="json").status_code == 201
+    job = Job.objects.filter(type="character.rounds").latest("created")
+    p.refresh_from_db()
+    old = files_at(p)["style/base/adult.blend"]
+    for n, score in ((1, 5), (2, 7), (3, 6)):
+        rv = {"verdict": "close", "summary": f"Round {n}.", "scores": {"motion": score}, "issues": [], "strengths": []}
+        apply_event(ev(job, n, "proposal", summary=f"Round {n}", items=[{"path": "style/base/adult.blend", "old": old,
+                       "new": store.put_bytes(f"BLENDER w round {n}".encode()), "summary": f"Round {n}"}],
+                       round={"n": n, "fixes": [], "renders": {}, "review": rv}))
+    rows = lambda: c.get("/api/projects/poc/waiting/").json()["rows"]
+    assert not any(r["kind"] == "rounds" for r in rows())
+    apply_event(ev(job, 4, "done", rounds=[{"round": n} for n in (1, 2, 3)], stopped="no_improvement",
+                   stopped_text="the focus scores stopped improving"))
+    got = rows()
+    assert not any(r["kind"] == "changes" for r in got)                   # not one row per round under Changes
+    (row,) = [r for r in got if r["kind"] == "rounds"]
+    assert row["target"] == "style/base/adult" and row["count"] == 1
+    assert row["text"] == "Fix rounds on Adult (base model): 3 rounds to decide"
+    assert row["what"] == "Stopped: the focus scores stopped improving · best round 2: focus 7.0 (from 3.0)"
+    best = Review.objects.get(pk=row["review"])
+    assert best.ai["scores"]["motion"] == 7
+    a = row["approve"]
+    assert a["label"] == "Approve round 2" and a["path"] == f"/changeset-items/{best.item_id}/approve/" and a["method"] == "POST"
+    assert "style/base/adult.blend becomes round 2's version" in a["writes"] and "other rounds conflict" in a["writes"]
+    # approve it from the row: the base model becomes round 2, the other rounds conflict, nothing waits
+    assert c.post(f"/api{a['path']}").status_code == 200
+    p.refresh_from_db()
+    assert store.get_bytes(files_at(p)["style/base/adult.blend"]) == b"BLENDER w round 2"
+    assert sorted(job.changeset.items.values_list("state", flat=True)) == ["approved", "conflict", "conflict"]
+    assert not any(r["kind"] in ("rounds", "changes") for r in rows())
+
+
+def test_a_fix_round_run_made_from_an_older_file_is_decided_on_the_review_page(setup, spawned, store, monkeypatch):
+    c, p, _ = setup
+    monkeypatch.setattr("production.waiting.store_from_env", lambda: store)
+    rid = _reviewed_base(c, store, spawned, {"motion": 3})
+    _rounds_run(c, p, store, rid, 2, tag="old")
+    c.post("/api/projects/poc/style/base/", {"type": "adult", "file": SimpleUploadedFile("b.blend", b"BLENDER by hand v2")})
+    (row,) = [r for r in c.get("/api/projects/poc/waiting/").json()["rows"] if r["kind"] == "rounds"]
+    assert "approve" not in row and row["what"].endswith("the file has changed since: decide on the Review page")
