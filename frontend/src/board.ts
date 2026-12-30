@@ -33,7 +33,33 @@ export type NeedsShot = {
   /** Its lines in the script and how many have a recorded take (null: no dialogue). */
   dialogue?: ShotDialogue | null;
 };
-export type ShotDialogue = { lines: number; recorded: number };
+export type ShotDialogue = { lines: number; recorded: number; by_character?: Record<string, { lines: number; recorded: number }> };
+
+const same = (a: string | null | undefined, b: string) => !!a && a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** The Board's character filter: the shots ``name`` is in (the shot's characters, or lines it speaks there). */
+export function inShot(s: { characters: string[]; dialogue?: ShotDialogue | null }, name: string): boolean {
+  return s.characters.some((c) => same(c, name)) || Object.keys(s.dialogue?.by_character ?? {}).some((c) => same(c, name));
+}
+
+/** A shot seen for one character: their own lines in it (null when they don't speak there) and only the continuity
+ *  issues that name them. */
+export function forCharacter(s: { dialogue?: ShotDialogue | null }, c: ShotContinuity | undefined, name: string):
+    { dialogue: ShotDialogue | null; continuity: ShotContinuity | undefined } {
+  const mine = Object.entries(s.dialogue?.by_character ?? {}).find(([k]) => same(k, name))?.[1];
+  const issues = (c?.issues ?? []).filter((i) => same(i.character, name));
+  return { dialogue: mine && mine.lines ? { lines: mine.lines, recorded: mine.recorded } : null,
+           continuity: c && { warnings: issues.filter((i) => i.severity === "warning").length,
+                              notes: issues.filter((i) => i.severity !== "warning").length, issues } };
+}
+
+/** Everyone the Board can be filtered by: each shot's characters and speakers, once each (first spelling), sorted. */
+export function boardCharacters(shots: { characters: string[]; dialogue?: ShotDialogue | null }[]): string[] {
+  const out = new Map<string, string>();
+  for (const s of shots) for (const c of [...s.characters, ...Object.keys(s.dialogue?.by_character ?? {})])
+    if (c.trim() && !out.has(c.trim().toLowerCase())) out.set(c.trim().toLowerCase(), c.trim());
+  return [...out.values()].sort((a, b) => a.localeCompare(b));
+}
 
 /** "2 of 3 lines recorded" / "1 line recorded" (all of them) / "" (no dialogue). ``done`` when every line is. */
 export function dialogueTag(d: ShotDialogue | null | undefined): { text: string; done: boolean } {

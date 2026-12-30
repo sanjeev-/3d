@@ -135,6 +135,7 @@ h3 { font-size: 22px; letter-spacing: -0.03em; }
 .card-dialogue-lines.off { font-weight: 600; }
 .scene-recording { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; max-width: 980px; margin: 0 0 14px; font-size: 14px; color: var(--graphite); }
 .scene-recording .label { margin: 0; }
+.board-who { margin: -6px 0 18px; font-size: 14px; color: var(--graphite); }
 .kv { display: grid; grid-template-columns: 160px 1fr; gap: 0; }
 .kv > * { padding: 12px 0; border-bottom: 1px solid var(--divider); }
 .kv dt { color: var(--lead); font-size: 14px; }

@@ -258,8 +258,10 @@ def test_the_board_says_how_many_of_each_shots_lines_are_recorded(setup, store, 
     monkeypatch.setattr(dialogue, "current_sheet", lambda *a: (_ for _ in ()).throw(AssertionError("no sheet needed")))
     b = c.get("/api/projects/poc/board/").json()
     shots = {s["slug"]: s for s in b["shots"]}
-    assert shots["sh010"]["dialogue"] == {"lines": 2, "recorded": 2}            # Viktor's and Mira's lines, both heard
-    assert shots["sc01_sh020"]["dialogue"] == {"lines": 2, "recorded": 1}       # "The red one." but not "Please."
+    assert shots["sh010"]["dialogue"] == {"lines": 2, "recorded": 2,            # Viktor's and Mira's lines, both heard
+                                          "by_character": {"Viktor": {"lines": 1, "recorded": 1}, "Mira": {"lines": 1, "recorded": 1}}}
+    assert shots["sc01_sh020"]["dialogue"] == {"lines": 2, "recorded": 1,       # "The red one." but not "Please."
+                                               "by_character": {"Viktor": {"lines": 2, "recorded": 1}}}
     assert b["counts"]["lines"] == 4 and b["counts"]["lines_recorded"] == 3
     # a shot with no dialogue says nothing
     Shot.objects.filter(slug="sh010").update(start=0, end=1)

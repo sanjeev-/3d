@@ -79,15 +79,18 @@ def scene_dialogue(project, sc) -> dict:
             "counts": {"lines": len(lines), "recorded": recorded, "characters": len({l["character"]["name"] for l in lines})}}
 
 
-def recorded_by_shot(project, store, files: dict) -> dict[str, int]:
-    """For the Board: how many of each shot's lines have a recorded take, by shot slug, from the same pass as the
-    Dialogue panel (every character at once; no Scene sheets read: only whether a take was heard on the line)."""
+def dialogue_by_shot(project, store, files: dict) -> dict[str, dict[str, dict]]:
+    """For the Board: each shot's lines by character, and how many have a recorded take: {shot: {name: {"lines",
+    "recorded"}}}, from the same pass as the Dialogue panel (every character at once; no Scene sheets read: only
+    whether a take was heard on the line). Only characters in the project: a cue with no character can't be recorded."""
     entries = catalog(project, "character", store, files)
-    out: dict[str, int] = {}
+    out: dict[str, dict[str, dict]] = {}
     for d in _dialogue(project, entries, store, files, proposals=False, sheets=False).values():
         for line in d["lines"]:
-            if line["shot"] and any(t["heard"] > 0 for t in line["takes"]):
-                out[line["shot"]["slug"]] = out.get(line["shot"]["slug"], 0) + 1
+            if line["shot"]:
+                c = out.setdefault(line["shot"]["slug"], {}).setdefault(d["character"]["name"], {"lines": 0, "recorded": 0})
+                c["lines"] += 1
+                c["recorded"] += any(t["heard"] > 0 for t in line["takes"])
     return out
 
 

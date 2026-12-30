@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { blobUrl, api } from "../api";
 import { TakeCircle } from "../doodles";
 import { useJobStream } from "../useJobStream";
-import { continuityByShot, continuityLabel, dialogueTag, needsYou, type ContinuityIssue, type ShotContinuity, type ShotDialogue } from "../board";
+import { boardCharacters, continuityByShot, continuityLabel, dialogueTag, forCharacter, inShot, needsYou, type ContinuityIssue, type ShotContinuity, type ShotDialogue } from "../board";
 
 type Status = "no_file" | "needs_review" | "ready" | "rendered";
 type BoardShot = {
@@ -26,18 +26,26 @@ const LABEL: Record<Status, string> = { no_file: "No file", needs_review: "Needs
 export default function Board() {
   const { slug = "" } = useParams();
   const [params, setParams] = useSearchParams();
+  const who = params.get("character") ?? "";                // one character's shots, or everyone
   useJobStream(true);
   const q = useQuery({ queryKey: ["board", slug], queryFn: () => api<BoardData>(`/projects/${slug}/board/`), refetchInterval: 30_000 });
   const cont = useQuery({ queryKey: ["continuity", slug], queryFn: () => api<Continuity>(`/projects/${slug}/continuity/`), staleTime: 60_000 });
-  const issuesOf = (id: string) => cont.data?.scenes.find((x) => x.id === id)?.issues ?? [];
-  const byShot = continuityByShot((cont.data?.scenes ?? []).flatMap((x) => x.issues));
+  const issuesOf = (id: string) => (cont.data?.scenes.find((x) => x.id === id)?.issues ?? [])
+    .filter((i) => !who || (i.character ?? "").toLowerCase() === who.toLowerCase());     // one character: theirs only
+  const allByShot = continuityByShot((cont.data?.scenes ?? []).flatMap((x) => x.issues));
   const status = (params.get("status") ?? "all") as Filter;
   const scene = params.get("scene") ?? "";
   const set = (k: string, v: string) => { const n = new URLSearchParams(params); if (v) n.set(k, v); else n.delete(k); setParams(n, { replace: true }); };
   const d = q.data;
   if (q.isError) return <p className="error">{(q.error as Error).message}</p>;
   if (!d) return null;
-  const inScene = d.shots.filter((s) => !scene || s.scene === scene);
+  // one character's shots (?character=): each card with their own lines and the continuity issues that name them
+  const shots = !who ? d.shots : d.shots.filter((s) => inShot(s, who)).map((s) => ({ ...s, dialogue: forCharacter(s, allByShot[s.slug], who).dialogue }));
+  const byShot = !who ? allByShot : Object.fromEntries(d.shots.map((s) => [s.slug, forCharacter(s, allByShot[s.slug], who).continuity])
+    .filter(([, c]) => c)) as Record<string, ShotContinuity>;
+  const people = boardCharacters(d.shots);
+  const inScene = shots.filter((s) => !scene || s.scene === scene);
+  const mineLines = inScene.reduce((a, s) => [a[0] + (s.dialogue?.lines ?? 0), a[1] + (s.dialogue?.recorded ?? 0)], [0, 0]);
   const matches = (s: BoardShot, k: Filter) => k === "all" || (k === "needs_you" ? needsYou(s, byShot[s.slug]).length > 0 : s.status === k);
   const count = (k: Filter) => inScene.filter((s) => matches(s, k)).length;
   const shown = inScene.filter((s) => matches(s, status));
@@ -63,7 +71,13 @@ export default function Board() {
             <option value="">All scenes</option>
             {d.scenes.map((sc) => <option key={sc.id} value={sc.id}>{sc.order + 1}. {sc.heading || "Untitled scene"} ({sc.shots})</option>)}
           </select>
+          {people.length > 0 && <select className="select" style={{ maxWidth: 220 }} value={who} onChange={(e) => set("character", e.target.value)} aria-label="Character">
+            <option value="">Everyone</option>
+            {people.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>}
         </div>
+        {who && <p className="board-who">{who}: in {inScene.length} shot{inScene.length === 1 ? "" : "s"}{mineLines[0] ? ` · ${mineLines[1]} of ${mineLines[0]} of their lines recorded` : " · no lines"}
+          {" · "}continuity issues that name them only</p>}
         {!groups.length && <p className="muted">{!d.shots.length ? "No shots yet. Open a scene in Scenes and split it into shots."
           : status === "needs_you" ? "Nothing is waiting for you: no changes to review, open notes, continuity warnings or unapproved shots." : "No shots match."}</p>}
         {groups.map(({ sc, shots }) => (

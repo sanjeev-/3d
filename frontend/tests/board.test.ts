@@ -1,7 +1,7 @@
 // The review board's per-shot rollups (src/board.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { continuityByShot, continuityLabel, dialogueTag, needsYou, type ContinuityIssue } from "../src/board.ts";
+import { boardCharacters, continuityByShot, continuityLabel, dialogueTag, forCharacter, inShot, needsYou, type ContinuityIssue } from "../src/board.ts";
 
 const issue = (severity: "warning" | "note", shots: string[], kind: ContinuityIssue["kind"] = "position"): ContinuityIssue =>
   ({ kind, severity, character: "Viktor", shots, message: `${kind} in ${shots.join(", ")}` });
@@ -47,4 +47,23 @@ test("a shot's dialogue: lines recorded, and lines still to record once it has a
   assert.deepEqual(needsYou({ ...shot, dialogue: { lines: 3, recorded: 1 } }), ["2 lines to record"]);
   assert.deepEqual(needsYou({ ...shot, dialogue: { lines: 3, recorded: 3 } }), []);
   assert.deepEqual(needsYou({ ...shot, has_file: false, dialogue: { lines: 3, recorded: 0 } }), []);   // no file yet: nothing to record into
+});
+
+test("the Board for one character: their shots, their lines and the continuity issues that name them", () => {
+  const sh010 = { characters: ["Viktor", "Mira"], dialogue: { lines: 3, recorded: 2, by_character: { Viktor: { lines: 2, recorded: 1 }, Mira: { lines: 1, recorded: 1 } } } };
+  const sh020 = { characters: ["Mira"], dialogue: null };
+  const sh030 = { characters: [], dialogue: { lines: 1, recorded: 0, by_character: { viktor: { lines: 1, recorded: 0 } } } };   // heard off screen
+  assert.equal(inShot(sh010, "viktor"), true);
+  assert.equal(inShot(sh020, "Viktor"), false);
+  assert.equal(inShot(sh030, "Viktor"), true);
+  assert.deepEqual(boardCharacters([sh010, sh020, sh030]), ["Mira", "Viktor"]);
+  const issues: ContinuityIssue[] = [
+    { kind: "wardrobe", severity: "warning", character: "Viktor", shots: ["sh010"], message: "Viktor's coat changes" },
+    { kind: "prop", severity: "note", character: null, shots: ["sh010"], message: "the cup moves" },
+    { kind: "position", severity: "note", character: "Mira", shots: ["sh010"], message: "Mira's mark moves" }];
+  const c = continuityByShot(issues)["sh010"];
+  const v = forCharacter(sh010, c, "Viktor");
+  assert.deepEqual(v.dialogue, { lines: 2, recorded: 1 });
+  assert.deepEqual([v.continuity!.warnings, v.continuity!.notes, v.continuity!.issues.map((i) => i.message)], [1, 0, ["Viktor's coat changes"]]);
+  assert.deepEqual(forCharacter(sh020, undefined, "Mira"), { dialogue: null, continuity: undefined });   // in the shot, no lines
 });

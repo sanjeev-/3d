@@ -43,8 +43,8 @@ def board(p) -> dict:
         renders.setdefault(r.shot, []).append(r)
     from .shotnotes import current_approvals, open_notes
     approvals, notes = current_approvals(p, files), open_notes(p)
-    from .dialogue import recorded_by_shot
-    recorded = recorded_by_shot(p, store_from_env(), files)      # lines with a recorded take, by shot (one pass)
+    from .dialogue import dialogue_by_shot
+    spoken = dialogue_by_shot(p, store_from_env(), files)        # each shot's lines by character, recorded (one pass)
     by_scene: dict[str, list] = {}
     for sh in shots:
         by_scene.setdefault(str(sh.scene_id), []).append(sh)
@@ -77,7 +77,8 @@ def board(p) -> dict:
                 "notes_open": notes.get(sh.slug, 0),
                 "motion_issues": motion.get(src) if src else None,
                 # its lines in the script and how many have a recorded take (None: the shot has no dialogue)
-                "dialogue": {"lines": lines, "recorded": min(recorded.get(sh.slug, 0), lines)} if lines else None,
+                "dialogue": {"lines": lines, "by_character": spoken.get(sh.slug, {}),
+                             "recorded": min(sum(c["recorded"] for c in spoken.get(sh.slug, {}).values()), lines)} if lines else None,
                 "signed_off": ({"by": a.approved_by.username if a.approved_by else None, "at": a.approved_at}
                                if (a := approvals.get(sh.slug)) else None),
             })
