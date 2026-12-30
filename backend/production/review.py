@@ -248,14 +248,19 @@ def on_round_proposal(job, items, data: dict) -> None:
 def rounds_of(project, target) -> list[dict]:
     """The fix-round jobs on a target, newest first: progress while they run, and each round's change and review."""
     from jobs.models import Job
-    out = []
+    out, current = [], None
     for j in Job.objects.filter(project=project, type="character.rounds", target=target).order_by("-created")[:5]:
         p, res = j.params or {}, j.result or {}
         rows = []
         revs = list(Review.objects.filter(item__changeset__job=j).select_related("item", "fix_of").order_by("created", "id"))
+        if revs and current is None:
+            current = files_at(project)
         start = Review.objects.filter(project=project, pk=p.get("review")).first() if p.get("review") else None
         for r in revs:
-            rows.append({"review": r.id, "item": r.item_id, "state": r.item.state, "verdict": (r.ai or {}).get("verdict"),
+            # stale: still pending, but the file changed since the round was made from it, so approving it would conflict
+            stale = r.item.state == "pending" and current.get(r.item.path, "") != r.item.old_hash
+            rows.append({"review": r.id, "item": r.item_id, "state": r.item.state, "path": r.item.path, "stale": stale,
+                         "verdict": (r.ai or {}).get("verdict"),
                          "scores": (r.ai or {}).get("scores") or {}, "summary": r.item.summary,
                          "motion": round_motion(r, r.fix_of or start)})
         out.append({"job": j.id, "status": j.status, "message": j.last_message, "progress": j.progress, "created": j.created,

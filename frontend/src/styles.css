@@ -288,6 +288,8 @@ input[type=range] { accent-color: var(--ink); }
 .round-motion .worse { color: var(--ink); }
 .round-motion-summary { font-size: 13px; margin: 8px 0 0; color: var(--lead); }
 .round-motion-summary.worse { color: var(--ink); font-weight: 600; }
+.rounds-table .round-decide { width: 190px; white-space: nowrap; text-align: right; }
+.rounds-table .round-decide .btn + .btn { margin-left: 6px; }
 .score-history svg { overflow: visible; display: block; }
 
 /* character voice */

@@ -109,6 +109,9 @@ def decide(item: ChangesetItem, approve: bool, user=None, store=None) -> Changes
             else:
                 item.state, item.applied_revision = ChangesetItem.State.APPROVED, rev.number
                 _refresh_preview(project, cs.target, item.path, user)
+                if cs.job and cs.job.type == "character.rounds":   # fix rounds: the others were made from the same file
+                    cs.items.filter(state=ChangesetItem.State.PENDING, path=item.path).exclude(pk=item.pk).update(
+                        state=ChangesetItem.State.CONFLICT, decided_at=timezone.now())
     else:
         item.state = ChangesetItem.State.REJECTED
     item.decided_by, item.decided_at = user, timezone.now()

@@ -341,3 +341,54 @@ def test_a_characters_own_references_come_first():
         {"path": "characters/mira/refs/face.jpg", "hash": "m1", "name": "face.jpg", "own": True},
         {"path": "style/refs/look.png", "hash": "s1", "name": "look.png", "own": False}]
     assert [r["hash"] for r in refs_listed(files, "style/base/male")] == ["s1"]
+
+
+def _rounds_run(c, p, store, rid, n_rounds, tag=""):
+    """A finished fix-round run on the base with ``n_rounds`` rounds, each a pending change made from the current file."""
+    assert c.post(f"/api/projects/poc/reviews/{rid}/rounds/", {"focus": ["motion"], "rounds": n_rounds}, format="json").status_code == 201
+    job = Job.objects.filter(type="character.rounds").latest("created")
+    p.refresh_from_db()
+    old = files_at(p)["style/base/adult.blend"]
+    for n in range(1, n_rounds + 1):
+        rv = {"verdict": "close", "summary": f"Round {n}.", "scores": {"motion": 3 + n}, "issues": [], "strengths": []}
+        apply_event(ev(job, n, "proposal", summary=f"Round {n}", items=[{"path": "style/base/adult.blend", "old": old,
+                       "new": store.put_bytes(f"BLENDER {tag} round {n}".encode()), "summary": f"Round {n}: knees"}],
+                       round={"n": n, "fixes": [], "renders": {}, "review": rv}))
+    apply_event(ev(job, n_rounds + 1, "done", rounds=[{"round": n} for n in range(1, n_rounds + 1)], stopped="rounds"))
+    return job
+
+
+def test_fix_rounds_decided_from_their_rows(setup, spawned, store):
+    c, p, _ = setup
+    rid = _reviewed_base(c, store, spawned, {"motion": 3})
+    job = _rounds_run(c, p, store, rid, 3)
+    run = lambda: c.get("/api/projects/poc/reviews/?target=style/base/adult").json()["rounds"][0]
+    rows = run()["rounds"]
+    assert [x["state"] for x in rows] == ["pending"] * 3 and not any(x["stale"] for x in rows)
+    assert {x["path"] for x in rows} == {"style/base/adult.blend"}
+    # reject round 1 from its row, then approve round 3: the base model becomes round 3, round 2 conflicts at once
+    assert c.post(f"/api/changeset-items/{rows[0]['item']}/reject/").status_code == 200
+    assert c.post(f"/api/changeset-items/{rows[2]['item']}/approve/").status_code == 200
+    p.refresh_from_db()
+    assert store.get_bytes(files_at(p)["style/base/adult.blend"]) == b"BLENDER  round 3"
+    assert [x["state"] for x in run()["rounds"]] == ["rejected", "conflict", "approved"]
+    job.refresh_from_db()
+    assert job.status == "done" and job.changeset.status == "closed"         # nothing left to decide on the run
+    # refused once another round is approved: approving round 2 now changes nothing
+    c.post(f"/api/changeset-items/{rows[1]['item']}/approve/")
+    p.refresh_from_db()
+    assert store.get_bytes(files_at(p)["style/base/adult.blend"]) == b"BLENDER  round 3"
+
+
+def test_fix_round_made_from_an_older_file_says_so(setup, spawned, store):
+    c, p, _ = setup
+    rid = _reviewed_base(c, store, spawned, {"motion": 3})
+    _rounds_run(c, p, store, rid, 1, tag="b")
+    run = lambda: c.get("/api/projects/poc/reviews/?target=style/base/adult").json()["rounds"][0]
+    # the file changed since (a new upload): its pending round says so, and approving it conflicts
+    assert not run()["rounds"][0]["stale"]
+    c.post("/api/projects/poc/style/base/", {"type": "adult", "file": SimpleUploadedFile("b.blend", b"BLENDER by hand")})
+    row = run()["rounds"][0]
+    assert row["state"] == "pending" and row["stale"]
+    c.post(f"/api/changeset-items/{row['item']}/approve/")
+    assert run()["rounds"][0]["state"] == "conflict"

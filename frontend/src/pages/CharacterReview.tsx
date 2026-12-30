@@ -28,6 +28,9 @@ type HistoryPoint = { review: number; blend_hash: string; created: string; verdi
   /** The motion check of that review's walk and tests, in brief (left out where it wasn't measured). */
   motion?: MotionNumbers };
 type RoundRow = { review: number; item: number; state: "pending" | "approved" | "rejected" | "conflict"; verdict: Verdict; scores: Record<string, number>; summary: string;
+  path?: string;
+  /** Still pending, but the file changed since the round was made from it (another round approved, or a new version). */
+  stale?: boolean;
   motion?: MotionRow[] };
 type RoundsJob = { job: string; status: string; message: string; progress: number | null; created: string; review: number; focus: string[];
   cap: { rounds?: number; gpu_minutes?: number; usage_usd?: number }; stopped: string | null; stopped_text: string | null; error: string;
@@ -89,7 +92,7 @@ export default function CharacterReview() {
       {d.current && <MotionTests slug={slug} target={target} />}
 
       {d.history.length > 1 && <ScoreHistory points={d.history} onPick={(id) => { setSel(id); setCmp(null); }} />}
-      {(d.rounds ?? []).length > 0 && <Rounds runs={d.rounds} reviews={d.reviews} onOpen={(id) => { setSel(id); setCmp(null); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
+      {(d.rounds ?? []).length > 0 && <Rounds slug={slug} target={target} runs={d.rounds} reviews={d.reviews} onOpen={(id) => { setSel(id); setCmp(null); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
       {!r ? <p className="muted">No reviews yet.</p> : <>
         <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 14, flexWrap: "wrap" }}>
           <select className="select" value={r.id} onChange={(e) => setSel(+e.target.value)} aria-label="Review">
@@ -416,8 +419,19 @@ function RunRounds({ slug, r, target, busy }: { slug: string; r: ReviewRow; targ
   );
 }
 
-function Rounds({ runs, reviews, onOpen }: { runs: RoundsJob[]; reviews: ReviewRow[]; onOpen: (review: number) => void }) {
+function Rounds({ slug, target, runs, reviews, onOpen }: { slug: string; target: string; runs: RoundsJob[]; reviews: ReviewRow[]; onOpen: (review: number) => void }) {
+  const qc = useQueryClient();
   const start = (j: RoundsJob) => reviews.find((x) => x.id === j.review);
+  // the change card's own decision: approve writes the round's file as a new revision; reject drops it
+  const decide = useMutation({
+    mutationFn: ({ item, d }: { item: number; d: "approve" | "reject" }) => api(`/changeset-items/${item}/${d}/`, { method: "POST" }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["reviews", slug, target] });
+      qc.invalidateQueries({ queryKey: ["changesets", slug] });
+      qc.invalidateQueries({ queryKey: ["prod", slug] });
+      qc.invalidateQueries({ queryKey: ["jobs", slug] });
+      qc.invalidateQueries({ queryKey: ["project", slug] });
+    } });
   return (
     <section className="panel" style={{ padding: 16, marginBottom: 20 }}>
       <span className="label">FIX ROUNDS</span>
@@ -450,15 +464,27 @@ function Rounds({ runs, reviews, onOpen }: { runs: RoundsJob[]; reviews: ReviewR
                         {x.motion!.map((m) => <span key={m.key} className={m.counts?.new ? "worse" : undefined}
                           title={[...m.fixed.map((t) => `Fixed: ${t}`), ...m.new.map((t) => `New: ${t}`)].join("\n") || undefined}>
                           {motionSince(m, m.label, i ? `round ${i}` : "the start")}</span>)}</div>}</td>
-                    <td style={{ width: 200 }} className="muted">{STATE_LABEL[x.state]}</td>
+                    <td style={{ width: 200 }} className="muted">{x.state === "pending" && x.stale
+                      ? (j.rounds.some((o) => o.state === "approved") ? "another round was approved" : "the file has changed since")
+                      : STATE_LABEL[x.state]}</td>
                     <td style={{ width: 110 }}><button className="btn btn-text" onClick={() => onOpen(x.review)}>Open review</button></td>
+                    <td className="round-decide">{x.state === "pending" && <>
+                      <button className="btn btn-primary btn-small" disabled={decide.isPending || x.stale}
+                        title={x.stale ? "This round was made from an earlier version of the file: approving it would conflict"
+                          : `${x.path ?? "The file"} becomes round ${i + 1}'s version (a new revision); the other rounds of this run conflict`}
+                        onClick={() => decide.mutate({ item: x.item, d: "approve" })}>Approve</button>
+                      <button className="btn btn-secondary btn-small" disabled={decide.isPending}
+                        onClick={() => decide.mutate({ item: x.item, d: "reject" })}>Reject</button></>}</td>
                   </tr>
                 );
               })}
             </tbody></table>}
             {(() => { const sm = runMotionSummary(j.motion ?? []);
               return sm.text ? <p className={`round-motion-summary${sm.trend === "worse" ? " worse" : ""}`}>{sm.text}</p> : null; })()}
-            {j.rounds.length > 0 && <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>Decide on each round in Changes below; approving one makes the others conflict.</p>}
+            {(decide.error as Error | null) && <p className="error" style={{ fontSize: 13 }}>{(decide.error as Error).message}</p>}
+            {j.rounds.some((x) => x.state === "pending" && !x.stale) && <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>
+              Approve makes {j.rounds.find((x) => x.path)?.path ?? "the file"} that round's version, as a new revision; the other rounds of this run then conflict.
+              Open a round's review first to see its renders and motion check; the same decision is on its change card below.</p>}
           </div>
         );
       })}
