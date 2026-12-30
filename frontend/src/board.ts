@@ -30,10 +30,21 @@ export function continuityLabel(c: ShotContinuity | undefined): string {
 export type NeedsShot = {
   approved: boolean; has_file: boolean; pending: number; notes_open: number; status: string;
   signed_off: { by: string | null; at: string } | null;
+  /** Its lines in the script and how many have a recorded take (null: no dialogue). */
+  dialogue?: ShotDialogue | null;
 };
+export type ShotDialogue = { lines: number; recorded: number };
 
-/** Why a shot needs the filmmaker, most pressing first: changes to review, open notes, continuity warnings, a
- *  proposed shot not yet approved, a rendered shot not yet signed off. Empty when nothing waits on them. Continuity
+/** "2 of 3 lines recorded" / "1 line recorded" (all of them) / "" (no dialogue). ``done`` when every line is. */
+export function dialogueTag(d: ShotDialogue | null | undefined): { text: string; done: boolean } {
+  if (!d || !d.lines) return { text: "", done: false };
+  const lines = `line${d.lines === 1 ? "" : "s"}`;
+  return d.recorded >= d.lines ? { text: `${d.lines === 1 ? "1 line" : `all ${d.lines} ${lines}`} recorded`, done: true }
+    : { text: `${d.recorded} of ${d.lines} ${lines} recorded`, done: false };
+}
+
+/** Why a shot needs the filmmaker, most pressing first: changes to review, open notes, continuity warnings, lines
+ *  still to record (once the shot has a file), a proposed shot not yet approved, a rendered shot not yet signed off. Empty when nothing waits on them. Continuity
  *  notes and motion issues are reports, not decisions: they don't count. */
 export function needsYou(s: NeedsShot, c?: ShotContinuity): string[] {
   const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
@@ -41,6 +52,7 @@ export function needsYou(s: NeedsShot, c?: ShotContinuity): string[] {
     s.pending > 0 && `${n(s.pending, "change")} to review`,
     s.notes_open > 0 && n(s.notes_open, "open note"),
     (c?.warnings ?? 0) > 0 && n(c!.warnings, "continuity warning"),
+    s.has_file && s.dialogue && s.dialogue.recorded < s.dialogue.lines && `${n(s.dialogue.lines - s.dialogue.recorded, "line")} to record`,
     !s.approved && "the shot is proposed, not approved",
     s.approved && s.has_file && s.status === "rendered" && !s.signed_off && "rendered, not signed off",
   ].filter((x): x is string => !!x);

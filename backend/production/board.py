@@ -3,6 +3,7 @@ and what's waiting for approval, in script order. Read-only: it starts nothing (
 from __future__ import annotations
 
 from changes.models import ChangesetItem
+from dolly_core.config import store_from_env
 from projects.revisions import files_at
 from screenplay.services import current_import
 
@@ -42,6 +43,8 @@ def board(p) -> dict:
         renders.setdefault(r.shot, []).append(r)
     from .shotnotes import current_approvals, open_notes
     approvals, notes = current_approvals(p, files), open_notes(p)
+    from .dialogue import recorded_by_shot
+    recorded = recorded_by_shot(p, store_from_env(), files)      # lines with a recorded take, by shot (one pass)
     by_scene: dict[str, list] = {}
     for sh in shots:
         by_scene.setdefault(str(sh.scene_id), []).append(sh)
@@ -64,6 +67,7 @@ def board(p) -> dict:
                                "stale": best.source != src, "done": True, "created": best.created}
             n = pending.get(f"scenes/{sh.slug}", 0)
             in_range = sh.end < len(els)
+            lines = sum(1 for e in els[sh.start:sh.end + 1] if e["type"] == "dialogue")
             rows.append({
                 "slug": sh.slug, "scene": sid, "scene_order": sc.order, "order": sh.order, "title": sh.title, "size": sh.size,
                 "characters": sh.characters, "frames": sh.frames, "approved": sh.status == "approved", "has_file": has_file,
@@ -72,6 +76,8 @@ def board(p) -> dict:
                 "pending": n, "status": _status(has_file, n, render),
                 "notes_open": notes.get(sh.slug, 0),
                 "motion_issues": motion.get(src) if src else None,
+                # its lines in the script and how many have a recorded take (None: the shot has no dialogue)
+                "dialogue": {"lines": lines, "recorded": min(recorded.get(sh.slug, 0), lines)} if lines else None,
                 "signed_off": ({"by": a.approved_by.username if a.approved_by else None, "at": a.approved_at}
                                if (a := approvals.get(sh.slug)) else None),
             })
@@ -79,4 +85,6 @@ def board(p) -> dict:
     counts["notes_open"] = sum(r["notes_open"] for r in rows)
     counts["signed_off"] = sum(1 for r in rows if r["signed_off"])
     counts["motion_issues"] = sum(r["motion_issues"] or 0 for r in rows)
+    counts["lines"] = sum(r["dialogue"]["lines"] for r in rows if r["dialogue"])
+    counts["lines_recorded"] = sum(r["dialogue"]["recorded"] for r in rows if r["dialogue"])
     return {"script_imported": True, "scenes": scenes, "shots": rows, "counts": counts}

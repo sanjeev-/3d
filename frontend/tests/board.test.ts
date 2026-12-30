@@ -1,7 +1,7 @@
 // The review board's per-shot rollups (src/board.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { continuityByShot, continuityLabel, needsYou, type ContinuityIssue } from "../src/board.ts";
+import { continuityByShot, continuityLabel, dialogueTag, needsYou, type ContinuityIssue } from "../src/board.ts";
 
 const issue = (severity: "warning" | "note", shots: string[], kind: ContinuityIssue["kind"] = "position"): ContinuityIssue =>
   ({ kind, severity, character: "Viktor", shots, message: `${kind} in ${shots.join(", ")}` });
@@ -35,4 +35,16 @@ test("what a shot needs the filmmaker for", () => {
   assert.deepEqual(needsYou({ ...shot, status: "rendered" }), ["rendered, not signed off"]);
   assert.deepEqual(needsYou({ ...shot, status: "rendered", signed_off: { by: "w", at: "2026-12-28T06:00:00Z" } }), []);
   assert.deepEqual(needsYou({ ...shot, notes_open: 3 }), ["3 open notes"]);
+});
+
+test("a shot's dialogue: lines recorded, and lines still to record once it has a file", () => {
+  assert.deepEqual(dialogueTag(null), { text: "", done: false });
+  assert.deepEqual(dialogueTag({ lines: 3, recorded: 2 }), { text: "2 of 3 lines recorded", done: false });
+  assert.deepEqual(dialogueTag({ lines: 3, recorded: 3 }), { text: "all 3 lines recorded", done: true });
+  assert.deepEqual(dialogueTag({ lines: 1, recorded: 1 }), { text: "1 line recorded", done: true });
+  assert.deepEqual(dialogueTag({ lines: 1, recorded: 0 }), { text: "0 of 1 line recorded", done: false });
+  const shot = { approved: true, has_file: true, pending: 0, notes_open: 0, status: "ready", signed_off: null };
+  assert.deepEqual(needsYou({ ...shot, dialogue: { lines: 3, recorded: 1 } }), ["2 lines to record"]);
+  assert.deepEqual(needsYou({ ...shot, dialogue: { lines: 3, recorded: 3 } }), []);
+  assert.deepEqual(needsYou({ ...shot, has_file: false, dialogue: { lines: 3, recorded: 0 } }), []);   // no file yet: nothing to record into
 });

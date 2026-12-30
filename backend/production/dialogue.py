@@ -53,9 +53,22 @@ def dialogue_counts(project, entries: list[dict], store, files: dict) -> dict[st
     return out
 
 
-def _dialogue(project, entries: list[dict], store, files: dict, proposals: bool = True) -> dict[str, dict]:
+def recorded_by_shot(project, store, files: dict) -> dict[str, int]:
+    """For the Board: how many of each shot's lines have a recorded take, by shot slug, from the same pass as the
+    Dialogue panel (every character at once; no Scene sheets read: only whether a take was heard on the line)."""
+    entries = catalog(project, "character", store, files)
+    out: dict[str, int] = {}
+    for d in _dialogue(project, entries, store, files, proposals=False, sheets=False).values():
+        for line in d["lines"]:
+            if line["shot"] and any(t["heard"] > 0 for t in line["takes"]):
+                out[line["shot"]["slug"]] = out.get(line["shot"]["slug"], 0) + 1
+    return out
+
+
+def _dialogue(project, entries: list[dict], store, files: dict, proposals: bool = True, sheets: bool = True) -> dict[str, dict]:
     """Each character's dialogue (``character_dialogue``), by slug, from one pass over the script. ``proposals``:
-    also each take's proposed start frame (the Dialogue panel's; the list doesn't need it)."""
+    also each take's proposed start frame (the Dialogue panel's; the list doesn't need it). ``sheets``: read each
+    shot's Scene sheet for its length and how its takes fit (the Board, which only counts recorded lines, doesn't)."""
     from .models import Shot
     from .performance import read as read_perf
     keys_of = {e["slug"]: _keys(e) for e in entries}
@@ -77,6 +90,8 @@ def _dialogue(project, entries: list[dict], store, files: dict, proposals: bool 
     sheet_cache: dict = {}
 
     def sheet_of(shot_slug: str) -> dict | None:
+        if not sheets:
+            return None
         if shot_slug not in sheet_cache:
             sheet_cache[shot_slug] = current_sheet(project, store, files, shot_slug)
         return sheet_cache[shot_slug]

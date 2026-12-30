@@ -234,3 +234,33 @@ def test_the_characters_list_counts_each_characters_lines_once(setup, store, mon
             d = c.get(f"/api/projects/poc/characters/{slug}/dialogue/").json()
             assert e["dialogue"]["lines"] == d["counts"]["lines"] and e["dialogue"]["recorded"] == d["counts"]["recorded"]
             assert e["dialogue"]["takes"] == len(d["takes"])
+
+
+def test_the_board_says_how_many_of_each_shots_lines_are_recorded(setup, store, monkeypatch):
+    """Board: each shot's lines and how many have a recorded take, from the Dialogue panel's own pass (every character
+    at once, no Scene sheet read)."""
+    c, p, u = setup
+    imp = record_import(p, script(), revision=p.head_revision, origin="test", user=u)
+    sc1 = imp.scenes.order_by("order").first()
+    Shot.objects.create(project=p, scene_id=sc1.dolly_id, order=0, slug="sh010", start=0, end=6, text_hash="x")
+    Shot.objects.create(project=p, scene_id=sc1.dolly_id, order=1, slug="sc01_sh020", start=7, end=10, text_hash="y")
+    heard = lambda t, el, who="VIKTOR": dict(t, files={}, transcript=dict(t["transcript"], lines=[{"element": el, "speaker": who, "text": "x", "start": 0.5, "end": 1.0, "matched": 0.9}]))
+    viktor = heard(take([(0.5, 1.0)]), 4)
+    mira = heard(dict(take([(0.5, 1.0)], name="Mira"), id="a2", name="mira.wav"), 6, "MIRA")
+    red = heard(dict(take([(0.5, 1.0)]), id="a3", name="red.wav"), 9)
+    files = dict(files_at(p), **{"characters/viktor/character.json": store.put_bytes(json.dumps({"name": "Viktor"}).encode()),
+                                 "characters/mira/character.json": store.put_bytes(json.dumps({"name": "Mira"}).encode()),
+                                 "scenes/sh010/performance.json": store.put_bytes(json.dumps({"items": [viktor, mira]}).encode()),
+                                 "scenes/sc01_sh020/sc01_sh020.blend": store.put_bytes(b"sh020"),
+                                 "scenes/sc01_sh020/performance.json": store.put_bytes(json.dumps({"items": [red]}).encode())})
+    commit(p, files, "takes", "t", p.head_revision, store=store)
+    import production.dialogue as dialogue
+    monkeypatch.setattr(dialogue, "current_sheet", lambda *a: (_ for _ in ()).throw(AssertionError("no sheet needed")))
+    b = c.get("/api/projects/poc/board/").json()
+    shots = {s["slug"]: s for s in b["shots"]}
+    assert shots["sh010"]["dialogue"] == {"lines": 2, "recorded": 2}            # Viktor's and Mira's lines, both heard
+    assert shots["sc01_sh020"]["dialogue"] == {"lines": 2, "recorded": 1}       # "The red one." but not "Please."
+    assert b["counts"]["lines"] == 4 and b["counts"]["lines_recorded"] == 3
+    # a shot with no dialogue says nothing
+    Shot.objects.filter(slug="sh010").update(start=0, end=1)
+    assert {s["slug"]: s for s in c.get("/api/projects/poc/board/").json()["shots"]}["sh010"]["dialogue"] is None
