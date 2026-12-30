@@ -55,11 +55,6 @@ this way is invisible to the owner.
    `motion_check.py` samples the head's yaw even when the character has no ARKit eye keys, so the locked-head check
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
-5. **Board: one character's shots.** *(Suggested 2026-12-30; no Modal needed.)* VISION.md's feature-scale tools
-   ("help a perfectionist keep track"). A character filter on the Board: only the shots that character is in (the
-   shot's `characters`), each card with that character's lines recorded in the shot and their continuity issues
-   (issues naming the character), the header totalling them; kept in the URL (`?character=viktor`). Verify: Node test
-   (`board.ts`), backend test if the per-character counts need the API, `tsc`, `vite build`, checked in the browser.
 
 ## Not overnight (needs the Mac or a decision)
 
@@ -78,6 +73,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-30 · `a6d5dd8` · **Board: one character's shots** (added and built the same night). A character filter (`?character=viktor`): only the shots they're in or speak in, each card with their own lines recorded and only the continuity issues that name them, with a line totalling their shots and lines. Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-30 · `b56e362` · **Recording sheet for a scene** (added and built the same night). The scene's shot editor counts its lines, speakers and recorded ones, and downloads the lines without a take as one sheet for a session with several actors (by shot, each with its speaker and the line it answers), every speaker included, even a cue with no character yet. Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-30 · `09a4f5d` · **Waiting for you: a finished fix-round run** (added and built the same night). One row per run with rounds to decide (not one per round): why it stopped, its best round's focus score against the start, and Approve round N on the row (saying the file becomes that round's version and the others conflict); left out when the file changed since. Backend tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-30 · `f9e28d6` · **Budget: where the month is heading** (added and built the same night). On Meta, next to the month's estimate, its pace to the month's end ("At this pace about $84 by Dec 31"; too early to say on the first day), flagged when it would pass the budget; the top-bar chip then shows too ("heading over"), the pace in its tooltip. Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
