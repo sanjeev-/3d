@@ -392,3 +392,51 @@ def test_fix_round_made_from_an_older_file_says_so(setup, spawned, store):
     assert row["state"] == "pending" and row["stale"]
     c.post(f"/api/changeset-items/{row['item']}/approve/")
     assert run()["rounds"][0]["state"] == "conflict"
+
+
+def test_what_changed_shows_a_fix_round_run_in_brief(setup, spawned, store):
+    c, p, _ = setup
+    rid = _reviewed_base(c, store, spawned, {"motion": 3, "feet_contact": 4})
+    job = _rounds_run(c, p, store, rid, 3)                       # focus motion: rounds score 4, 5, 6
+    work = lambda: {w["id"]: w for w in c.get("/api/projects/poc/activity/?hours=24").json()["work"]}
+    w = work()[job.id]
+    assert w["label"] == "Fix rounds" and w["waiting"]
+    b = w["rounds"]
+    assert b["rounds"] == 3 and b["focus"] == ["motion"] and b["stopped"] == "rounds" and b["pending"] == 3
+    assert b["start_score"] == 3 and b["best"]["round"] == 3 and b["best"]["score"] == 6 and b["best"]["state"] == "pending"
+    assert b["review"] == rid and b["target"] == "style/base/adult" and b["motion"] == []      # no round filmed motion here
+    rows = c.get("/api/projects/poc/reviews/?target=style/base/adult").json()["rounds"][0]["rounds"]
+    c.post(f"/api/changeset-items/{rows[1]['item']}/approve/")
+    b = work()[job.id]["rounds"]
+    assert b["pending"] == 0 and b["best"]["state"] == "conflict"     # round 2 was approved, so the best one conflicts
+
+
+def test_a_fix_round_run_with_no_measured_rounds_or_failed(setup, spawned, store):
+    c, p, _ = setup
+    rid = _reviewed_base(c, store, spawned, {"motion": 3})
+    # stopped before any round was reviewed
+    assert c.post(f"/api/projects/poc/reviews/{rid}/rounds/", {"focus": ["motion"], "rounds": 2}, format="json").status_code == 201
+    none = Job.objects.filter(type="character.rounds").latest("created")
+    apply_event(ev(none, 1, "done", rounds=[], stopped="cap", stopped_text="the GPU cap was reached"))
+    # failed after its first round
+    failed = _rounds_run_failing(c, p, store, rid)
+    work = {w["id"]: w for w in c.get("/api/projects/poc/activity/?hours=24").json()["work"]}
+    b = work[none.id]["rounds"]
+    assert b["rounds"] == 0 and b["best"] is None and b["start_score"] == 3 and b["stopped_text"] == "the GPU cap was reached"
+    w = work[failed.id]
+    assert w["status"] == "failed" and w["error"] == "the agent crashed"
+    assert w["rounds"]["rounds"] == 1 and w["rounds"]["best"]["round"] == 1 and w["rounds"]["best"]["score"] == 5
+    assert "rounds" not in next(x for x in work.values() if x["type"] == "review.ai")        # only fix-round runs
+
+
+def _rounds_run_failing(c, p, store, rid):
+    assert c.post(f"/api/projects/poc/reviews/{rid}/rounds/", {"focus": ["motion"], "rounds": 3}, format="json").status_code == 201
+    job = Job.objects.filter(type="character.rounds").latest("created")
+    p.refresh_from_db()
+    old = files_at(p)["style/base/adult.blend"]
+    rv = {"verdict": "close", "summary": "Round 1.", "scores": {"motion": 5}, "issues": [], "strengths": []}
+    apply_event(ev(job, 1, "proposal", summary="Round 1", items=[{"path": "style/base/adult.blend", "old": old,
+                   "new": store.put_bytes(b"BLENDER failing round 1"), "summary": "Round 1"}],
+                   round={"n": 1, "fixes": [], "renders": {}, "review": rv}))
+    apply_event(ev(job, 2, "failed", error="the agent crashed"))
+    return job

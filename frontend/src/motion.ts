@@ -189,3 +189,32 @@ export function runMotionSummary(rows: RunMotion[]): { text: string; trend: "bet
   const head = trend === "better" ? "Motion better" : trend === "worse" ? "Motion worse" : trend === "same" ? "Motion unchanged" : "Motion";
   return { text: `${head}: ${parts.join(" · ")}`, trend };
 }
+
+/** A fix-round run in brief, as What changed shows it (backend ``production.review.rounds_brief``). */
+export type RoundsBrief = {
+  rounds: number; focus: string[]; stopped: string | null; stopped_text: string | null;
+  start_score: number | null;                        // the focus score of the review the run started from
+  best: { round: number; score: number; review: number; state: string } | null;   // its highest-scoring round
+  pending: number; review: number | null; target: string; motion: RunMotion[];
+};
+
+/** "Stopped: the reviewer says it reads as human · 3 rounds · best round 3: focus 6.5 (from 3.5, +3.0) · Motion
+ *  better: walk 3 → 1 issue · 3 waiting for you". ``worse`` when the best round scores below the start or motion got
+ *  worse. A failed run says how far it got, and the job's error. */
+export function roundsBriefLine(b: RoundsBrief, status: string, error = ""): { text: string; worse: boolean } {
+  const n = (k: number) => `${k} round${k === 1 ? "" : "s"}`;
+  const head = status === "failed" ? `Failed after ${n(b.rounds)}${error ? `: ${error}` : ""}`
+    : `Stopped: ${b.stopped_text ?? b.stopped?.replace(/_/g, " ") ?? "done"}`;
+  const parts = [head];
+  if (status !== "failed") parts.push(b.rounds ? n(b.rounds) : "no round was made");
+  if (b.best) {
+    const d = b.start_score != null ? b.best.score - b.start_score : null;
+    parts.push(`best round ${b.best.round}: focus ${b.best.score.toFixed(1)}` + (b.start_score != null
+      ? ` (from ${b.start_score.toFixed(1)}, ${d! >= 0 ? "+" : "−"}${Math.abs(d!).toFixed(1)})` : ""));
+  } else if (b.rounds) parts.push("no round was scored");
+  const motion = runMotionSummary(b.motion);
+  if (motion.text) parts.push(motion.text);
+  if (b.pending) parts.push(`${b.pending} waiting for you`);
+  return { text: parts.join(" · "),
+           worse: motion.trend === "worse" || (b.best != null && b.start_score != null && b.best.score < b.start_score) };
+}

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, blobUrl } from "../api";
 import { TakeCircle } from "../doodles";
-import { motionSince, type MotionRow } from "../motion";
+import { motionSince, roundsBriefLine, type MotionRow, type RoundsBrief } from "../motion";
 import { stamp } from "../time";
 
 type At = { at: string };
@@ -12,7 +12,9 @@ type Activity = {
   revisions: (At & { number: number; message: string; author: string; files: number; by_agent: boolean })[];
   approvals: (At & { kind: "change" | "look" | "script_fix" | "shot" | "shot_list" | "note"; what: string; target: string; state: string; by: string | null })[];
   renders: (At & { id: number; shot: string; quality: string; poster: string | null; status: string })[];
-  work: (At & { id: string; type: string; label: string; target: string; status: string; message: string; error: string; cost_usd: string; waiting: boolean })[];
+  work: (At & { id: string; type: string; label: string; target: string; status: string; message: string; error: string; cost_usd: string; waiting: boolean;
+    /** A fix-round run (character.rounds) in brief: why it stopped, its best round against the start, its motion. */
+    rounds?: RoundsBrief })[];
   imports: (At & { id: number; source: string; summary: Record<string, number>; by: string | null;
     /** Scenes it added, changed or removed, and the shots whose lines a change touched. */
     scenes?: { id: string; change: "added" | "changed" | "removed"; order: number; heading: string; moved: boolean; shots: string[] }[] })[];
@@ -167,8 +169,16 @@ export default function Changes() {
             sub={`${STATE[a.state] ?? a.state}${a.by ? ` by ${a.by}` : ""}${a.kind === "shot_list" ? "" : ` · ${a.target}`}`} />)}
         </Section>}
         {d.work.length > 0 && <Section title="Agent and review work">
-          {d.work.map((w) => <Row key={w.id} at={w.at} main={`${w.label} · ${w.target}`} to={targetLink(w.target)} mark={w.waiting}
-            sub={`${w.waiting ? "Waiting for your approval" : w.status}${w.error ? `: ${w.error}` : w.message ? ` · ${w.message}` : ""}${Number(w.cost_usd) ? ` · $${Number(w.cost_usd).toFixed(2)}` : ""}`} />)}
+          {d.work.map((w) => {
+            const cost = Number(w.cost_usd) ? ` · $${Number(w.cost_usd).toFixed(2)}` : "";
+            if (w.rounds) {                                   // a fix-round run: its outcome, on the Review page
+              const line = roundsBriefLine(w.rounds, w.status, w.error);
+              return <Row key={w.id} at={w.at} main={`${w.label} · ${w.rounds.target}`} mark={w.waiting} worse={line.worse}
+                to={reviewLink(w.rounds.target) + (w.rounds.best ? `?review=${w.rounds.best.review}` : "")} sub={line.text + cost} />;
+            }
+            return <Row key={w.id} at={w.at} main={`${w.label} · ${w.target}`} to={targetLink(w.target)} mark={w.waiting}
+              sub={`${w.waiting ? "Waiting for your approval" : w.status}${w.error ? `: ${w.error}` : w.message ? ` · ${w.message}` : ""}${cost}`} />;
+          })}
         </Section>}
         {d.reviews?.length > 0 && <Section title="Reviews: the motion check">
           {d.reviews.map((r) => {
@@ -209,8 +219,9 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   return <section style={{ marginTop: 40 }}><div className="section-head" style={{ marginBottom: 8 }}><h3>{title}</h3></div>{children}</section>;
 }
 
-function Row({ at, main, sub, to, mark = false }: { at: string; main: string; sub: string; to: string; mark?: boolean }) {
-  const body = <><span className="changes-main">{mark && <span className="dot" />}{main}</span><span className="muted" style={{ fontSize: 13 }}>{sub}</span></>;
+function Row({ at, main, sub, to, mark = false, worse = false }: { at: string; main: string; sub: string; to: string; mark?: boolean; worse?: boolean }) {
+  const body = <><span className="changes-main">{mark && <span className="dot" />}{main}</span>
+    <span className={worse ? "changes-worse" : "muted"} style={{ fontSize: 13 }}>{sub}</span></>;
   return (
     <div className="changes-row">
       <span className="mono changes-at">{stamp(at)}</span>

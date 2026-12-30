@@ -14,7 +14,7 @@ from screenplay.services import current_import
 
 from .models import Render, Review, Shot, ShotApproval, ShotNote
 from .motion_changes import finished_at, review_motion
-from .review import name_of
+from .review import name_of, rounds_brief
 
 WORK = ("agent.", "review.", "character.", "script.", "shot.")          # jobs that do work for you (not previews or plumbing)
 LABEL = {"agent.character": "Agent: character", "agent.setting": "Agent: set", "agent.shot": "Agent: shot",
@@ -58,6 +58,8 @@ def since(p, start: dt.datetime, end: dt.datetime | None = None) -> dict:
             work.append({"id": j.id, "type": j.type, "label": LABEL.get(j.type, j.type), "target": j.target, "status": j.status,
                          "at": j.finished, "message": j.last_message, "error": j.error[:300], "cost_usd": str(j.cost_usd or "0"),
                          "waiting": j.status == Job.Status.WAITING_APPROVAL})
+            if j.type == "character.rounds":
+                work[-1]["rounds"] = rounds_brief(j)
     waiting = Job.objects.filter(project=p, status=Job.Status.WAITING_APPROVAL).count()
     imports = [{"id": i.id, "source": i.source, "at": i.created, "summary": i.summary,
                 "by": i.created_by.username if i.created_by else None, "scenes": scene_changes(p, i)}

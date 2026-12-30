@@ -1,7 +1,7 @@
 // The motion check's labels and rows (src/motion.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkRange, footRows, frameTime, issueMarkers, jointLabel, jointRows, motionChanges, motionHeadline, motionSeries, motionSince, runMotionSummary, timeFrame, type MotionCheck, type MotionIssue } from "../src/motion.ts";
+import { checkRange, footRows, frameTime, issueMarkers, jointLabel, jointRows, motionChanges, motionHeadline, motionSeries, motionSince, roundsBriefLine, runMotionSummary, timeFrame, type MotionCheck, type MotionIssue, type RoundsBrief } from "../src/motion.ts";
 
 const m: MotionCheck = {
   frames: [1, 109], ok: false, summary: "",
@@ -154,4 +154,21 @@ test("runMotionSummary says whether a fix-round run made the motion better", () 
   assert.deepEqual(runMotionSummary([{ key: "walk", label: "Walk", before: 2, after: 2, round: 1 }]).trend, "same");
   assert.deepEqual(runMotionSummary([{ key: "test_talk", label: "Talk test", before: null, after: 0, round: 1 }]),
     { text: "Motion: talk test 0 issues (not measured at the start)", trend: null });
+});
+
+test("roundsBriefLine puts a fix-round run in one line for What changed", () => {
+  const b: RoundsBrief = { rounds: 3, focus: ["motion"], stopped: "verdict", stopped_text: "the reviewer says it reads as human",
+    start_score: 3.5, best: { round: 3, score: 6.5, review: 9, state: "pending" }, pending: 3, review: 1, target: "style/base/male",
+    motion: [{ key: "walk", label: "Walk", before: 3, after: 1, round: 3 }] };
+  assert.deepEqual(roundsBriefLine(b, "waiting_approval"), { worse: false,
+    text: "Stopped: the reviewer says it reads as human · 3 rounds · best round 3: focus 6.5 (from 3.5, +3.0) · Motion better: walk 3 → 1 issue · 3 waiting for you" });
+  // no round was reviewed: no best, no motion
+  const none: RoundsBrief = { ...b, rounds: 0, stopped: "gpu_cap", stopped_text: null, best: null, pending: 0, motion: [] };
+  assert.deepEqual(roundsBriefLine(none, "done"), { worse: false, text: "Stopped: gpu cap · no round was made" });
+  assert.equal(roundsBriefLine({ ...none, rounds: 2 }, "done").text, "Stopped: gpu cap · 2 rounds · no round was scored");
+  // failed after one round that scored below the start, and motion got worse
+  const failed: RoundsBrief = { ...b, rounds: 1, best: { round: 1, score: 3, review: 4, state: "pending" }, pending: 1,
+    motion: [{ key: "walk", label: "Walk", before: 1, after: 2, round: 1 }] };
+  assert.deepEqual(roundsBriefLine(failed, "failed", "the agent crashed"), { worse: true,
+    text: "Failed after 1 round: the agent crashed · best round 1: focus 3.0 (from 3.5, −0.5) · Motion worse: walk 1 → 2 issues · 1 waiting for you" });
 });

@@ -245,6 +245,31 @@ def on_round_proposal(job, items, data: dict) -> None:
                               ai=rnd["review"])
 
 
+def focus_score(scores: dict | None, focus: list[str]) -> float | None:
+    """The mean of a review's scores over the run's focus (every aspect when there's no focus), as the Review page
+    shows it; None when none of them was scored."""
+    scores = scores or {}
+    v = [x for x in (scores.get(a) for a in (focus or list(scores))) if isinstance(x, (int, float))]
+    return round(sum(v) / len(v), 2) if v else None
+
+
+def rounds_brief(job) -> dict:
+    """A fix-round run in brief, for What changed: why it stopped, how many rounds it made, its best round's focus
+    score against the review it started from, and its motion check from start to last round (``run_motion``)."""
+    p, res = job.params or {}, job.result or {}
+    focus = p.get("focus") or []
+    revs = list(Review.objects.filter(item__changeset__job=job).select_related("item").order_by("created", "id"))
+    start = Review.objects.filter(project=job.project, pk=p.get("review")).first() if p.get("review") else None
+    scored = [(n, s, r) for n, r in enumerate(revs, 1) if (s := focus_score((r.ai or {}).get("scores"), focus)) is not None]
+    best = max(scored, key=lambda x: (x[1], -x[0]), default=None)         # the highest; the earliest of equals
+    return {"rounds": len(revs), "focus": focus, "stopped": res.get("stopped"), "stopped_text": res.get("stopped_text"),
+            "start_score": focus_score((start.ai or {}).get("scores"), focus) if start else None,
+            "best": {"round": best[0], "score": best[1], "review": best[2].id, "state": best[2].item.state} if best else None,
+            "pending": sum(r.item.state == "pending" for r in revs),
+            "review": start.id if start else None, "target": start.target if start else job.target.removesuffix(".blend"),
+            "motion": run_motion(start, revs)}
+
+
 def rounds_of(project, target) -> list[dict]:
     """The fix-round jobs on a target, newest first: progress while they run, and each round's change and review."""
     from jobs.models import Job
