@@ -57,3 +57,18 @@ test("the Characters list says each character's voice and lines recorded in a li
                    { text: "0 of 1 line recorded · 1 take doesn't fit", off: true });
   assert.deepEqual(dialogueLine({ lines: 0, recorded: 0, takes: 0, takes_off: 0, takes_near: 0 }), { text: "No lines in the script", off: false });
 });
+
+test("a scene's recording sheet names each line's speaker and doesn't repeat a line it answers", () => {
+  const l = (o: Partial<SheetLine>): SheetLine => ({ scene_number: 1, heading: "INT. LOUNGE - NIGHT", element: 0, cue: "", extension: "",
+    parenthetical: "", text: "", before: null, shot: { slug: "sh010", seconds: 2, timed: true }, takes: [], ...o });
+  const lines = [l({ element: 4, character: { name: "Viktor" }, text: "Leave it on the table." }),
+                 l({ element: 6, character: { name: "Mira" }, text: "Which one?", before: { cue: "VIKTOR", text: "Leave it on the table." } }),
+                 l({ element: 9, character: { name: "Viktor" }, text: "The red one.", before: { cue: "MIRA", text: "Which one?" }, takes: [{ heard: 0.9 }] }),
+                 l({ element: 10, character: { name: "Viktor" }, text: "Please.", before: { cue: "MIRA", text: "Which one?" } })];
+  assert.deepEqual(recordingSheet("Scene 1 · INT. LOUNGE - NIGHT", lines).split("\n"), [
+    "Scene 1 · INT. LOUNGE - NIGHT · recording sheet", "3 lines without a recorded take (of 4)", "",
+    "SCENE 1 · INT. LOUNGE - NIGHT", "", "  sh010 · 2.0 s", "",
+    "    VIKTOR", "    Leave it on the table.", "",
+    "    MIRA", "    Which one?", "",
+    "    VIKTOR", "    Please.", ""]);           // the line it answers was just printed above it: not repeated
+});

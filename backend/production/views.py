@@ -253,6 +253,14 @@ def dialogue(request, slug, item):
     return Response(d)
 
 
+@api_view(["GET"])
+def scene_dialogue(request, slug, scene_id):
+    """Every line in a script scene, whoever speaks it, with its shot and takes: the scene's recording sheet."""
+    from .dialogue import scene_dialogue as lines_of
+    p = project_for(request, slug)
+    return Response(lines_of(p, _script_scene_or_404(p, scene_id)))
+
+
 # ---------- character voices (dolly_core.voices) ----------
 def _voice_commit(p, item, spec, store, user, message, put=None, remove=()):
     import json as _json

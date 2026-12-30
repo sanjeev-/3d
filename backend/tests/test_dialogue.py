@@ -63,3 +63,31 @@ def test_a_characters_lines_shots_voice_and_takes(setup, store):
     assert d["voice"]["kind"] == "recorded" and d["voice_status"]["missing"] == ["a recording"]
     mira = c.get("/api/projects/poc/characters/viktor/dialogue/")      # Mira's take never counts for Viktor
     assert all(t["item"] != "a2" for l in mira.json()["lines"] for t in l["takes"])
+
+
+def test_a_scenes_lines_for_its_recording_sheet(setup, store):
+    """A scene's recording sheet: every line in it, whoever speaks it (a cue with no character yet included), in script
+    order, with its shot and whether a take was heard on it."""
+    c, p, u = setup
+    imp = record_import(p, script(), revision=p.head_revision, origin="test", user=u)
+    sc1, sc2 = imp.scenes.order_by("order")
+    assert c.get("/api/projects/poc/script-scenes/00000000-0000-0000-0000-000000000000/dialogue/").status_code == 404
+    Shot.objects.create(project=p, scene_id=sc1.dolly_id, order=0, slug="sh010", start=0, end=6, text_hash="x")
+    Shot.objects.create(project=p, scene_id=sc1.dolly_id, order=1, slug="sc01_sh020", start=7, end=10, text_hash="y")
+    take = {"id": "a1", "kind": "audio", "name": "take1.wav", "character": "CHAR • Viktor", "character_name": "Viktor", "start_frame": 1,
+            "files": {}, "info": {}, "transcript": {"words": [], "duration": 2, "lines": [{"element": 4, "speaker": "VIKTOR",
+                                                                                           "text": "Leave it on the table.", "start": 0.2, "end": 1.4, "matched": 0.9}]}}
+    files = dict(files_at(p), **{"characters/viktor/character.json": store.put_bytes(json.dumps({"name": "Viktor", "aliases": ["Vik"]}).encode()),
+                                 "scenes/sh010/performance.json": store.put_bytes(json.dumps({"items": [take]}).encode())})
+    commit(p, files, "takes", "t", p.head_revision, store=store)
+    d = c.get(f"/api/projects/poc/script-scenes/{sc1.dolly_id}/dialogue/").json()
+    assert d["scene"] == {"id": str(sc1.dolly_id), "number": 1, "heading": "INT. LOUNGE - NIGHT"} and d["imported"]
+    assert [(l["character"]["name"], l["text"]) for l in d["lines"]] == [
+        ("Viktor", "Leave it on the table."), ("Mira", "Which one?"), ("Viktor", "The red one."), ("Viktor", "Please.")]
+    viktor, mira, red, _ = d["lines"]
+    assert viktor["character"]["slug"] == "viktor" and mira["character"]["slug"] is None     # Mira has no character yet
+    assert viktor["takes"][0]["heard"] == 0.9 and mira["takes"] == [] and mira["shot"]["slug"] == "sh010"
+    assert red["before"] == {"cue": "MIRA", "text": "Which one?"} and mira["before"] == {"cue": "VIKTOR", "text": "Leave it on the table."}
+    assert d["counts"] == {"lines": 4, "recorded": 1, "characters": 2}
+    d2 = c.get(f"/api/projects/poc/script-scenes/{sc2.dolly_id}/dialogue/").json()
+    assert [l["text"] for l in d2["lines"]] == ["I knew."] and d2["lines"][0]["character"]["slug"] == "viktor"   # by alias

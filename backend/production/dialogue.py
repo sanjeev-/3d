@@ -53,6 +53,32 @@ def dialogue_counts(project, entries: list[dict], store, files: dict) -> dict[st
     return out
 
 
+def scene_dialogue(project, sc) -> dict:
+    """Every line in one script scene, whoever speaks it, in script order: the Dialogue panel's lines (shot, the line
+    it answers, takes heard) with ``character`` {slug, name} (slug None for a cue with no character in the project
+    yet: its lines can't have a take), for a scene's recording sheet with several actors. Read-only."""
+    store = store_from_env()
+    files = files_at(project) if project.head_revision else {}
+    entries = catalog(project, "character", store, files)
+    known = set().union(*(_keys(e) for e in entries)) if entries else set()
+    extra, seen = [], set()
+    for el in sc.elements.order_by("order"):                 # cues with no character yet still have lines to record
+        if el.type == "character" and (n := norm(cue_name(el.text))) and n not in known and n not in seen:
+            seen.add(n)
+            extra.append({"slug": f"cue:{n}", "name": cue_name(el.text).title(), "aliases": [], "spec": {}})
+    by = _dialogue(project, entries + extra, store, files, proposals=False)
+    lines = []
+    for e in entries + extra:
+        for line in by[e["slug"]]["lines"]:
+            if line["scene"] == str(sc.dolly_id):
+                lines.append(dict(line, character={"slug": None if e["slug"].startswith("cue:") else e["slug"], "name": e["name"]}))
+    lines.sort(key=lambda l: l["element"])
+    recorded = sum(1 for l in lines if any(t["heard"] > 0 for t in l["takes"]))
+    return {"scene": {"id": str(sc.dolly_id), "number": sc.order + 1, "heading": sc.heading},
+            "imported": current_import(project) is not None, "lines": lines,
+            "counts": {"lines": len(lines), "recorded": recorded, "characters": len({l["character"]["name"] for l in lines})}}
+
+
 def recorded_by_shot(project, store, files: dict) -> dict[str, int]:
     """For the Board: how many of each shot's lines have a recorded take, by shot slug, from the same pass as the
     Dialogue panel (every character at once; no Scene sheets read: only whether a take was heard on the line)."""

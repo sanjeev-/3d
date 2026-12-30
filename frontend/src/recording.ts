@@ -7,11 +7,14 @@ export type SheetLine = {
   before?: { cue: string; text: string } | null;
   shot: { slug: string; seconds?: number | null; timed?: boolean } | null;
   takes: { heard: number }[];
+  /** Who speaks it, on a scene's sheet (several characters); a character's own sheet uses its name. */
+  character?: { name: string };
 };
 
 export const recorded = (l: Pick<SheetLine, "takes">) => l.takes.some((t) => t.heard > 0);
 
-/** Plain text, ready to print or send: ``all`` includes lines that already have a recorded take. */
+/** Plain text, ready to print or send: ``all`` includes lines that already have a recorded take. ``name``: the
+ *  character, or for a scene's sheet its title (each line then names its own speaker, ``character``). */
 export function recordingSheet(name: string, lines: SheetLine[], { all = false, project = "" } = {}): string {
   const todo = all ? lines : lines.filter((l) => !recorded(l));
   const head = [`${name} · recording sheet${project ? ` · ${project}` : ""}`,
@@ -19,6 +22,7 @@ export function recordingSheet(name: string, lines: SheetLine[], { all = false, 
         : `${todo.length} line${todo.length === 1 ? "" : "s"} without a recorded take (of ${lines.length})`];
   const out = [...head, ""];
   let scene = -1, shot: string | null | undefined = undefined;
+  let last = "";                                     // the line just printed: a line answering it doesn't repeat it
   for (const l of todo) {
     if (l.scene_number !== scene) {
       scene = l.scene_number; shot = undefined;
@@ -31,8 +35,9 @@ export function recordingSheet(name: string, lines: SheetLine[], { all = false, 
       out.push("", s ? `  ${s}${len}` : "  (not in a shot yet)");
     }
     out.push("");
-    if (l.before) out.push(`      ${l.before.cue}: ${l.before.text}`);
-    out.push(`    ${name.toUpperCase()}${l.extension ? ` (${l.extension})` : ""}${l.parenthetical ? ` ${l.parenthetical}` : ""}${recorded(l) && all ? "  [recorded]" : ""}`);
+    if (l.before && l.before.text !== last) out.push(`      ${l.before.cue}: ${l.before.text}`);
+    last = l.text;
+    out.push(`    ${(l.character?.name ?? name).toUpperCase()}${l.extension ? ` (${l.extension})` : ""}${l.parenthetical ? ` ${l.parenthetical}` : ""}${recorded(l) && all ? "  [recorded]" : ""}`);
     out.push(`    ${l.text}`);
   }
   if (!todo.length) out.push("Every line has a recorded take.");
