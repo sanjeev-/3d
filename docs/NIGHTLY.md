@@ -26,7 +26,7 @@ this way is invisible to the owner.
 
 ## Ready (top first)
 
-1. **Motion check: stiff joints.** *(2026-12-27, 2026-12-28 and 2026-12-29: Modal still over its spend limit.)* *Built 2026-12-25 on branch `nightly/2026-12-25-stiff-joints` (core and frontend
+1. **Motion check: stiff joints.** *(2026-12-27 to 2026-12-30: Modal still over its spend limit.)* *Built 2026-12-25 on branch `nightly/2026-12-25-stiff-joints` (core and frontend
    tests pass); Modal was over its spend limit, so it still needs the Modal checks below, then merge (tune
    `stiff_deg` if the real base walk's spine or elbows flag).* VISION.md's realism bar ("no stiff joints") and milestone 2. A limb that stays
    frozen while the body moves (an arm that doesn't swing in a walk, a spine or neck locked through a turn) reads as a
@@ -55,6 +55,25 @@ this way is invisible to the owner.
    `motion_check.py` samples the head's yaw even when the character has no ARKit eye keys, so the locked-head check
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
+5. **Waiting for you: a finished fix-round run.** *(Suggested 2026-12-30; no Modal needed.)* VISION.md's realism gap
+   (overnight agent passes, "all of it waits for approval in the morning") and "Dolly proposes, the filmmaker
+   approves". A fix-round run with rounds still pending is one row in Waiting for you (not one per round under
+   Changes): why it stopped, its best round's focus score against the start (`rounds_brief`), with Approve best round
+   on the row (`changeset-items/<id>/approve/`, saying the file becomes that round's version and the other rounds
+   conflict; refused when the file changed since, `stale`) and a link to the Review page to compare rounds first.
+   Verify: backend test (a run with three pending rounds: one row; approve from it; the others conflict; a stale run
+   can't be approved), `tsc`, `vite build`, checked in the browser.
+6. **Recording sheet for a scene.** *(Suggested 2026-12-30; no Modal needed.)* VISION.md's voices and dialogue
+   ("recording … lines from the script"). On a scene's page, the lines of every character in it that have no recorded
+   take, as the Dialogue panel's recording sheet does for one character (by shot, each with its cue, parenthetical,
+   the line it answers and the shot's length), for a session with several actors; from `production.dialogue`'s
+   one-pass `_dialogue` over all the scene's characters. Verify: backend test (two characters, one line recorded),
+   Node test (`recording.ts`), `tsc`, `vite build`, checked in the browser.
+7. **Board: one character's shots.** *(Suggested 2026-12-30; no Modal needed.)* VISION.md's feature-scale tools
+   ("help a perfectionist keep track"). A character filter on the Board: only the shots that character is in (the
+   shot's `characters`), each card with that character's lines recorded in the shot and their continuity issues
+   (issues naming the character), the header totalling them; kept in the URL (`?character=viktor`). Verify: Node test
+   (`board.ts`), backend test if the per-character counts need the API, `tsc`, `vite build`, checked in the browser.
 
 ## Not overnight (needs the Mac or a decision)
 
