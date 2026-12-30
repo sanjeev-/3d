@@ -55,21 +55,13 @@ this way is invisible to the owner.
    `motion_check.py` samples the head's yaw even when the character has no ARKit eye keys, so the locked-head check
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
-5. **Waiting for you: a finished fix-round run.** *(Suggested 2026-12-30; no Modal needed.)* VISION.md's realism gap
-   (overnight agent passes, "all of it waits for approval in the morning") and "Dolly proposes, the filmmaker
-   approves". A fix-round run with rounds still pending is one row in Waiting for you (not one per round under
-   Changes): why it stopped, its best round's focus score against the start (`rounds_brief`), with Approve best round
-   on the row (`changeset-items/<id>/approve/`, saying the file becomes that round's version and the other rounds
-   conflict; refused when the file changed since, `stale`) and a link to the Review page to compare rounds first.
-   Verify: backend test (a run with three pending rounds: one row; approve from it; the others conflict; a stale run
-   can't be approved), `tsc`, `vite build`, checked in the browser.
-6. **Recording sheet for a scene.** *(Suggested 2026-12-30; no Modal needed.)* VISION.md's voices and dialogue
+5. **Recording sheet for a scene.** *(Suggested 2026-12-30; no Modal needed.)* VISION.md's voices and dialogue
    ("recording … lines from the script"). On a scene's page, the lines of every character in it that have no recorded
    take, as the Dialogue panel's recording sheet does for one character (by shot, each with its cue, parenthetical,
    the line it answers and the shot's length), for a session with several actors; from `production.dialogue`'s
    one-pass `_dialogue` over all the scene's characters. Verify: backend test (two characters, one line recorded),
    Node test (`recording.ts`), `tsc`, `vite build`, checked in the browser.
-7. **Board: one character's shots.** *(Suggested 2026-12-30; no Modal needed.)* VISION.md's feature-scale tools
+6. **Board: one character's shots.** *(Suggested 2026-12-30; no Modal needed.)* VISION.md's feature-scale tools
    ("help a perfectionist keep track"). A character filter on the Board: only the shots that character is in (the
    shot's `characters`), each card with that character's lines recorded in the shot and their continuity issues
    (issues naming the character), the header totalling them; kept in the URL (`?character=viktor`). Verify: Node test
@@ -92,6 +84,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-30 · `09a4f5d` · **Waiting for you: a finished fix-round run** (added and built the same night). One row per run with rounds to decide (not one per round): why it stopped, its best round's focus score against the start, and Approve round N on the row (saying the file becomes that round's version and the others conflict); left out when the file changed since. Backend tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-30 · `f9e28d6` · **Budget: where the month is heading** (added and built the same night). On Meta, next to the month's estimate, its pace to the month's end ("At this pace about $84 by Dec 31"; too early to say on the first day), flagged when it would pass the budget; the top-bar chip then shows too ("heading over"), the pace in its tooltip. Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-30 · `42d98b8` · **Board: each shot's dialogue** (added and built the same night). Each shot card says how many of its lines have a recorded take ("2 of 3 lines recorded"), the header totals them, and Needs you counts lines still to record once the shot has a file; from the Dialogue panel's own pass (every character at once, no sheets read). Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-30 · `d90220a` · **Fix rounds: the reviewer's issues round by round** (added and built the same night: the Ready list's other tasks need Modal). Each fix round's row says what the AI reviewer fixed, still finds and finds new against the round before (round 1 against the start), the texts in the tooltip. Node test; checked in the browser. No deploy needed (frontend only).
