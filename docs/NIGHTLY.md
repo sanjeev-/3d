@@ -56,11 +56,6 @@ this way is invisible to the owner.
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
 
-5. **Characters list: each character's dialogue at a glance.** VISION.md's voices and dialogue, at feature scale. On
-   Characters, each character in the script shows its voice (kind, ready or what's missing) and its lines recorded
-   ("12 of 30 lines recorded · 2 takes don't fit"), from `production.dialogue` counts, linking to its Dialogue panel;
-   computed once per list, not per character request. Verify: backend test (counts for two characters, no script
-   imported), `tsc`, `vite build`, checked in the browser. No Modal needed.
 
 ## Not overnight (needs the Mac or a decision)
 
@@ -79,6 +74,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-30 · `2cc0159` · **Characters list: each character's dialogue at a glance.** Each card shows the voice (kind, ready or what's missing) and its lines recorded and takes that don't fit ("12 of 30 lines recorded · 2 takes don't fit"), linking to the Dialogue panel; every character counted in one pass over the script (each shot's sheet read once). Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-30 · `c07f816` · **What changed: overnight fix rounds in brief.** Under *Agent and review work*, a fix-round run says why it stopped (or failed after how many rounds), its best round's focus score against where it started, its motion ("Motion better: walk 3 → 1 issue") and how many rounds wait for you, linking to the best round's review. Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-30 · `70cfc9d` · **Review page: decide on a fix round from its row.** Each pending fix round has Approve / Reject on its row, saying what Approve writes; approving one marks the run's other rounds as conflicts at once (the run closes), and a round made from a file that changed since can't be approved and says why. Backend tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-29 · `bb765c3` · **Shot lists: who approved them, and when** (added and built the same night; VISION.md: "approvals that record who approved"). Recorded on each shot a list approval approves; shown in the shot editor and as one decision in What changed. Backend tests; checked in the browser.
