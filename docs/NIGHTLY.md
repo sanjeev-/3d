@@ -55,6 +55,23 @@ this way is invisible to the owner.
    `motion_check.py` samples the head's yaw even when the character has no ARKit eye keys, so the locked-head check
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
+5. **Review page: an AI issue takes you to what it names.** *(Suggested 2026-12-30; no Modal needed.)* VISION.md's
+   realism review tools ("an AI reviewer that names what's off (and where, and when)"). Each issue's `where`
+   ("turntable 90°", "walk frame 40", "talk 1.2 s", "expression: smile") becomes a link that shows that still, angle or
+   expression, or seeks the walk or test video there and pauses (as motion issues do, `motion.ts` `frameTime`), from
+   the review's own `renders.still_frames`; an unparseable `where` stays text. Verify: Node test for the parser on real
+   `where` strings from the reviewer prompt's examples, `tsc`, `vite build`, checked in the browser.
+6. **Characters list: each character's review at a glance.** *(Suggested 2026-12-30; no Modal needed.)* VISION.md's
+   realism gap and feature scale. On Characters, each card with a .blend shows its latest review's verdict, whether the
+   current version is reviewed and its look approved, and its walk's motion issues (Style's base-model cards already
+   do this: `review.status_of`, `motion_changes.current_walk`), linking to its Review page; one query for the list.
+   Verify: backend test (a reviewed and approved character, an unreviewed one, a new version since), `tsc`,
+   `vite build`, checked in the browser.
+7. **What changed: dialogue recorded.** *(Suggested 2026-12-30; no Modal needed.)* VISION.md's voices and "what
+   changed since yesterday". Takes added to shots in the window (from the revisions' `performance.json` before and
+   after), by character: "Viktor: 3 takes in sh010, sc01_sh020 · 5 more lines recorded (12 of 30)", linking to the
+   character's Dialogue panel. Verify: backend test (two revisions in the window, one before it), `tsc`, `vite build`,
+   checked in the browser.
 
 ## Not overnight (needs the Mac or a decision)
 
