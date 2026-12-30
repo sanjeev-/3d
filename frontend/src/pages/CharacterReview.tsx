@@ -10,6 +10,7 @@ import LatestVersions from "../LatestVersions";
 import MotionCheckPanel, { IssueStrip } from "../MotionCheck";
 import { checkRange, frameTime, motionSeries, motionSince, runMotionSummary, timeFrame, type MotionCheck, type MotionNumbers, type MotionRow, type RunMotion, type VideoRange } from "../motion";
 import { useJobStream } from "../useJobStream";
+import { roundIssues } from "../issues";
 import { okToSpend, useBudget } from "../budget";
 
 type Issue = { aspect: string; severity: "high" | "medium" | "low"; where: string; what: string; fix: string };
@@ -460,6 +461,10 @@ function Rounds({ slug, target, runs, reviews, onOpen }: { slug: string; target:
                     <td style={{ width: 150 }}>{VERDICT[x.verdict] ?? "—"}</td>
                     <td className="mono" style={{ width: 150 }}>focus {s != null ? s.toFixed(1) : "—"}{delta ? <span className={delta < 0 ? "worse" : undefined}> ({delta > 0 ? "+" : "−"}{Math.abs(delta).toFixed(1)})</span> : null}</td>
                     <td style={{ whiteSpace: "normal" }}>{x.summary}
+                      {(() => { const rv = reviews.find((o) => o.id === x.review);
+                        const li = roundIssues(rv?.issue_changes, rv?.ai.issues ?? []);
+                        return li.text ? <div className="round-motion"><span className={li.worse ? "worse" : undefined} title={li.title || undefined}>
+                          {li.text} since {i ? `round ${i}` : "the start"}</span></div> : null; })()}
                       {(x.motion ?? []).length > 0 && <div className="round-motion">
                         {x.motion!.map((m) => <span key={m.key} className={m.counts?.new ? "worse" : undefined}
                           title={[...m.fixed.map((t) => `Fixed: ${t}`), ...m.new.map((t) => `New: ${t}`)].join("\n") || undefined}>
