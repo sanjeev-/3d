@@ -55,7 +55,17 @@ this way is invisible to the owner.
    `motion_check.py` samples the head's yaw even when the character has no ARKit eye keys, so the locked-head check
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
-
+5. **Board: each shot's dialogue.** *(Added 2026-12-30.)* VISION.md's voices and dialogue, at feature scale (the
+   review board, "so nothing slips"). Each shot card says how many of its lines have a recorded take ("2 of 3 lines
+   recorded"), from the same pass as the Characters list (`production.dialogue`), computed once for the board; the
+   Needs you tab counts a shot whose lines aren't all recorded only when it has a file. Verify: backend test (two
+   shots, one fully recorded; no script imported), Node test (`board.ts`), `tsc`, `vite build`, checked in the browser.
+   No Modal needed.
+6. **Budget: where the month is heading.** *(Added 2026-12-30.)* VISION.md's budget ("stay inside it"). Next to this
+   month's estimated spend, the pace to the month's end ("at this pace about $84 by Dec 31", from the spend so far over
+   the days gone), flagged when it would pass the budget, on Meta and in the top-bar chip's tooltip. Report only.
+   Verify: backend test (mid-month, first day, over budget), Node test, `tsc`, `vite build`, checked in the browser.
+   No Modal needed.
 
 ## Not overnight (needs the Mac or a decision)
 
@@ -74,6 +84,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-30 · `d90220a` · **Fix rounds: the reviewer's issues round by round** (added and built the same night: the Ready list's other tasks need Modal). Each fix round's row says what the AI reviewer fixed, still finds and finds new against the round before (round 1 against the start), the texts in the tooltip. Node test; checked in the browser. No deploy needed (frontend only).
 - 2026-12-30 · `2cc0159` · **Characters list: each character's dialogue at a glance.** Each card shows the voice (kind, ready or what's missing) and its lines recorded and takes that don't fit ("12 of 30 lines recorded · 2 takes don't fit"), linking to the Dialogue panel; every character counted in one pass over the script (each shot's sheet read once). Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-30 · `c07f816` · **What changed: overnight fix rounds in brief.** Under *Agent and review work*, a fix-round run says why it stopped (or failed after how many rounds), its best round's focus score against where it started, its motion ("Motion better: walk 3 → 1 issue") and how many rounds wait for you, linking to the best round's review. Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-30 · `70cfc9d` · **Review page: decide on a fix round from its row.** Each pending fix round has Approve / Reject on its row, saying what Approve writes; approving one marks the run's other rounds as conflicts at once (the run closes), and a round made from a file that changed since can't be approved and says why. Backend tests; checked in the browser. No deploy needed (restart the backend).
