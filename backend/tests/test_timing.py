@@ -192,3 +192,45 @@ def test_the_dialogue_panel_times_each_take_and_proposes_its_start(setup, store)
     assert line["shot"]["seconds"] == 3.0 and line["shot"]["timed"] is True                 # the Scene sheet's length
     a1 = c.get("/api/projects/poc/characters/viktor/dialogue/").json()["takes"][0]
     assert a1["start_frame"] == 1031 and a1["start_proposal"] is None and a1["reapply"] == {"applied": 1049, "start_frame": 1031}
+
+
+def test_the_characters_list_counts_each_characters_lines_once(setup, store, monkeypatch):
+    """Characters: each character's voice and lines recorded ("1 of 4 lines recorded · 1 take doesn't fit"), every
+    character from one pass over the script: each shot's sheet is read once for the whole list."""
+    c, p, u = setup
+    items = lambda: {e["slug"]: e for e in c.get("/api/projects/poc/characters/").json()["items"]}
+    assert "dialogue" not in items()["viktor"]                              # no script imported: nothing to count
+    imp = record_import(p, script(), revision=p.head_revision, origin="test", user=u)
+    sc1 = imp.scenes.order_by("order").first()
+    Shot.objects.create(project=p, scene_id=sc1.dolly_id, order=0, slug="sh010", start=0, end=10, text_hash="x")
+    late = dict(take([(0.5, 1.5)], start_frame=1049), files={})          # runs past the cut
+    late["transcript"]["lines"] = [{"element": 4, "speaker": "VIKTOR", "text": "Leave it on the table.", "start": 0.5, "end": 1.5, "matched": 0.9}]
+    near = dict(take([(0.1, 1.0)]), id="a2", name="near.wav", files={})  # starts 0.1 s after the cut: a note
+    mira = dict(take([(0.5, 1.0)], name="Mira"), id="a3", name="mira.wav", files={})
+    mira["transcript"]["lines"] = [{"element": 6, "speaker": "MIRA", "text": "Which one?", "start": 0.5, "end": 1.0, "matched": 1.0}]
+    voice = {"kind": "synthetic", "provider": "", "voice_id": "", "recordings": [], "notes": ""}
+    files = dict(files_at(p), **{"characters/viktor/character.json": store.put_bytes(json.dumps({"name": "Viktor", "aliases": ["Vik"], "voice": voice}).encode()),
+                                 "characters/mira/character.json": store.put_bytes(json.dumps({"name": "Mira"}).encode()),
+                                 "scenes/sh010/performance.json": store.put_bytes(json.dumps({"items": [late, near, mira]}).encode()),
+                                 "scenes/sh010/sh010.blend": store.put_bytes(b"sh010")})
+    commit(p, files, "takes", "t", p.head_revision, store=store)
+    p.refresh_from_db()
+    DerivedFile.objects.create(project=p, source_hash=scene_source(scene_inputs(files_at(p), "sh010")), kind="sheet",
+                               blob=store.put_bytes(json.dumps(dict(SHEET, characters=[], libraries=[])).encode()))
+    import production.dialogue as dialogue
+    reads = []
+    real = dialogue.current_sheet
+    monkeypatch.setattr(dialogue, "current_sheet", lambda *a: reads.append(a[-1]) or real(*a))
+    got = items()
+    assert reads == ["sh010"]                                            # once for the whole list, not per character
+    v, m = got["viktor"], got["mira"]
+    assert v["dialogue"] == {"lines": 4, "recorded": 1, "takes": 2, "takes_off": 1, "takes_near": 1}
+    assert m["dialogue"] == {"lines": 1, "recorded": 1, "takes": 1, "takes_off": 0, "takes_near": 0}
+    assert v["voice"]["kind"] == "synthetic" and v["voice_status"]["missing"] == ["a provider", "a voice id"]
+    assert m["voice"] is None and m["voice_status"] == {"ready": False, "missing": ["a voice"]}
+    # the same numbers as each character's own Dialogue panel
+    for slug, e in got.items():
+        if e.get("dialogue"):
+            d = c.get(f"/api/projects/poc/characters/{slug}/dialogue/").json()
+            assert e["dialogue"]["lines"] == d["counts"]["lines"] and e["dialogue"]["recorded"] == d["counts"]["recorded"]
+            assert e["dialogue"]["takes"] == len(d["takes"])

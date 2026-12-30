@@ -1,5 +1,6 @@
 // Thin client for the Django API (same origin; Vite proxies /api in dev). Session cookie + CSRF header.
 import type { MotionCheck } from "./motion";
+import type { DialogueCounts } from "./recording";
 
 export type Org = { slug: string; name: string };
 export type Me = { authenticated: boolean; username: string | null; orgs: Org[] };
@@ -72,6 +73,10 @@ export type ProdItem = {
   has_inspect: boolean; jobs: { id: string; type: string; status: JobStatus }[]; pending_changes: number;
   in_script?: { cues?: string[]; locations?: string[]; scenes: number[] } | null;
   base?: { type: string; path: string; missing: boolean; updated: boolean };
+  /** Characters only: the voice in character.json, what it still needs, and (once a script is imported) its lines
+   *  recorded and takes that don't fit (production.dialogue.dialogue_counts, one pass for the whole list). */
+  voice?: { kind: string } | null; voice_status?: { ready: boolean; missing: string[] };
+  dialogue?: DialogueCounts | null;
 };
 export type ProdList = {
   kind: "character" | "setting"; items: ProdItem[]; base_models: string[]; spec_fields: string[];

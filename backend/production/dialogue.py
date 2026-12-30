@@ -17,7 +17,7 @@ from screenplay.services import current_import
 
 from .services import catalog, norm
 from .shots import DEFAULT_FPS
-from .timing import current_sheet, fit, needs_reapply, propose_start
+from .timing import SEVERITY, current_sheet, fit, needs_reapply, propose_start
 
 EXTENSION = re.compile(r"\((V\.?O\.?|O\.?S\.?|O\.?C\.?|ON PHONE|PRE-?LAP|FILTERED)\)", re.I)
 
@@ -31,21 +31,45 @@ def character_dialogue(project, slug: str) -> dict | None:
     "parenthetical", "text", "before": the line it answers {cue, text} (someone else's, just before) | None,
     "shot": {slug, title, has_file, seconds: its length (the Scene sheet's when timed, else the script's estimate),
     timed} | None, "takes": [...]}."""
-    from .models import Shot
-    from .performance import read as read_perf
     store = store_from_env()
     files = files_at(project) if project.head_revision else {}
     entry = next((e for e in catalog(project, "character", store, files) if e["slug"] == slug), None)
     if entry is None:
         return None
-    keys = _keys(entry)
-    voice = entry["spec"].get("voice") if isinstance(entry["spec"].get("voice"), dict) else None
-    out = {"character": {"slug": slug, "name": entry["name"]}, "voice": voice, "voice_status": readiness(voice),
-           "imported": False, "lines": [], "timing": [], "takes": []}
+    return _dialogue(project, [entry], store, files)[slug]
+
+
+def dialogue_counts(project, entries: list[dict], store, files: dict) -> dict[str, dict]:
+    """For the Characters list, every character at once (one pass over the script, each shot's takes and sheet read
+    once): {slug: {"lines", "recorded", "takes", "takes_off": takes that don't fit their shot (too long, past a cut),
+    "takes_near": takes close to a cut}}. Empty when no script is imported."""
+    out = {}
+    for slug, d in _dialogue(project, entries, store, files, proposals=False).items():
+        if not d["imported"]:
+            return {}
+        sev = [SEVERITY.get(t["fit"]["state"]) for t in d["takes"]]
+        out[slug] = {"lines": d["counts"]["lines"], "recorded": d["counts"]["recorded"], "takes": len(d["takes"]),
+                     "takes_off": sev.count("warning"), "takes_near": sev.count("note")}
+    return out
+
+
+def _dialogue(project, entries: list[dict], store, files: dict, proposals: bool = True) -> dict[str, dict]:
+    """Each character's dialogue (``character_dialogue``), by slug, from one pass over the script. ``proposals``:
+    also each take's proposed start frame (the Dialogue panel's; the list doesn't need it)."""
+    from .models import Shot
+    from .performance import read as read_perf
+    keys_of = {e["slug"]: _keys(e) for e in entries}
+    outs = {}
+    for e in entries:
+        voice = e["spec"].get("voice") if isinstance(e["spec"].get("voice"), dict) else None
+        outs[e["slug"]] = {"character": {"slug": e["slug"], "name": e["name"]}, "voice": voice, "voice_status": readiness(voice),
+                           "imported": False, "lines": [], "timing": [], "takes": []}
     imp = current_import(project)
     if imp is None:
-        return out
-    out["imported"] = True
+        return outs
+    for o in outs.values():
+        o["imported"] = True
+    every_key = set().union(*keys_of.values()) if keys_of else set()
     shots_by_scene: dict = {}
     for sh in Shot.objects.filter(project=project).order_by("order"):
         shots_by_scene.setdefault(str(sh.scene_id), []).append(sh)
@@ -57,14 +81,15 @@ def character_dialogue(project, slug: str) -> dict | None:
             sheet_cache[shot_slug] = current_sheet(project, store, files, shot_slug)
         return sheet_cache[shot_slug]
 
-    def takes_in(shot_slug: str) -> list[dict]:
-        """The shot's dialogue audio items for this character (performance.json)."""
+    def perf_items(shot_slug: str) -> list[dict]:
         if shot_slug not in perf_cache:
-            items = read_perf(project, shot_slug, files)["items"]
-            perf_cache[shot_slug] = [i for i in items if i.get("kind") == "audio"
-                                     and (norm(i.get("character_name", "")) in keys
-                                          or norm(i.get("character", "").replace("CHAR •", "")) in keys)]
+            perf_cache[shot_slug] = [i for i in read_perf(project, shot_slug, files)["items"] if i.get("kind") == "audio"]
         return perf_cache[shot_slug]
+
+    def takes_in(shot_slug: str, keys: set[str]) -> list[dict]:
+        """The shot's dialogue audio items for this character (performance.json)."""
+        return [i for i in perf_items(shot_slug) if norm(i.get("character_name", "")) in keys
+                or norm(i.get("character", "").replace("CHAR •", "")) in keys]
 
     for sc in imp.scenes.order_by("order").prefetch_related("elements"):
         speaker, cue, paren = None, "", ""
@@ -81,48 +106,55 @@ def character_dialogue(project, slug: str) -> dict | None:
                 speaker = None                          # action, a heading, a transition: the speech is over
                 continue
             before, said = said, {"speaker": speaker, "cue": cue_name(cue) if cue else "", "text": el.text}
-            if speaker not in keys:
+            if speaker not in every_key:
+                paren = ""
                 continue
             shot = next((s for s in shots_by_scene.get(str(sc.dolly_id), []) if s.start <= i <= s.end), None)
-            line = {"scene": str(sc.dolly_id), "scene_number": sc.order + 1, "heading": sc.heading, "element": i,
-                    "cue": cue, "extension": (m.group(1).upper().replace(".", "") if (m := EXTENSION.search(cue)) else ""),
-                    "parenthetical": paren, "text": el.text, "shot": None, "takes": [],
-                    "before": {"cue": before["cue"], "text": before["text"]} if before and before["speaker"] not in keys else None}
+            for e in entries:
+                keys = keys_of[e["slug"]]
+                if speaker not in keys:
+                    continue
+                line = {"scene": str(sc.dolly_id), "scene_number": sc.order + 1, "heading": sc.heading, "element": i,
+                        "cue": cue, "extension": (m.group(1).upper().replace(".", "") if (m := EXTENSION.search(cue)) else ""),
+                        "parenthetical": paren, "text": el.text, "shot": None, "takes": [],
+                        "before": {"cue": before["cue"], "text": before["text"]} if before and before["speaker"] not in keys else None}
+                if shot:
+                    has_file = f"scenes/{shot.slug}/{shot.slug}.blend" in files
+                    fr = ((sheet_of(shot.slug) if has_file else None) or {}).get("frame_range")
+                    timed = bool(fr and len(fr) == 2)
+                    fps = float(((sheet_of(shot.slug) if has_file else None) or {}).get("fps") or DEFAULT_FPS)
+                    frames = (int(fr[1]) - int(fr[0]) + 1) if timed else int(shot.frames or 0)
+                    line["shot"] = {"slug": shot.slug, "title": shot.title, "has_file": has_file,
+                                    "seconds": round(frames / fps, 1) if frames else None, "timed": timed}
+                    for it in takes_in(shot.slug, keys) if has_file else []:
+                        tr = it.get("transcript") or {}
+                        heard = next((l for l in tr.get("lines", []) if l.get("element") == i), None)
+                        line["takes"].append({"item": it["id"], "name": it["name"], "transcribed": bool(tr),
+                                              "heard": round(float(heard["matched"]), 2) if heard and heard.get("matched") else 0.0,
+                                              "start": heard.get("start") if heard else None,
+                                              "fit": {k: v for k, v in fit(it, sheet_of(shot.slug), shot.slug, e["name"]).items()
+                                                      if k in ("state", "message")}})
+                outs[e["slug"]]["lines"].append(line)
             paren = ""
-            if shot:
-                has_file = f"scenes/{shot.slug}/{shot.slug}.blend" in files
-                fr = ((sheet_of(shot.slug) if has_file else None) or {}).get("frame_range")
-                timed = bool(fr and len(fr) == 2)
-                fps = float(((sheet_of(shot.slug) if has_file else None) or {}).get("fps") or DEFAULT_FPS)
-                frames = (int(fr[1]) - int(fr[0]) + 1) if timed else int(shot.frames or 0)
-                line["shot"] = {"slug": shot.slug, "title": shot.title, "has_file": has_file,
-                                "seconds": round(frames / fps, 1) if frames else None, "timed": timed}
-                for it in takes_in(shot.slug) if has_file else []:
-                    tr = it.get("transcript") or {}
-                    heard = next((l for l in tr.get("lines", []) if l.get("element") == i), None)
-                    line["takes"].append({"item": it["id"], "name": it["name"], "transcribed": bool(tr),
-                                          "heard": round(float(heard["matched"]), 2) if heard and heard.get("matched") else 0.0,
-                                          "start": heard.get("start") if heard else None,
-                                          "fit": {k: v for k, v in fit(it, sheet_of(shot.slug), shot.slug, entry["name"]).items()
-                                                  if k in ("state", "message")}})
-            out["lines"].append(line)
-    lines = out["lines"]
-    out["counts"] = {"lines": len(lines), "scenes": len({l["scene"] for l in lines}),
-                     "in_shots": sum(1 for l in lines if l["shot"]),
-                     "with_file": sum(1 for l in lines if l["shot"] and l["shot"]["has_file"]),
-                     "recorded": sum(1 for l in lines if any(t["heard"] > 0 for t in l["takes"]))}
-    seen = set()                                        # each take, once: against its shot, and what's proposed
-    for l in lines:
-        for t in l["takes"]:
-            shot = l["shot"]["slug"]
-            if (shot, t["item"]) in seen:
-                continue
-            seen.add((shot, t["item"]))
-            if t["fit"]["message"]:
-                out["timing"].append({"shot": shot, "item": t["item"], "name": t["name"], **t["fit"]})
-            it = next(x for x in takes_in(shot) if x["id"] == t["item"])
-            sheet = sheet_of(shot)
-            out["takes"].append({"shot": shot, "item": t["item"], "name": t["name"], "start_frame": int(it.get("start_frame") or 1),
-                                 "scene_number": l["scene_number"], "fit": fit(it, sheet, shot, entry["name"]),
-                                 "start_proposal": propose_start(it, sheet), "reapply": needs_reapply(it)})
-    return out
+    for e in entries:
+        out, keys = outs[e["slug"]], keys_of[e["slug"]]
+        lines = out["lines"]
+        out["counts"] = {"lines": len(lines), "scenes": len({l["scene"] for l in lines}),
+                         "in_shots": sum(1 for l in lines if l["shot"]),
+                         "with_file": sum(1 for l in lines if l["shot"] and l["shot"]["has_file"]),
+                         "recorded": sum(1 for l in lines if any(t["heard"] > 0 for t in l["takes"]))}
+        seen = set()                                    # each take, once: against its shot, and what's proposed
+        for l in lines:
+            for t in l["takes"]:
+                shot = l["shot"]["slug"]
+                if (shot, t["item"]) in seen:
+                    continue
+                seen.add((shot, t["item"]))
+                if t["fit"]["message"]:
+                    out["timing"].append({"shot": shot, "item": t["item"], "name": t["name"], **t["fit"]})
+                it = next(x for x in takes_in(shot, keys) if x["id"] == t["item"])
+                sheet = sheet_of(shot)
+                out["takes"].append({"shot": shot, "item": t["item"], "name": t["name"], "start_frame": int(it.get("start_frame") or 1),
+                                     "scene_number": l["scene_number"], "fit": fit(it, sheet, shot, e["name"]),
+                                     **({"start_proposal": propose_start(it, sheet), "reapply": needs_reapply(it)} if proposals else {})})
+    return outs

@@ -92,6 +92,11 @@ def collection(request, slug, area):
         for e in entries:
             e["in_script"] = m["matched"].get(e["slug"])
         script["missing"] = m["missing"]
+        if kind == "character":                        # each character's lines recorded, from one pass over the script
+            from .dialogue import dialogue_counts
+            counts = dialogue_counts(p, entries, store, files_at(p) if p.head_revision else {})
+            for e in entries:
+                e["dialogue"] = counts.get(e["slug"])
         dismissed = {d.key: d for d in DismissedProposal.objects.filter(project=p, kind=kind)}
         props = proposals_for(kind, entries, payload)
         script["proposals"] = [x for x in props if x["key"] not in dismissed]

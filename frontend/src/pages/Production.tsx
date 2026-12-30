@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, blobUrl, type Job, type ProdItem, type ProdList, type Proposal } from "../api";
 import Review from "../Review";
 import OpenInBlender from "../OpenInBlender";
 import Versions from "../Versions";
 import Voice from "../Voice";
 import Dialogue from "../Dialogue";
+import { dialogueLine, voiceLine } from "../recording";
 import { useJobStream } from "../useJobStream";
 import { okToSpend, useBudget } from "../budget";
 
@@ -50,6 +51,7 @@ export function ProductionList({ area }: { area: Area }) {
   const { slug = "" } = useParams();
   const w = WORDS[area];
   const list = useProd(slug, area);
+  const navigate = useNavigate();
   useJobStream(true);
   const d = list.data;
   const bases = (d?.base_models ?? []).map((p) => p.replace(/^style\/base\//, "").replace(/\.blend$/, ""));
@@ -78,6 +80,14 @@ export function ProductionList({ area }: { area: Area }) {
               {it.in_script ? `In scenes ${it.in_script.scenes.map((n) => n + 1).join(", ")}` : d.script.imported ? w.unused : "Import the script to cross-check"}
               {it.jobs.some((j) => j.type.startsWith("agent.") && (j.status === "running" || j.status === "queued")) ? " · agent working" : ""}
             </span>
+            {area === "characters" && <div className="card-dialogue">
+              <span className={it.voice_status?.ready ? undefined : "muted"}>{voiceLine(it.voice, it.voice_status)}</span>
+              {it.dialogue && (() => { const l = dialogueLine(it.dialogue);
+                return <span role="link" tabIndex={0} className={`card-dialogue-lines${l.off ? " off" : ""}`} title="Open the Dialogue panel"
+                  onClick={(e) => { e.preventDefault(); navigate(`${it.slug}#dialogue`); }}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); navigate(`${it.slug}#dialogue`); } }}>
+                  {l.off && <span className="dot" />}{l.text}</span>; })()}
+            </div>}
             {area === "characters" && !it.blend && bases.length > 0 && <FromBase slug={slug} item={it.slug} name={it.name} bases={bases} />}
             {it.base?.updated && <Rebase slug={slug} item={it.slug} type={it.base.type} busy={it.jobs.length > 0} />}
           </Link>

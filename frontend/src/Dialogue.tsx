@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { api } from "./api";
 import { recorded, recordingSheet } from "./recording";
 import { StartProposal, TakeFit, type PerfItem } from "./scene/Performance";
@@ -34,6 +34,11 @@ export default function Dialogue({ slug, item }: { slug: string; item: string })
   const q = useQuery({ queryKey: ["dialogue", slug, item], queryFn: () => api<DialogueData>(`/projects/${slug}/characters/${item}/dialogue/`) });
   const [missingOnly, setMissingOnly] = useState(false);
   const d = q.data;
+  const ref = useRef<HTMLDivElement>(null);
+  const { hash } = useLocation();
+  useEffect(() => {                                  // the Characters list links here (…/<character>#dialogue)
+    if (d && hash === "#dialogue") ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [d, hash]);
   if (!d) return null;
   const c = d.counts;
   const lines = missingOnly ? d.lines.filter((l) => !recorded(l)) : d.lines;
@@ -44,7 +49,7 @@ export default function Dialogue({ slug, item }: { slug: string; item: string })
     else scenes.push({ number: l.scene_number, heading: l.heading, lines: [l] });
   }
   return (
-    <div className="panel" style={{ padding: 24, marginTop: 24 }}>
+    <div className="panel" id="dialogue" ref={ref} style={{ padding: 24, marginTop: 24, scrollMarginTop: 24 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
         <h3 style={{ margin: 0 }}>Dialogue</h3>
         <span className="mono">{d.voice ? `${KIND[d.voice.kind] ?? d.voice.kind} voice · ${d.voice_status.ready ? "ready" : `needs ${d.voice_status.missing.join(", ")}`}` : "no voice yet"}</span>

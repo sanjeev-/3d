@@ -38,3 +38,26 @@ export function recordingSheet(name: string, lines: SheetLine[], { all = false, 
   if (!todo.length) out.push("Every line has a recorded take.");
   return out.join("\n").replace(/\n{3,}/g, "\n\n") + "\n";
 }
+
+const VOICE_KIND: Record<string, string> = { synthetic: "synthetic", recorded: "recorded", converted: "recorded and converted" };
+
+/** "Synthetic voice · ready", "Recorded voice · needs a recording", "No voice yet": a character's voice in a line. */
+export function voiceLine(voice: { kind: string } | null | undefined, status: { ready: boolean; missing: string[] } | undefined): string {
+  if (!voice) return "No voice yet";
+  const kind = VOICE_KIND[voice.kind] ?? voice.kind;
+  const state = status?.ready ? "ready" : status?.missing.length ? `needs ${status.missing.join(", ")}` : "";
+  return `${kind.charAt(0).toUpperCase()}${kind.slice(1)} voice${state ? ` · ${state}` : ""}`;
+}
+
+/** The Characters list's counts for one character (backend ``production.dialogue.dialogue_counts``). */
+export type DialogueCounts = { lines: number; recorded: number; takes: number; takes_off: number; takes_near: number };
+
+/** "12 of 30 lines recorded · 2 takes don't fit · 1 close to a cut", or "No lines in the script". ``off``: some take
+ *  doesn't fit its shot. */
+export function dialogueLine(c: DialogueCounts): { text: string; off: boolean } {
+  if (!c.lines) return { text: "No lines in the script", off: false };
+  const parts = [`${c.recorded} of ${c.lines} line${c.lines === 1 ? "" : "s"} recorded`];
+  if (c.takes_off) parts.push(`${c.takes_off} take${c.takes_off === 1 ? " doesn't" : "s don't"} fit`);
+  if (c.takes_near) parts.push(`${c.takes_near} close to a cut`);
+  return { text: parts.join(" · "), off: c.takes_off > 0 };
+}

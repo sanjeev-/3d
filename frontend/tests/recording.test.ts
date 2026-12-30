@@ -1,7 +1,7 @@
 // The recording sheet (src/recording.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { recordingSheet, type SheetLine } from "../src/recording.ts";
+import { dialogueLine, recordingSheet, voiceLine, type SheetLine } from "../src/recording.ts";
 
 const line = (o: Partial<SheetLine>): SheetLine => ({ scene_number: 1, heading: "INT. LOUNGE - NIGHT", element: 0, cue: "VIKTOR",
   extension: "", parenthetical: "", text: "", before: null, shot: null, takes: [], ...o });
@@ -44,4 +44,16 @@ test("all lines, the recorded ones marked; nothing left to record", () => {
   assert.ok(all.startsWith("Viktor · recording sheet\n4 lines, 1 already recorded\n"));
   assert.ok(all.includes("      MIRA: Which one?\n    VIKTOR  [recorded]\n    The red one.\n"));
   assert.ok(recordingSheet("Viktor", [lines[1]]).includes("Every line has a recorded take."));
+});
+
+test("the Characters list says each character's voice and lines recorded in a line", () => {
+  assert.equal(voiceLine(null, { ready: false, missing: ["a voice"] }), "No voice yet");
+  assert.equal(voiceLine({ kind: "converted" }, { ready: false, missing: ["a provider", "a recording"] }),
+               "Recorded and converted voice · needs a provider, a recording");
+  assert.equal(voiceLine({ kind: "synthetic" }, { ready: true, missing: [] }), "Synthetic voice · ready");
+  assert.deepEqual(dialogueLine({ lines: 30, recorded: 12, takes: 14, takes_off: 2, takes_near: 1 }),
+                   { text: "12 of 30 lines recorded · 2 takes don't fit · 1 close to a cut", off: true });
+  assert.deepEqual(dialogueLine({ lines: 1, recorded: 0, takes: 1, takes_off: 1, takes_near: 0 }),
+                   { text: "0 of 1 line recorded · 1 take doesn't fit", off: true });
+  assert.deepEqual(dialogueLine({ lines: 0, recorded: 0, takes: 0, takes_off: 0, takes_near: 0 }), { text: "No lines in the script", off: false });
 });
