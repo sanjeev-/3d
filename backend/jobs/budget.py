@@ -81,6 +81,18 @@ def month_start(now=None) -> dt.datetime:
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
 
+def pace(compute: float, start: dt.datetime, now: dt.datetime, budget: float) -> dict:
+    """Where the month is heading at the spend so far: this month's estimate over the days gone, carried to the month's
+    end. On the first day it's too early to say (``projected_usd`` None). ``over``: the pace passes the budget."""
+    import calendar
+    days = calendar.monthrange(start.year, start.month)[1]
+    gone = max(0.0, (now - start).total_seconds() / 86400)
+    last = (start + dt.timedelta(days=days - 1)).date()
+    projected = round(compute / gone * days, 2) if gone >= 1 else None
+    return {"projected_usd": projected, "days_gone": round(gone, 1), "days": days, "month_end": last.isoformat(),
+            "over": bool(budget) and projected is not None and projected > budget}
+
+
 def month(project, now=None) -> dict:
     from projects import settings as ps
     now = now or timezone.now()
@@ -110,4 +122,5 @@ def month(project, now=None) -> dict:
     return {"month": start.strftime("%Y-%m"), "since": start, "budget_usd": budget, "compute_usd": round(compute, 2),
             "gpu_hours": round(gpu_hours, 2), "plan_usd": float(round(plan, 2)), "jobs": len(jobs),
             "used": round(compute / budget, 3) if budget else 0.0, "over": bool(budget) and compute >= budget,
-            "rates": rates, "by_type": rows, "estimate": True}
+            "rates": rates, "by_type": rows, "estimate": True,
+            "pace": pace(round(compute, 2), start, timezone.localtime(now), budget)}
