@@ -42,14 +42,16 @@ def character_dialogue(project, slug: str) -> dict | None:
 def dialogue_counts(project, entries: list[dict], store, files: dict) -> dict[str, dict]:
     """For the Characters list, every character at once (one pass over the script, each shot's takes and sheet read
     once): {slug: {"lines", "recorded", "takes", "takes_off": takes that don't fit their shot (too long, past a cut),
-    "takes_near": takes close to a cut}}. Empty when no script is imported."""
+    "takes_near": takes close to a cut, "no_lip_sync": takes with no lip sync approved or on its way}}. Empty when no
+    script is imported."""
     out = {}
     for slug, d in _dialogue(project, entries, store, files, proposals=False).items():
         if not d["imported"]:
             return {}
         sev = [SEVERITY.get(t["fit"]["state"]) for t in d["takes"]]
         out[slug] = {"lines": d["counts"]["lines"], "recorded": d["counts"]["recorded"], "takes": len(d["takes"]),
-                     "takes_off": sev.count("warning"), "takes_near": sev.count("note")}
+                     "takes_off": sev.count("warning"), "takes_near": sev.count("note"),
+                     "no_lip_sync": sum(1 for t in d["takes"] if t["lip_sync"]["state"] in LIP_SYNC_TODO)}
     return out
 
 
@@ -200,8 +202,34 @@ def _dialogue(project, entries: list[dict], store, files: dict, proposals: bool 
                 sheet = sheet_of(shot)
                 out["takes"].append({"shot": shot, "item": t["item"], "name": t["name"], "start_frame": int(it.get("start_frame") or 1),
                                      "scene_number": l["scene_number"], "fit": fit(it, sheet, shot, e["name"]),
+                                     "applied": it.get("applied") or [], "transcribed": bool((it.get("transcript") or {}).get("words")),
                                      **({"start_proposal": propose_start(it, sheet), "reapply": needs_reapply(it)} if proposals else {})})
+    _lip_sync(project, [t for o in outs.values() for t in o["takes"]])
     return outs
+
+
+LIP_SYNC_TODO = ("none", "rejected", "conflict")       # a take with nothing approved or on its way
+
+
+def _lip_sync(project, takes: list[dict]) -> None:
+    """Each take's lip sync (``take["lip_sync"]``, replacing its ``applied`` list): {"state": "none" | "applying" (a
+    perf.apply job queued or running) | "pending" (applied, its change waiting for you) | "approved" | "rejected" |
+    "conflict", "start_frame": where it was last applied}, from its last application. One query for the changes, one
+    for the jobs, whatever the number of takes."""
+    from changes.models import ChangesetItem
+    from jobs.models import Job
+    if not takes:
+        return
+    jobs = [a["job"] for t in takes for a in t["applied"] if a.get("job")]
+    states = {ci.changeset.job_id: ci.state for ci in
+              ChangesetItem.objects.filter(changeset__job_id__in=jobs).select_related("changeset")} if jobs else {}
+    running = {((j.params or {}).get("shot"), (j.params or {}).get("item")) for j in
+               Job.objects.filter(project=project, type="perf.apply").exclude(status__in=list(Job.FINISHED))}
+    for t in takes:
+        last = t.pop("applied")[-1:] or [None]
+        a = last[0]
+        state = "applying" if (t["shot"], t["item"]) in running else (states.get(a["job"], "pending") if a else "none")
+        t["lip_sync"] = {"state": state, "start_frame": a.get("start_frame") if a else None}
 
 
 def dialogue_since(project, start, end) -> list[dict]:

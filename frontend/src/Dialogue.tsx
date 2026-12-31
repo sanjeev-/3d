@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "./api";
-import { recorded, recordingSheet } from "./recording";
+import { LIP_SYNC_TODO, lipSyncLine, recorded, recordingSheet, type LipSync } from "./recording";
 import { StartProposal, TakeFit, type PerfItem } from "./scene/Performance";
 
 /** How a take sits in its shot's frames (timing.py): only too_long, before_cut, past_cut and near_cut carry a message. */
@@ -25,7 +25,8 @@ type DialogueData = {
 /** Each recorded take once, against its shot's cuts, with the start frame Dolly proposes when it doesn't fit and, once
  *  moved, where its applied lip sync still sits (backend production.dialogue). */
 type TakeTiming = { shot: string; item: string; name: string; start_frame: number; scene_number: number;
-  fit: NonNullable<PerfItem["fit"]>; start_proposal: PerfItem["start_proposal"]; reapply: PerfItem["reapply"] };
+  fit: NonNullable<PerfItem["fit"]>; start_proposal: PerfItem["start_proposal"]; reapply: PerfItem["reapply"];
+  transcribed?: boolean; lip_sync?: LipSync };
 const KIND: Record<string, string> = { synthetic: "synthetic", recorded: "recorded", converted: "recorded and converted" };
 
 /** Every line the script gives the character, in script order: the shot it falls in, the voice it would use, and any
@@ -102,9 +103,10 @@ export default function Dialogue({ slug, item }: { slug: string; item: string })
  *  endpoint: a revision of the shot's performance; refused when the proposal changed). Where a line sits is yours. */
 function Takes({ slug, item, takes }: { slug: string; item: string; takes: TakeTiming[] }) {
   const off = takes.filter((t) => t.fit.message && t.fit.state !== "near_cut").length;
+  const unsynced = takes.filter((t) => t.lip_sync && LIP_SYNC_TODO.includes(t.lip_sync.state)).length;
   return (
     <div className="dialogue-takes">
-      <span className="label">TAKES IN THEIR SHOTS · {takes.length}{off ? ` · ${off} don't fit` : ""}</span>
+      <span className="label">TAKES IN THEIR SHOTS · {takes.length}{off ? ` · ${off} don't fit` : ""}{unsynced ? ` · ${unsynced} not lip synced` : ""}</span>
       {takes.map((t) => (
         <div key={`${t.shot}/${t.item}`} className="dialogue-take">
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
@@ -114,6 +116,13 @@ function Takes({ slug, item, takes }: { slug: string; item: string; takes: TakeT
           </div>
           {t.fit.speech && t.fit.shot_seconds != null ? <TakeFit fit={t.fit} />
             : <span className="muted" style={{ fontSize: 12 }}>{t.fit.state === "no_sheet" ? `${t.shot} isn't timed yet (no Scene sheet)` : "Not transcribed yet"}</span>}
+          {t.lip_sync && (() => {
+            const l = lipSyncLine(t.lip_sync, t.transcribed ?? true);
+            return <p className={`dialogue-lipsync${l.todo ? " todo" : ""}`}>
+              <span className={`dot${l.todo ? "" : t.lip_sync.state === "approved" ? " ink" : " pencil"}`} aria-hidden />{l.text}
+              {l.todo && (t.transcribed ?? true) && <>{" · "}<Link to={`../../scenes/${t.shot}`} relative="path">Lip sync it in {t.shot}</Link></>}
+              {t.lip_sync.state === "pending" && <>{" · "}<Link to={`../../scenes/${t.shot}`} relative="path">Decide in {t.shot}</Link></>}</p>;
+          })()}
           {t.start_proposal && <StartProposal slug={slug} shot={t.shot} i={{ id: t.item }} p={t.start_proposal} refresh={[["dialogue", slug, item]]} />}
           {t.reapply && <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>
             Now starts at frame {t.reapply.start_frame}; its lip sync is still at frame {t.reapply.applied} in the shot.{" "}

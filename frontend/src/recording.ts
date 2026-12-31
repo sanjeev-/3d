@@ -55,16 +55,37 @@ export function voiceLine(voice: { kind: string } | null | undefined, status: { 
 }
 
 /** The Characters list's counts for one character (backend ``production.dialogue.dialogue_counts``). */
-export type DialogueCounts = { lines: number; recorded: number; takes: number; takes_off: number; takes_near: number };
+export type DialogueCounts = { lines: number; recorded: number; takes: number; takes_off: number; takes_near: number;
+  /** Takes with no lip sync approved or on its way (none yet, rejected, conflict). */
+  no_lip_sync?: number };
 
-/** "12 of 30 lines recorded · 2 takes don't fit · 1 close to a cut", or "No lines in the script". ``off``: some take
- *  doesn't fit its shot. */
+/** "12 of 30 lines recorded · 2 takes don't fit · 1 close to a cut · 3 not lip synced", or "No lines in the script".
+ *  ``off``: some take doesn't fit its shot. */
 export function dialogueLine(c: DialogueCounts): { text: string; off: boolean } {
   if (!c.lines) return { text: "No lines in the script", off: false };
   const parts = [`${c.recorded} of ${c.lines} line${c.lines === 1 ? "" : "s"} recorded`];
   if (c.takes_off) parts.push(`${c.takes_off} take${c.takes_off === 1 ? " doesn't" : "s don't"} fit`);
   if (c.takes_near) parts.push(`${c.takes_near} close to a cut`);
+  if (c.no_lip_sync) parts.push(`${c.no_lip_sync} not lip synced`);
   return { text: parts.join(" · "), off: c.takes_off > 0 };
+}
+
+/** A take's lip sync, from its last application (backend production.dialogue._lip_sync). */
+export type LipSync = { state: "none" | "applying" | "pending" | "approved" | "rejected" | "conflict"; start_frame: number | null };
+export const LIP_SYNC_TODO: LipSync["state"][] = ["none", "rejected", "conflict"];
+
+/** "Lip synced at frame 1010" / "Lip sync at frame 1010, waiting for you" / "No lip sync yet" ...; ``todo``: nothing
+ *  approved or on its way, so the take needs lip syncing in its shot (``transcribed``: it can be, once transcribed). */
+export function lipSyncLine(l: LipSync, transcribed = true): { text: string; todo: boolean } {
+  const at = l.start_frame != null ? ` at frame ${l.start_frame}` : "";
+  switch (l.state) {
+    case "approved": return { text: `Lip synced${at}`, todo: false };
+    case "pending": return { text: `Lip sync${at}, waiting for you`, todo: false };
+    case "applying": return { text: "Lip syncing…", todo: false };
+    case "rejected": return { text: `Lip sync${at} rejected`, todo: true };
+    case "conflict": return { text: `Lip sync${at} conflicted with a newer version of the shot`, todo: true };
+    default: return { text: transcribed ? "No lip sync yet" : "No lip sync yet: it needs its transcript first", todo: true };
+  }
 }
 
 /** What changed: one character's takes added in the window (backend production.dialogue.dialogue_since). */

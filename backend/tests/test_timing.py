@@ -224,8 +224,8 @@ def test_the_characters_list_counts_each_characters_lines_once(setup, store, mon
     got = items()
     assert reads == ["sh010"]                                            # once for the whole list, not per character
     v, m = got["viktor"], got["mira"]
-    assert v["dialogue"] == {"lines": 4, "recorded": 1, "takes": 2, "takes_off": 1, "takes_near": 1}
-    assert m["dialogue"] == {"lines": 1, "recorded": 1, "takes": 1, "takes_off": 0, "takes_near": 0}
+    assert v["dialogue"] == {"lines": 4, "recorded": 1, "takes": 2, "takes_off": 1, "takes_near": 1, "no_lip_sync": 2}
+    assert m["dialogue"] == {"lines": 1, "recorded": 1, "takes": 1, "takes_off": 0, "takes_near": 0, "no_lip_sync": 1}
     assert v["voice"]["kind"] == "synthetic" and v["voice_status"]["missing"] == ["a provider", "a voice id"]
     assert m["voice"] is None and m["voice_status"] == {"ready": False, "missing": ["a voice"]}
     # the same numbers as each character's own Dialogue panel
@@ -266,3 +266,42 @@ def test_the_board_says_how_many_of_each_shots_lines_are_recorded(setup, store, 
     # a shot with no dialogue says nothing
     Shot.objects.filter(slug="sh010").update(start=0, end=1)
     assert {s["slug"]: s for s in c.get("/api/projects/poc/board/").json()["shots"]}["sh010"]["dialogue"] is None
+
+
+def test_each_takes_lip_sync_on_the_dialogue_panel_and_the_list(setup, store):
+    """Each take's lip sync from its last application: none, applying (a job running), waiting for you, approved,
+    rejected; the Characters list counts the takes with none approved or on its way."""
+    from changes.models import Changeset, ChangesetItem
+    from jobs.models import Job
+    c, p, u = setup
+    imp = record_import(p, script(), revision=p.head_revision, origin="test", user=u)
+    sc1 = imp.scenes.order_by("order").first()
+    Shot.objects.create(project=p, scene_id=sc1.dolly_id, order=0, slug="sh010", start=0, end=10, text_hash="x")
+
+    def applied_job(state, status="done"):
+        j = Job.objects.create(project=p, type="perf.apply", target="scenes/sh010", status=status)
+        cs = Changeset.objects.create(project=p, job=j, target="scenes/sh010")
+        ChangesetItem.objects.create(changeset=cs, path="scenes/sh010/sh010.blend", old_hash="a", new_hash="b", state=state)
+        return {"job": j.id, "start_frame": 1010, "frames": 48}
+
+    rejected, approved = applied_job("rejected"), applied_job("approved")
+    takes = {
+        "none": dict(take([(0.5, 1.0)]), id="t1"),
+        "approved": dict(take([(0.5, 1.0)], applied=[rejected, approved]), id="t2"),     # the last application counts
+        "rejected": dict(take([(0.5, 1.0)], applied=[rejected]), id="t3"),
+        "pending": dict(take([(0.5, 1.0)], applied=[applied_job("pending")]), id="t4"),
+        "applying": dict(take([(0.5, 1.0)], applied=[approved]), id="t5"),               # applied again: a job running
+    }
+    for i, t in enumerate(takes.values()):
+        t["name"] = f"{t['id']}.wav"
+        t["transcript"]["lines"] = [{"element": 4, "speaker": "VIKTOR", "text": "", "start": 0.5, "end": 1.0, "matched": 0.9}] if i == 0 else []
+    Job.objects.create(project=p, type="perf.apply", target="scenes/sh010", status="running", params={"shot": "sh010", "item": "t5"})
+    files = dict(files_at(p), **{"characters/viktor/character.json": store.put_bytes(json.dumps({"name": "Viktor"}).encode()),
+                                 "scenes/sh010/performance.json": store.put_bytes(json.dumps({"items": list(takes.values())}).encode())})
+    commit(p, files, "takes", "t", p.head_revision, store=store)
+    got = {t["item"]: t["lip_sync"] for t in c.get("/api/projects/poc/characters/viktor/dialogue/").json()["takes"]}
+    assert got == {"t1": {"state": "none", "start_frame": None}, "t2": {"state": "approved", "start_frame": 1010},
+                   "t3": {"state": "rejected", "start_frame": 1010}, "t4": {"state": "pending", "start_frame": 1010},
+                   "t5": {"state": "applying", "start_frame": 1010}}
+    v = next(i for i in c.get("/api/projects/poc/characters/").json()["items"] if i["slug"] == "viktor")
+    assert v["dialogue"]["takes"] == 5 and v["dialogue"]["no_lip_sync"] == 2           # none and rejected

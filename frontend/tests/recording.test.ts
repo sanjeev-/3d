@@ -1,7 +1,7 @@
 // The recording sheet (src/recording.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dialogueLine, dialogueSinceLine, recordingSheet, voiceLine, type SheetLine } from "../src/recording.ts";
+import { dialogueLine, dialogueSinceLine, lipSyncLine, recordingSheet, voiceLine, type SheetLine } from "../src/recording.ts";
 
 const line = (o: Partial<SheetLine>): SheetLine => ({ scene_number: 1, heading: "INT. LOUNGE - NIGHT", element: 0, cue: "VIKTOR",
   extension: "", parenthetical: "", text: "", before: null, shot: null, takes: [], ...o });
@@ -85,4 +85,16 @@ test("What changed says each character's takes and how many more lines are recor
   assert.equal(dialogueSinceLine({ ...v, recorded: null, lines: null }).sub, "the script isn't imported, so no lines to count");
   const ghost = dialogueSinceLine({ ...v, character: { slug: null, name: "Ghost" }, recorded: null, lines: null, recorded_before: null });
   assert.deepEqual([ghost.sub, ghost.to], ["not a character in this project", "../scenes/sh010"]);
+});
+
+test("each take's lip sync in a line, and the list counts the takes still to lip sync", () => {
+  assert.deepEqual(lipSyncLine({ state: "approved", start_frame: 1010 }), { text: "Lip synced at frame 1010", todo: false });
+  assert.deepEqual(lipSyncLine({ state: "pending", start_frame: 1010 }), { text: "Lip sync at frame 1010, waiting for you", todo: false });
+  assert.deepEqual(lipSyncLine({ state: "applying", start_frame: 1010 }), { text: "Lip syncing…", todo: false });
+  assert.deepEqual(lipSyncLine({ state: "rejected", start_frame: 1010 }), { text: "Lip sync at frame 1010 rejected", todo: true });
+  assert.equal(lipSyncLine({ state: "conflict", start_frame: 1 }).todo, true);
+  assert.deepEqual(lipSyncLine({ state: "none", start_frame: null }), { text: "No lip sync yet", todo: true });
+  assert.equal(lipSyncLine({ state: "none", start_frame: null }, false).text, "No lip sync yet: it needs its transcript first");
+  assert.equal(dialogueLine({ lines: 30, recorded: 12, takes: 14, takes_off: 0, takes_near: 0, no_lip_sync: 3 }).text,
+               "12 of 30 lines recorded · 3 not lip synced");
 });

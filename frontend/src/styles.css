@@ -377,6 +377,9 @@ a.changes-body:hover .changes-main { text-decoration: underline; text-decoration
 @media (max-width: 720px) { .dialogue-line { grid-template-columns: 1fr; } .dialogue-meta { justify-content: flex-start; } }
 .dialogue-takes { margin: 4px 0 16px; display: grid; gap: 0; }
 .dialogue-take { padding: 10px 0; border-top: var(--hairline); font-size: 14px; max-width: 720px; }
+.dialogue-lipsync { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 6px 0 0; font-size: 12px; color: var(--lead); }
+.dialogue-lipsync.todo { color: var(--ink); }
+.dialogue-lipsync .dot { width: 6px; height: 6px; }
 /* shot notes and approval (scene workspace), and their flags on the Board */
 .shot-notes { padding: 12px 16px; margin-bottom: 20px; }
 .shot-notes-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
