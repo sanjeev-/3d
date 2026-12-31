@@ -55,12 +55,6 @@ this way is invisible to the owner.
    `motion_check.py` samples the head's yaw even when the character has no ARKit eye keys, so the locked-head check
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
-5. **What changed: dialogue recorded.** *(Suggested 2026-12-30; no Modal needed.)* VISION.md's voices and "what
-   changed since yesterday". Takes added to shots in the window (from the revisions' `performance.json` before and
-   after), by character: "Viktor: 3 takes in sh010, sc01_sh020 · 5 more lines recorded (12 of 30)", linking to the
-   character's Dialogue panel. Verify: backend test (two revisions in the window, one before it), `tsc`, `vite build`,
-   checked in the browser.
-
 ## Not overnight (needs the Mac or a decision)
 
 - Content work that should land in the project as proposals (agent fix passes, realism reviews of real renders,
@@ -78,6 +72,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-31 · `224c62a` · **What changed: dialogue recorded.** Takes added to shots in the window, by character ("Viktor: 3 takes in sh010, sc01_sh020 · 5 more lines recorded (12 of 30)"), from the revisions' `performance.json` before and after, linking to the Dialogue panel; a take with no character in the project links to its shot. Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-31 · `dbad1b3` · **Characters list: each character's review at a glance.** Each card with a .blend shows whether it's approved, this version's verdict (else the last review's) and its walk's motion issues against the previous version, linking to its Review page; one query for the whole list (`production.review.statuses`, which Style now uses too). Backend test; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-31 · `3ee88f8` · **Review page: an AI issue takes you to what it names.** Each issue's "where" is a link when it names one of the review's renders: a turntable angle or an expression opens that still under the issue; a frame, still, time or share of the walk, the talking close-up or a motion test switches to that video and pauses there. Anything else stays text. Node test; checked in the browser. No deploy needed (frontend only).
 - 2026-12-30 · `a6d5dd8` · **Board: one character's shots** (added and built the same night). A character filter (`?character=viktor`): only the shots they're in or speak in, each card with their own lines recorded and only the continuity issues that name them, with a line totalling their shots and lines. Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
