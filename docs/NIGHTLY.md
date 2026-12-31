@@ -26,7 +26,7 @@ this way is invisible to the owner.
 
 ## Ready (top first)
 
-1. **Motion check: stiff joints.** *(2026-12-27 to 2026-12-30: Modal still over its spend limit.)* *Built 2026-12-25 on branch `nightly/2026-12-25-stiff-joints` (core and frontend
+1. **Motion check: stiff joints.** *(2026-12-27 to 2026-12-31: Modal still over its spend limit. 2026-12-31: main merged into the branch; core, backend and frontend checks pass.)* *Built 2026-12-25 on branch `nightly/2026-12-25-stiff-joints` (core and frontend
    tests pass); Modal was over its spend limit, so it still needs the Modal checks below, then merge (tune
    `stiff_deg` if the real base walk's spine or elbows flag).* VISION.md's realism bar ("no stiff joints") and milestone 2. A limb that stays
    frozen while the body moves (an arm that doesn't swing in a walk, a spine or neck locked through a turn) reads as a
@@ -35,7 +35,7 @@ this way is invisible to the owner.
    more than ~1 s while the body does ("left arm doesn't swing, frames 20–68"), report only, shown wherever the check
    is. Verify: core tests; on Modal the base walk and the turn and talk tests (none expected) and the walk with one
    arm's keys removed by a `::script` (flagged).
-2. **Body capture: keep the hands out of the body.** *Built 2026-12-25 on branch `nightly/2026-12-25-hands-off-body`
+2. **Body capture: keep the hands out of the body.** *(2026-12-31: main merged into the branch; core, backend and frontend checks pass.)* *Built 2026-12-25 on branch `nightly/2026-12-25-hands-off-body`
    (core, backend and frontend tests pass; Tune before Apply has the option); still needs the Modal check below,
    then merge.* VISION.md's realism bar and "body mocap must become keyframes on
    the rig". A performer whose proportions differ from the rig's puts a hand on their belly and the rig's hand goes
