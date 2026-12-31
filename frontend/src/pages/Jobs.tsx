@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { api, type Job, type JobStatus } from "../api";
+import { jobCost, jobMachine } from "../cost";
 import { LoopRow } from "../doodles";
 import { ago, clock, duration, stamp } from "../time";
 import Review from "../Review";
@@ -62,7 +63,7 @@ export default function Jobs() {
         </div>
         {jobs.data?.length === 0 && <p className="muted">No jobs yet. Agent tasks, renders and imports will appear here.</p>}
         <table className="table">
-          <thead><tr><th>Status</th><th>Job</th><th>Started</th><th>Last update</th><th>Progress</th><th>Duration</th><th /></tr></thead>
+          <thead><tr><th>Status</th><th>Job</th><th>Started</th><th>Last update</th><th>Progress</th><th>Duration</th><th title="Estimated Modal spend">Cost</th><th /></tr></thead>
           <tbody>
             {jobs.data?.map((j) => {
               const open = !["done", "failed", "cancelled"].includes(j.status);
@@ -76,6 +77,7 @@ export default function Jobs() {
                   <td><div style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis" }}>{j.last_message || "—"}</div><div className="mono" title={stamp(last)}>{ago(last, now)}</div></td>
                   <td>{j.progress != null ? <div className="bar"><i style={{ width: `${Math.round(j.progress * 100)}%` }} /></div> : <span className="muted">—</span>}</td>
                   <td className="mono">{duration(j.started, j.finished, now)}</td>
+                  <td className="mono" title={jobMachine(j.compute)}>{jobCost(j.compute)}</td>
                   <td style={{ textAlign: "right" }} onClick={(e) => e.stopPropagation()}>
                     {open
                       ? <button className="btn btn-text" disabled={j.cancel_requested} onClick={() => act.mutate({ id: j.id, what: "cancel" })}>Cancel</button>
@@ -100,6 +102,8 @@ export default function Jobs() {
           {detail.data.provider && <p className="mono">agent: {detail.data.provider === "claude_code" ? "Claude Code" : detail.data.provider === "codex" ? "Codex" : detail.data.provider}
             {typeof detail.data.result?.model === "string" ? ` · ${detail.data.result.model as string}` : ""}
             {detail.data.params?.control === "computer_use" ? " · computer use" : ""}</p>}
+          {detail.data.compute && detail.data.compute.minutes > 0 &&
+            <p className="mono">Modal {jobCost(detail.data.compute)} · {jobMachine(detail.data.compute)}</p>}
           {Number(detail.data.cost_usd) > 0 && <p className="mono">model cost ${Number(detail.data.cost_usd).toFixed(2)}</p>}
           {Number(detail.data.result?.input_tokens) > 0 && Number(detail.data.cost_usd) === 0 &&
             <p className="mono">{Number(detail.data.result.input_tokens).toLocaleString()} input · {Number(detail.data.result.output_tokens).toLocaleString()} output tokens</p>}

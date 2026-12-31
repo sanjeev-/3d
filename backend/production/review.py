@@ -9,6 +9,7 @@ from dolly_core.config import store_from_env
 from projects.revisions import commit, files_at
 
 from .models import Review
+from .motion_changes import current_walk, motion_numbers, round_motion, run_motion
 
 
 def blend_of(target: str) -> str:
@@ -30,6 +31,15 @@ def refs_for(files: dict, target: str) -> list[str]:
     own = f"{target}/refs/" if target.startswith("characters/") else None
     imgs = lambda prefix: [h for p, h in sorted(files.items()) if p.startswith(prefix) and p.lower().endswith((".png", ".jpg", ".jpeg"))]
     return (imgs(own) if own else []) + imgs("style/refs/")
+
+
+def refs_listed(files: dict, target: str) -> list[dict]:
+    """refs_for with where each image is from, for the Review page: {path, hash, name, own (the character's own)}."""
+    own = f"{target}/refs/" if target.startswith("characters/") else None
+    ok = lambda p: p.lower().endswith((".png", ".jpg", ".jpeg"))
+    rows = [(p, h, True) for p, h in sorted(files.items()) if own and p.startswith(own) and ok(p)]
+    rows += [(p, h, False) for p, h in sorted(files.items()) if p.startswith("style/refs/") and ok(p)]
+    return [{"path": p, "hash": h, "name": p.rsplit("/", 1)[1], "own": o} for p, h, o in rows]
 
 
 def name_of(target: str) -> str:
@@ -107,17 +117,27 @@ def compare(review: Review) -> dict:
 def _versions(project, target):
     """Reviews that count as versions of the file: the project's own versions, plus proposed versions only once
     their change was approved (a rejected proposal never became a version)."""
-    qs = Review.objects.filter(project=project, target=target).select_related("item").order_by("created", "id")
-    return [r for r in qs if r.item is None or r.item.state == "approved"]
+    return _versions_of(project, [target]).get(target, [])
 
 
-def previous_review(review: Review) -> Review | None:
+def _versions_of(project, targets) -> dict[str, list[Review]]:
+    """_versions for several targets in one query, by target (oldest first)."""
+    qs = (Review.objects.filter(project=project, target__in=list(targets)).select_related("item", "fix_of")
+          .order_by("created", "id"))
+    out: dict[str, list[Review]] = {}
+    for r in qs:
+        if r.item is None or r.item.state == "approved":
+            out.setdefault(r.target, []).append(r)
+    return out
+
+
+def previous_review(review: Review, versions: list[Review] | None = None) -> Review | None:
     """The review to compare issues with: the one a proposed version was asked to fix, else the latest finished review
-    of the version before this one."""
+    of the version before this one. ``versions``: the target's _versions, when already read."""
     if review.fix_of_id and (review.fix_of.ai or {}).get("verdict"):
         return review.fix_of
     prev = None
-    for r in _versions(review.project, review.target):
+    for r in versions if versions is not None else _versions(review.project, review.target):
         if (r.created, r.id) >= (review.created, review.id):
             break
         if r.blend_hash != review.blend_hash and (r.ai or {}).get("verdict"):
@@ -153,30 +173,43 @@ def history(project, target, current: str | None) -> list[dict]:
             by_hash.pop(r.blend_hash, None)              # re-insert so order follows the version's latest review
             by_hash[r.blend_hash] = r
     return [{"review": r.id, "blend_hash": h, "created": r.created, "verdict": r.ai.get("verdict"),
-             "scores": r.ai.get("scores") or {}, "approved": bool(r.approved_at), "current": h == current}
+             "scores": r.ai.get("scores") or {}, "approved": bool(r.approved_at), "current": h == current,
+             "motion": motion_numbers(r)}
             for h, r in sorted(by_hash.items(), key=lambda kv: (kv[1].created, kv[1].id))]
 
 
 def status_of(project, target, current: str | None, approved_hash: str | None = None) -> dict:
-    """For a list (Style's base models): the latest verdict, whether the current version has been reviewed, and
-    whether it's the approved look."""
-    done = [r for r in _versions(project, target) if (r.ai or {}).get("verdict")]
-    latest = done[-1] if done else None
-    cur = next((r for r in reversed(done) if r.blend_hash == current), None)
-    return {"latest_verdict": latest.ai["verdict"] if latest else None, "latest_review": latest.id if latest else None,
-            "current_verdict": cur.ai["verdict"] if cur else None, "reviewed_current": cur is not None,
-            "approved_current": bool(current) and current == approved_hash, "reviews": len(done),
-            "waiting": _waiting(project, target)}
+    """For a list (Style's base models, the Characters list): the latest verdict, whether the current version has
+    been reviewed, and whether it's the approved look."""
+    return statuses(project, {target: (current, approved_hash)})[target]
 
 
-def _waiting(project, target) -> dict | None:
-    """The newest version waiting for approval (production.latest's Latest), in brief, for the Style card."""
+def statuses(project, wanted: dict[str, tuple[str | None, str | None]]) -> dict[str, dict]:
+    """status_of for every target of a list at once: {target: (current hash, approved hash)} -> {target: status}, from
+    one query for the reviews and one for the versions waiting, whatever the list's length."""
     from changes.models import ChangesetItem
-    it = (ChangesetItem.objects.filter(changeset__project=project, path=blend_of(target), state=ChangesetItem.State.PENDING)
-          .select_related("changeset").order_by("-id").first())
-    if it is None:
-        return None
-    return {"created": it.changeset.created, "summary": (it.summary or it.changeset.summary).split("\n")[0][:140]}
+    versions = _versions_of(project, wanted)
+    waiting: dict[str, ChangesetItem] = {}
+    paths = {blend_of(t): t for t in wanted}
+    for it in (ChangesetItem.objects.filter(changeset__project=project, path__in=list(paths), state=ChangesetItem.State.PENDING)
+               .select_related("changeset").order_by("-id")):
+        waiting.setdefault(paths[it.path], it)
+    out = {}
+    for target, (current, approved_hash) in wanted.items():
+        vs = versions.get(target, [])
+        done = [r for r in vs if (r.ai or {}).get("verdict")]
+        latest = done[-1] if done else None
+        cur = next((r for r in reversed(done) if r.blend_hash == current), None)
+        w = waiting.get(target)
+        out[target] = {
+            "latest_verdict": latest.ai["verdict"] if latest else None, "latest_review": latest.id if latest else None,
+            "current_verdict": cur.ai["verdict"] if cur else None, "current_review": cur.id if cur else None,
+            "reviewed_current": cur is not None, "approved_current": bool(current) and current == approved_hash,
+            "reviews": len(done),
+            # the newest version waiting for approval (production.latest's Latest), in brief
+            "waiting": {"created": w.changeset.created, "summary": (w.summary or w.changeset.summary).split("\n")[0][:140]} if w else None,
+            "walk_motion": current_walk(project, target, current, vs)}
+    return out
 
 
 def on_ai_done(job, data: dict) -> None:
@@ -234,20 +267,59 @@ def on_round_proposal(job, items, data: dict) -> None:
                               ai=rnd["review"])
 
 
+def focus_score(scores: dict | None, focus: list[str]) -> float | None:
+    """The mean of a review's scores over the run's focus (every aspect when there's no focus), as the Review page
+    shows it; None when none of them was scored."""
+    scores = scores or {}
+    v = [x for x in (scores.get(a) for a in (focus or list(scores))) if isinstance(x, (int, float))]
+    return round(sum(v) / len(v), 2) if v else None
+
+
+def rounds_brief(job, files: dict | None = None) -> dict:
+    """A fix-round run in brief, for What changed and Waiting for you: why it stopped, how many rounds it made, its
+    best round's focus score against the review it started from (with its change item, and ``stale`` when the file
+    changed since the round was made from it), and its motion check from start to last round (``run_motion``)."""
+    p, res = job.params or {}, job.result or {}
+    focus = p.get("focus") or []
+    revs = list(Review.objects.filter(item__changeset__job=job).select_related("item").order_by("created", "id"))
+    start = Review.objects.filter(project=job.project, pk=p.get("review")).first() if p.get("review") else None
+    scored = [(n, s, r) for n, r in enumerate(revs, 1) if (s := focus_score((r.ai or {}).get("scores"), focus)) is not None]
+    best = max(scored, key=lambda x: (x[1], -x[0]), default=None)         # the highest; the earliest of equals
+    return {"rounds": len(revs), "focus": focus, "stopped": res.get("stopped"), "stopped_text": res.get("stopped_text"),
+            "start_score": focus_score((start.ai or {}).get("scores"), focus) if start else None,
+            "best": {"round": best[0], "score": best[1], "review": best[2].id, "state": best[2].item.state,
+                     "item": best[2].item_id, "path": best[2].item.path,
+                     "stale": best[2].item.state == "pending"
+                              and (files if files is not None else files_at(job.project)).get(best[2].item.path, "") != best[2].item.old_hash}
+                    if best else None,
+            "pending": sum(r.item.state == "pending" for r in revs),
+            "review": start.id if start else None, "target": start.target if start else job.target.removesuffix(".blend"),
+            "motion": run_motion(start, revs)}
+
+
 def rounds_of(project, target) -> list[dict]:
     """The fix-round jobs on a target, newest first: progress while they run, and each round's change and review."""
     from jobs.models import Job
-    out = []
+    out, current = [], None
     for j in Job.objects.filter(project=project, type="character.rounds", target=target).order_by("-created")[:5]:
         p, res = j.params or {}, j.result or {}
         rows = []
-        for r in Review.objects.filter(item__changeset__job=j).select_related("item").order_by("created", "id"):
-            rows.append({"review": r.id, "item": r.item_id, "state": r.item.state, "verdict": (r.ai or {}).get("verdict"),
-                         "scores": (r.ai or {}).get("scores") or {}, "summary": r.item.summary})
+        revs = list(Review.objects.filter(item__changeset__job=j).select_related("item", "fix_of").order_by("created", "id"))
+        if revs and current is None:
+            current = files_at(project)
+        start = Review.objects.filter(project=project, pk=p.get("review")).first() if p.get("review") else None
+        for r in revs:
+            # stale: still pending, but the file changed since the round was made from it, so approving it would conflict
+            stale = r.item.state == "pending" and current.get(r.item.path, "") != r.item.old_hash
+            rows.append({"review": r.id, "item": r.item_id, "state": r.item.state, "path": r.item.path, "stale": stale,
+                         "verdict": (r.ai or {}).get("verdict"),
+                         "scores": (r.ai or {}).get("scores") or {}, "summary": r.item.summary,
+                         "motion": round_motion(r, r.fix_of or start)})
         out.append({"job": j.id, "status": j.status, "message": j.last_message, "progress": j.progress, "created": j.created,
                     "review": p.get("review"), "focus": p.get("focus") or [], "cap": p.get("cap") or {},
                     "stopped": res.get("stopped"), "stopped_text": res.get("stopped_text"), "error": j.error,
                     "cost_usd": float(j.cost_usd) if j.cost_usd is not None else None, "rounds": rows,
+                    "motion": run_motion(start, revs),
                     "control": p.get("control") or "scripts",
                     "campaign": ({"run": len((p["campaign"].get("history") or [])) + 1, "target": p["campaign"].get("target"),
                                   "ended": p["campaign"].get("ended"), "next": p["campaign"].get("next")}

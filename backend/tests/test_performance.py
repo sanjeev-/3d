@@ -41,6 +41,8 @@ def test_audio_upload_transcribes_then_lipsync_is_a_reviewed_change(setup, spawn
     apply_event(ev(job, 1, "done", words=[{"text": "Leave", "start": 0.1, "end": 0.4}], lines=[], duration=0.4))
     d = c.get("/api/projects/poc/shots/sh010/performance/").json()
     assert d["items"][0]["transcript"]["words"][0]["text"] == "Leave"
+    # how it sits in the shot (frames 1–100 at 24 fps): its one word at 1.725–2.025 s, clear of both cuts
+    assert d["items"][0]["fit"] == {"state": "fits", "message": None, "speech": [1.725, 2.025], "shot_seconds": 4.167}
     r = c.post(f"/api/projects/poc/shots/sh010/performance/{it['id']}/apply/", {}, format="json")
     assert r.status_code == 201, r.json()
     call = spawned[-1]

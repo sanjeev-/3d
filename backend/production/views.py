@@ -80,6 +80,13 @@ def collection(request, slug, area):
                         request.user, store)
         return Response({"slug": new_slug, "revision": rev}, status=status.HTTP_201_CREATED)
     entries = _entries(p, kind, store)
+    if kind == "character":                            # each character's review at a glance, for the whole list at once
+        from .review import blend_of, statuses
+        wanted = {f"characters/{e['slug']}": (e["blend_hash"], ((e["spec"].get("approved_look") or {}).get("hash")))
+                  for e in entries if e["blend"] == blend_of(f"characters/{e['slug']}")}
+        got = statuses(p, wanted)
+        for e in entries:
+            e["review"] = got.get(f"characters/{e['slug']}")
     imp = current_import(p)
     script = {"imported": bool(imp), "source": imp.source if imp else None}
     if imp:
@@ -92,6 +99,11 @@ def collection(request, slug, area):
         for e in entries:
             e["in_script"] = m["matched"].get(e["slug"])
         script["missing"] = m["missing"]
+        if kind == "character":                        # each character's lines recorded, from one pass over the script
+            from .dialogue import dialogue_counts
+            counts = dialogue_counts(p, entries, store, files_at(p) if p.head_revision else {})
+            for e in entries:
+                e["dialogue"] = counts.get(e["slug"])
         dismissed = {d.key: d for d in DismissedProposal.objects.filter(project=p, kind=kind)}
         props = proposals_for(kind, entries, payload)
         script["proposals"] = [x for x in props if x["key"] not in dismissed]
@@ -246,6 +258,14 @@ def dialogue(request, slug, item):
     if d is None:
         return Response(status=status.HTTP_404_NOT_FOUND)
     return Response(d)
+
+
+@api_view(["GET"])
+def scene_dialogue(request, slug, scene_id):
+    """Every line in a script scene, whoever speaks it, with its shot and takes: the scene's recording sheet."""
+    from .dialogue import scene_dialogue as lines_of
+    p = project_for(request, slug)
+    return Response(lines_of(p, _script_scene_or_404(p, scene_id)))
 
 
 # ---------- character voices (dolly_core.voices) ----------
@@ -613,16 +633,27 @@ def _script_scene_or_404(p, scene_id):
 @api_view(["GET", "PUT"])
 def scene_shots(request, slug, scene_id):
     """GET: the scene's script lines and its shot list. PUT {"shots": [{start, end, title, size, characters,
-    description, slug?}], "approve": bool}: replace the breakdown (shots with files keep their slug)."""
-    from .shots import cast_of, elements_of, save_breakdown, shot_dict
+    description, slug?}], "approve": bool}: replace the breakdown (shots with files keep their slug). PUT {"approve":
+    true, "as_proposed": version}: approve the list as it stands (What changed's Waiting for you), refused (409) when
+    it changed since that ``version`` was read."""
+    from .shots import approve_as_proposed, breakdown_version, cast_of, elements_of, save_breakdown, shot_dict
     p = project_for(request, slug)
     sc = _script_scene_or_404(p, scene_id)
-    if request.method == "PUT":
+    if request.method == "PUT" and "as_proposed" in request.data:
+        if not request.data.get("approve"):
+            return Response({"detail": "as_proposed only approves: send approve: true."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            approve_as_proposed(p, sc, str(request.data.get("as_proposed") or ""), user=request.user)
+        except LookupError as err:
+            return Response({"detail": str(err)}, status=status.HTTP_409_CONFLICT)
+        except ValueError as err:
+            return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+    elif request.method == "PUT":
         shots = request.data.get("shots")
         if not isinstance(shots, list):
             return Response({"detail": "shots must be a list"}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            save_breakdown(p, sc, shots, approve=bool(request.data.get("approve")))
+            save_breakdown(p, sc, shots, approve=bool(request.data.get("approve")), user=request.user)
         except (ValueError, TypeError, KeyError) as err:
             return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
     els = elements_of(sc)
@@ -630,7 +661,7 @@ def scene_shots(request, slug, scene_id):
     entries = {e["slug"]: e for e in _scene_entries(p, store_from_env())[0]}
     return Response({"id": str(sc.dolly_id), "order": sc.order, "heading": sc.heading, "elements": els, "cast": cast_of(els),
                      "shots": [shot_dict(p, sc, x, els, files, entries) for x in Shot.objects.filter(project=p, scene_id=sc.dolly_id)],
-                     "breaking_down": str(sc.dolly_id) in running_breakdowns(p)})
+                     "breaking_down": str(sc.dolly_id) in running_breakdowns(p), "version": breakdown_version(p, sc)})
 
 
 @api_view(["POST"])
@@ -678,7 +709,7 @@ def _style_payload(p, store):
     files = files_at(p) if p.head_revision else {}
     d = read(p, store, files)
     hashes = [b["hash"] for b in d["base_models"]]
-    from .review import status_of
+    from .review import statuses
     import json as _json
     approved = (_json.loads(store.get_bytes(files["style/style.json"])).get("approved_bases") or {}) if "style/style.json" in files else {}
     derived = {(x.source_hash, x.kind): x.blob for x in DerivedFile.objects.filter(project=p, source_hash__in=hashes)}
@@ -688,11 +719,12 @@ def _style_payload(p, store):
         b = e["spec"].get("base")
         if isinstance(b, dict) and b.get("path"):
             users.setdefault(b["path"], []).append(e["name"])
+    reviews = statuses(p, {f"style/base/{b['type']}": (b["hash"], (approved.get(b["type"]) or {}).get("hash")) for b in d["base_models"]})
     for b in d["base_models"]:
         b["preview"] = derived.get((b["hash"], "preview"))
         b["previewing"] = f"style/base/{b['type']}" in running
         b["characters"] = users.get(b["path"], [])
-        b["review"] = status_of(p, f"style/base/{b['type']}", b["hash"], (approved.get(b["type"]) or {}).get("hash"))
+        b["review"] = reviews[f"style/base/{b['type']}"]
     from projects.models import Project
     d["clone_sources"] = [{"slug": x.slug, "title": x.title} for x in Project.objects.filter(org=p.org).exclude(slug=p.slug).order_by("title")
                           if x.head_revision and any(k.startswith("style/") for k in files_at(x))]
@@ -853,6 +885,12 @@ def _perf_payload(p, shot):
         it["blobs"] = {k: files.get(v) for k, v in it["files"].items() if v}
         it["applied"] = [dict(a, state=states.get(a["job"], "pending")) for a in it.get("applied", [])]
     sheet = _shot_sheet(p, shot)
+    from .timing import fit, needs_reapply, propose_start
+    for it in d["items"]:
+        if it["kind"] == "audio":                         # how the take sits in the shot's frames (timing.py)
+            it["fit"] = {k: v for k, v in fit(it, sheet, shot).items() if k in ("state", "message", "speech", "shot_seconds")}
+            it["start_proposal"] = propose_start(it, sheet)   # a proposal: only Approve moves the take
+            it["reapply"] = needs_reapply(it)
     chars = [{"collection": c["collection"], "name": c["name"]} for c in (sheet or {}).get("characters", [])]
     return {"items": d["items"], "characters": chars, "fps": (sheet or {}).get("fps", 24)}
 
@@ -936,6 +974,38 @@ def performance_apply(request, slug, shot, item):
     except ValueError as err:
         return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
     return Response(JobSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
+def performance_start(request, slug, shot, item):
+    """Approve the proposed start frame for a dialogue take (timing.propose_start): POST {"start_frame": the frame
+    proposed}. Writes the take's start_frame as a revision; applied lip sync stays where it was until applied again.
+    Refused when the proposal changed (the take, the shot or its sheet did) since it was shown."""
+    from .performance import item as find, write
+    from .timing import propose_start
+    p = project_for(request, slug)
+    d = _perf_payload(p, shot)
+    it = next((x for x in d["items"] if x["id"] == item), None)
+    if it is None:
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    prop = propose_start(it, _shot_sheet(p, shot))
+    try:
+        asked = int(request.data.get("start_frame"))
+    except (TypeError, ValueError):
+        return Response({"detail": "Send the start frame you approve."}, status=status.HTTP_400_BAD_REQUEST)
+    if prop is None or prop["start_frame"] != asked:
+        return Response({"detail": "The proposal changed since you looked: check the take's timing again."}, status=status.HTTP_409_CONFLICT)
+    from .performance import read
+    spec = read(p, shot)
+    raw = find(spec, item)
+    was = int(raw.get("start_frame") or 1)
+    raw["start_frame"] = asked
+    write(p, shot, spec, request.user, f"Start {raw['name']} at frame {asked} in {shot} (was {was})")
+    p.refresh_from_db()
+    out = _perf_payload(p, shot)
+    out["note"] = (f"{raw['name']} now starts at frame {asked}. Its lip sync was applied at frame {prop['from']}: "
+                   f"apply it again to move it." if raw.get("applied") else f"{raw['name']} now starts at frame {asked}.")
+    return Response(out)
 
 
 @api_view(["POST"])
@@ -1112,12 +1182,14 @@ def review_dict(r):
             "state": state, "created": r.created, "approved_by": r.approved_by.username if r.approved_by else None,
             "approved_at": r.approved_at, "error": (rj.error if rj and rj.status == "failed" else "") or (aj.error if aj and aj.status == "failed" else ""),
             "message": (aj.last_message if aj else rj.last_message if rj else ""), "progress": (aj or rj).progress if (aj or rj) else None,
-            "item": r.item_id, "fix_of": r.fix_of_id}
+            "item": r.item_id, "fix_of": r.fix_of_id,
+            "refs_used": (aj.params or {}).get("refs") if aj else None}    # the reference images its AI review was given
 
 
 @api_view(["GET", "POST"])
 def reviews(request, slug):
-    """GET ?target=style/base/adult: its reviews, newest first, and whether the current version is reviewed.
+    """GET ?target=style/base/adult: its reviews, newest first, and whether the current version is reviewed; the
+    reference images a review is judged against (``refs``; each review's ``refs_used``: those its AI review was given).
     POST {"target", "notes"?}: review the current version (renders, then the AI review)."""
     from .models import Review
     from .review import blend_of
@@ -1137,8 +1209,9 @@ def reviews(request, slug):
     from .review import issue_changes
     rows = [dict(review_dict(r), current=r.blend_hash == current, issue_changes=issue_changes(r))
             for r in Review.objects.filter(project=p, target=target).select_related("render_job", "ai_job", "approved_by", "fix_of")[:20]]
-    from .review import history, rounds_of
+    from .review import history, refs_listed, rounds_of
     return Response({"target": target, "current": current, "reviews": rows, "history": history(p, target, current),
+                     "refs": refs_listed(files, target),
                      "rounds": rounds_of(p, target)},
                     status=status.HTTP_201_CREATED if request.method == "POST" else status.HTTP_200_OK)
 
@@ -1304,8 +1377,17 @@ def activity(request, slug):
 
 
 @api_view(["GET"])
+def waiting_for_you(request, slug):
+    """Everything waiting for the filmmaker's answer (production.waiting): changes to review, proposed start frames,
+    proposed shots, characters and sets the script needs, open notes. Read-only."""
+    from .waiting import waiting
+    return Response(waiting(project_for(request, slug)))
+
+
+@api_view(["GET"])
 def continuity(request, slug):
-    """Continuity issues across each scene's shots (?scene=<id> for one): wardrobe, presence, time of day. Report only."""
+    """Continuity issues across each scene's shots (?scene=<id> for one): wardrobe, presence, time of day, screen direction,
+    positions, props, dialogue timing. Report only."""
     from .continuity import check
     return Response(check(project_for(request, slug), store_from_env(), request.query_params.get("scene") or None))
 

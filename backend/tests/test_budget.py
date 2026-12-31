@@ -42,3 +42,36 @@ def test_month_meter_and_settings(setup):
     m = c.get("/api/projects/poc/budget/").json()
     assert m["over"] is True and m["compute_usd"] == 3.10 and m["used"] > 1
     assert month(p)["month"] == timezone.localtime().strftime("%Y-%m")
+
+
+def test_each_job_shows_what_it_cost(setup):
+    c, p, _ = setup
+    j = job(p, "review.render", 6)
+    d = c.get(f"/api/jobs/{j.id}/").json()
+    assert d["compute"] == {"usd": 0.08, "minutes": 6.0, "gpus": 1, "cores": 0, "gpu_minutes": 6.0}      # 6 min on an L4
+    r = job(p, "render.shot", 3, params={"first": 1, "last": 240})
+    listed = {x["id"]: x["compute"] for x in c.get(f"/api/jobs/?project={p.slug}").json()}
+    assert listed[str(r.id)]["gpus"] == 8 and listed[str(r.id)]["gpu_minutes"] == 24.0
+    queued = Job.objects.create(project=p, type="review.render", status="queued")
+    assert c.get(f"/api/jobs/{queued.id}/").json()["compute"]["usd"] == 0
+
+
+def test_where_the_month_is_heading():
+    from jobs.budget import pace
+    tz = timezone.get_current_timezone()
+    start = dt.datetime(2026, 12, 1, tzinfo=tz)
+    mid = pace(42.0, start, start + dt.timedelta(days=15, hours=12), 100.0)       # $42 in 15.5 days of 31
+    assert mid == {"projected_usd": 84.0, "days_gone": 15.5, "days": 31, "month_end": "2026-12-31", "over": False}
+    first = pace(3.0, start, start + dt.timedelta(hours=9), 100.0)                # the first day: too early to say
+    assert first["projected_usd"] is None and first["over"] is False and first["days_gone"] == 0.4
+    hot = pace(60.0, dt.datetime(2027, 2, 1, tzinfo=tz), dt.datetime(2027, 2, 11, tzinfo=tz), 100.0)   # February
+    assert hot["projected_usd"] == 168.0 and hot["days"] == 28 and hot["month_end"] == "2027-02-28" and hot["over"] is True
+    assert pace(60.0, start, start + dt.timedelta(days=10), 0)["over"] is False           # no budget set: never over
+
+
+def test_the_meter_carries_the_pace(setup):
+    c, p, _ = setup
+    job(p, "review.render", 90)                                                            # $1.20
+    m = c.get("/api/projects/poc/budget/").json()["pace"]
+    assert m["days"] >= 28 and m["month_end"].startswith(timezone.localtime().strftime("%Y-%m"))
+    assert m["projected_usd"] is None or m["projected_usd"] >= 1.20

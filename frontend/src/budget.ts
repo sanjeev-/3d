@@ -1,10 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
+import type { Pace } from "./cost";
 
 export type Budget = {
   month: string; since: string; budget_usd: number; compute_usd: number; gpu_hours: number; plan_usd: number; jobs: number;
   used: number; over: boolean; estimate: boolean; rates: { gpu_usd_per_hour: number; cpu_usd_per_core_hour: number };
   by_type: { type: string; jobs: number; compute_usd: number; plan_usd: number }[];
+  /** Where the month is heading at the spend so far (None on the first day). */
+  pace?: Pace;
 };
 
 export function useBudget(slug: string) {
@@ -18,3 +21,4 @@ export function okToSpend(b: Budget | undefined, what: string): boolean {
   if (!b?.over) return true;
   return window.confirm(`This month's estimated Modal spend is ${usd(b.compute_usd)}, over the ${usd(b.budget_usd)} budget. Start ${what} anyway?`);
 }
+

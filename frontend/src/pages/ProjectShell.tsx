@@ -6,6 +6,7 @@ import DollyLogo from "../PixelSheep";
 import { useJobStream } from "../useJobStream";
 import { UserMenu } from "./Projects";
 import { usd, useBudget } from "../budget";
+import { paceLine } from "../cost";
 
 // The script is the source of truth: it comes first, and scenes, characters and sets are read against it.
 const RAIL: { to: string; label: string }[][] = [
@@ -40,7 +41,9 @@ export default function ProjectShell() {
           <Link to="meta" className="project-name" title="Project details">{project.data?.title ?? slug}</Link>
         </div>
         <div className="right">
-          {budget && budget.used >= 0.8 && <Link to="meta" className="chip" title="Estimated Modal spend this month">{budget.over && <span className="dot" />}Budget {Math.round(budget.used * 100)}% · {usd(budget.compute_usd)}</Link>}
+          {budget && (budget.used >= 0.8 || budget.pace?.over) && <Link to="meta" className="chip"
+            title={["Estimated Modal spend this month", paceLine(budget.pace, budget.budget_usd)].filter(Boolean).join(". ")}>
+            {(budget.over || budget.pace?.over) && <span className="dot" />}Budget {Math.round(budget.used * 100)}% · {usd(budget.compute_usd)}{!budget.over && budget.pace?.over ? " · heading over" : ""}</Link>}
           {stuck > 0 && <Link to="jobs" className="chip"><span className="dot" />{stuck} stuck</Link>}
           {running > 0 && <Link to="jobs" className="chip mist"><LoopRow label="Jobs running" />{running} running</Link>}
           <Link to="/" className="btn btn-text">All projects</Link>

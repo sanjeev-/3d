@@ -1,0 +1,83 @@
+// The review board's per-shot rollups (src/board.ts). Run: npm test
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { boardCharacters, continuityByShot, continuityLabel, dialogueTag, forCharacter, inShot, needsYou, type ContinuityIssue } from "../src/board.ts";
+
+const issue = (severity: "warning" | "note", shots: string[], kind: ContinuityIssue["kind"] = "position"): ContinuityIssue =>
+  ({ kind, severity, character: "Viktor", shots, message: `${kind} in ${shots.join(", ")}` });
+
+test("continuity counts each issue for every shot it names", () => {
+  const by = continuityByShot([issue("warning", ["sh010", "sh020"], "screen_direction"), issue("note", ["sh020"]),
+                               issue("note", ["sh020", "sh020"], "prop"), issue("warning", ["sh030"], "dialogue_timing")]);
+  assert.deepEqual(Object.keys(by).sort(), ["sh010", "sh020", "sh030"]);
+  assert.equal(by.sh010.warnings, 1); assert.equal(by.sh010.notes, 0);
+  assert.equal(by.sh020.warnings, 1); assert.equal(by.sh020.notes, 2);   // a shot named twice in one issue counts once
+  assert.equal(by.sh020.issues.length, 3);
+  assert.deepEqual(continuityByShot([]), {});
+});
+
+test("continuity labels", () => {
+  assert.equal(continuityLabel({ warnings: 2, notes: 1, issues: [] }), "2 continuity warnings · 1 note");
+  assert.equal(continuityLabel({ warnings: 1, notes: 0, issues: [] }), "1 continuity warning");
+  assert.equal(continuityLabel({ warnings: 0, notes: 3, issues: [] }), "3 continuity notes");
+  assert.equal(continuityLabel({ warnings: 0, notes: 0, issues: [] }), "");
+  assert.equal(continuityLabel(undefined), "");
+});
+
+test("what a shot needs the filmmaker for", () => {
+  const shot = { approved: true, has_file: true, pending: 0, notes_open: 0, status: "ready", signed_off: null };
+  assert.deepEqual(needsYou(shot), []);                                                      // nothing waits on you
+  assert.deepEqual(needsYou(shot, { warnings: 0, notes: 4, issues: [] }), []);               // notes are reports
+  assert.deepEqual(needsYou({ ...shot, pending: 2, notes_open: 1, status: "needs_review" }, { warnings: 1, notes: 0, issues: [] }),
+                   ["2 changes to review", "1 open note", "1 continuity warning"]);
+  assert.deepEqual(needsYou({ ...shot, pending: 1 }), ["1 change to review"]);
+  assert.deepEqual(needsYou({ ...shot, approved: false, has_file: false, status: "no_file" }), ["the shot is proposed, not approved"]);
+  assert.deepEqual(needsYou({ ...shot, status: "rendered" }), ["rendered, not signed off"]);
+  assert.deepEqual(needsYou({ ...shot, status: "rendered", signed_off: { by: "w", at: "2026-12-28T06:00:00Z" } }), []);
+  assert.deepEqual(needsYou({ ...shot, notes_open: 3 }), ["3 open notes"]);
+});
+
+test("a shot's dialogue: lines recorded, and lines still to record once it has a file", () => {
+  assert.deepEqual(dialogueTag(null), { text: "", done: false });
+  assert.deepEqual(dialogueTag({ lines: 3, recorded: 2 }), { text: "2 of 3 lines recorded", done: false });
+  assert.deepEqual(dialogueTag({ lines: 3, recorded: 3 }), { text: "all 3 lines recorded", done: true });
+  assert.deepEqual(dialogueTag({ lines: 1, recorded: 1 }), { text: "1 line recorded", done: true });
+  assert.deepEqual(dialogueTag({ lines: 1, recorded: 0 }), { text: "0 of 1 line recorded", done: false });
+  const shot = { approved: true, has_file: true, pending: 0, notes_open: 0, status: "ready", signed_off: null };
+  assert.deepEqual(needsYou({ ...shot, dialogue: { lines: 3, recorded: 1 } }), ["2 lines to record"]);
+  assert.deepEqual(needsYou({ ...shot, dialogue: { lines: 3, recorded: 3 } }), []);
+  assert.deepEqual(needsYou({ ...shot, has_file: false, dialogue: { lines: 3, recorded: 0 } }), []);   // no file yet: nothing to record into
+});
+
+test("a shot's lip sync: how many recorded lines are lip synced, and the ones still to do", () => {
+  assert.deepEqual(dialogueTag({ lines: 3, recorded: 2, lip_synced: 1, to_lip_sync: 1 }), { text: "2 of 3 lines recorded · 1 lip synced", done: false });
+  assert.deepEqual(dialogueTag({ lines: 3, recorded: 3, lip_synced: 3, to_lip_sync: 0 }), { text: "all 3 lines recorded · all lip synced", done: true });
+  assert.deepEqual(dialogueTag({ lines: 3, recorded: 3, lip_synced: 2, to_lip_sync: 0 }), { text: "all 3 lines recorded · 2 lip synced", done: false });
+  assert.deepEqual(dialogueTag({ lines: 1, recorded: 1, lip_synced: 1, to_lip_sync: 0 }), { text: "1 line recorded · lip synced", done: true });
+  assert.deepEqual(dialogueTag({ lines: 2, recorded: 0, lip_synced: 0, to_lip_sync: 0 }), { text: "0 of 2 lines recorded", done: false });
+  const shot = { approved: true, has_file: true, pending: 0, notes_open: 0, status: "ready", signed_off: null };
+  assert.deepEqual(needsYou({ ...shot, dialogue: { lines: 3, recorded: 3, lip_synced: 1, to_lip_sync: 2 } }), ["2 lines to lip sync"]);
+  // waiting for approval or being applied: not to do (a pending change counts as a change to review)
+  assert.deepEqual(needsYou({ ...shot, dialogue: { lines: 3, recorded: 3, lip_synced: 1, to_lip_sync: 0 } }), []);
+  const one = forCharacter({ dialogue: { lines: 3, recorded: 3, lip_synced: 1, to_lip_sync: 2, by_character: { Viktor: { lines: 1, recorded: 1, lip_synced: 0, to_lip_sync: 1 } } } }, undefined, "viktor");
+  assert.deepEqual(one.dialogue, { lines: 1, recorded: 1, lip_synced: 0, to_lip_sync: 1 });
+});
+
+test("the Board for one character: their shots, their lines and the continuity issues that name them", () => {
+  const sh010 = { characters: ["Viktor", "Mira"], dialogue: { lines: 3, recorded: 2, by_character: { Viktor: { lines: 2, recorded: 1 }, Mira: { lines: 1, recorded: 1 } } } };
+  const sh020 = { characters: ["Mira"], dialogue: null };
+  const sh030 = { characters: [], dialogue: { lines: 1, recorded: 0, by_character: { viktor: { lines: 1, recorded: 0 } } } };   // heard off screen
+  assert.equal(inShot(sh010, "viktor"), true);
+  assert.equal(inShot(sh020, "Viktor"), false);
+  assert.equal(inShot(sh030, "Viktor"), true);
+  assert.deepEqual(boardCharacters([sh010, sh020, sh030]), ["Mira", "Viktor"]);
+  const issues: ContinuityIssue[] = [
+    { kind: "wardrobe", severity: "warning", character: "Viktor", shots: ["sh010"], message: "Viktor's coat changes" },
+    { kind: "prop", severity: "note", character: null, shots: ["sh010"], message: "the cup moves" },
+    { kind: "position", severity: "note", character: "Mira", shots: ["sh010"], message: "Mira's mark moves" }];
+  const c = continuityByShot(issues)["sh010"];
+  const v = forCharacter(sh010, c, "Viktor");
+  assert.deepEqual(v.dialogue, { lines: 2, recorded: 1 });
+  assert.deepEqual([v.continuity!.warnings, v.continuity!.notes, v.continuity!.issues.map((i) => i.message)], [1, 0, ["Viktor's coat changes"]]);
+  assert.deepEqual(forCharacter(sh020, undefined, "Mira"), { dialogue: null, continuity: undefined });   // in the shot, no lines
+});

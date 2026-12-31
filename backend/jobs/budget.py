@@ -64,9 +64,33 @@ def estimate(job: Job, rates: dict, now=None) -> float:
             + extra_gpu_hours(job) * rates["gpu_usd_per_hour"])
 
 
+def job_compute(job: Job, now=None) -> dict:
+    """One job's estimated Modal spend and what it ran on, for the Jobs page: {usd, gpu_minutes, gpus, cores, minutes}."""
+    from projects import settings as ps
+    rates = {k: ps.get(job.project, k) for k in ("gpu_usd_per_hour", "cpu_usd_per_core_hour")}
+    gpus, cores = MACHINES.get(job.type, SMALL)
+    if job.type == "render.shot":
+        gpus = render_gpus(job)
+    s = seconds(job, now)
+    return {"usd": round(estimate(job, rates, now), 4), "minutes": round(s / 60, 1), "gpus": gpus, "cores": cores,
+            "gpu_minutes": round(gpus * s / 60 + extra_gpu_hours(job) * 60, 1)}
+
+
 def month_start(now=None) -> dt.datetime:
     now = timezone.localtime(now or timezone.now())
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+def pace(compute: float, start: dt.datetime, now: dt.datetime, budget: float) -> dict:
+    """Where the month is heading at the spend so far: this month's estimate over the days gone, carried to the month's
+    end. On the first day it's too early to say (``projected_usd`` None). ``over``: the pace passes the budget."""
+    import calendar
+    days = calendar.monthrange(start.year, start.month)[1]
+    gone = max(0.0, (now - start).total_seconds() / 86400)
+    last = (start + dt.timedelta(days=days - 1)).date()
+    projected = round(compute / gone * days, 2) if gone >= 1 else None
+    return {"projected_usd": projected, "days_gone": round(gone, 1), "days": days, "month_end": last.isoformat(),
+            "over": bool(budget) and projected is not None and projected > budget}
 
 
 def month(project, now=None) -> dict:
@@ -98,4 +122,5 @@ def month(project, now=None) -> dict:
     return {"month": start.strftime("%Y-%m"), "since": start, "budget_usd": budget, "compute_usd": round(compute, 2),
             "gpu_hours": round(gpu_hours, 2), "plan_usd": float(round(plan, 2)), "jobs": len(jobs),
             "used": round(compute / budget, 3) if budget else 0.0, "over": bool(budget) and compute >= budget,
-            "rates": rates, "by_type": rows, "estimate": True}
+            "rates": rates, "by_type": rows, "estimate": True,
+            "pace": pace(round(compute, 2), start, timezone.localtime(now), budget)}
