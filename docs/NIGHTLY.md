@@ -55,19 +55,13 @@ this way is invisible to the owner.
    `motion_check.py` samples the head's yaw even when the character has no ARKit eye keys, so the locked-head check
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
-5. **Review page: an AI issue takes you to what it names.** *(Suggested 2026-12-30; no Modal needed.)* VISION.md's
-   realism review tools ("an AI reviewer that names what's off (and where, and when)"). Each issue's `where`
-   ("turntable 90°", "walk frame 40", "talk 1.2 s", "expression: smile") becomes a link that shows that still, angle or
-   expression, or seeks the walk or test video there and pauses (as motion issues do, `motion.ts` `frameTime`), from
-   the review's own `renders.still_frames`; an unparseable `where` stays text. Verify: Node test for the parser on real
-   `where` strings from the reviewer prompt's examples, `tsc`, `vite build`, checked in the browser.
-6. **Characters list: each character's review at a glance.** *(Suggested 2026-12-30; no Modal needed.)* VISION.md's
+5. **Characters list: each character's review at a glance.** *(Suggested 2026-12-30; no Modal needed.)* VISION.md's
    realism gap and feature scale. On Characters, each card with a .blend shows its latest review's verdict, whether the
    current version is reviewed and its look approved, and its walk's motion issues (Style's base-model cards already
    do this: `review.status_of`, `motion_changes.current_walk`), linking to its Review page; one query for the list.
    Verify: backend test (a reviewed and approved character, an unreviewed one, a new version since), `tsc`,
    `vite build`, checked in the browser.
-7. **What changed: dialogue recorded.** *(Suggested 2026-12-30; no Modal needed.)* VISION.md's voices and "what
+6. **What changed: dialogue recorded.** *(Suggested 2026-12-30; no Modal needed.)* VISION.md's voices and "what
    changed since yesterday". Takes added to shots in the window (from the revisions' `performance.json` before and
    after), by character: "Viktor: 3 takes in sh010, sc01_sh020 · 5 more lines recorded (12 of 30)", linking to the
    character's Dialogue panel. Verify: backend test (two revisions in the window, one before it), `tsc`, `vite build`,
@@ -90,6 +84,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-31 · `3ee88f8` · **Review page: an AI issue takes you to what it names.** Each issue's "where" is a link when it names one of the review's renders: a turntable angle or an expression opens that still under the issue; a frame, still, time or share of the walk, the talking close-up or a motion test switches to that video and pauses there. Anything else stays text. Node test; checked in the browser. No deploy needed (frontend only).
 - 2026-12-30 · `a6d5dd8` · **Board: one character's shots** (added and built the same night). A character filter (`?character=viktor`): only the shots they're in or speak in, each card with their own lines recorded and only the continuity issues that name them, with a line totalling their shots and lines. Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-30 · `b56e362` · **Recording sheet for a scene** (added and built the same night). The scene's shot editor counts its lines, speakers and recorded ones, and downloads the lines without a take as one sheet for a session with several actors (by shot, each with its speaker and the line it answers), every speaker included, even a cue with no character yet. Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-30 · `09a4f5d` · **Waiting for you: a finished fix-round run** (added and built the same night). One row per run with rounds to decide (not one per round): why it stopped, its best round's focus score against the start, and Approve round N on the row (saying the file becomes that round's version and the others conflict); left out when the file changed since. Backend tests; checked in the browser. No deploy needed (restart the backend).
