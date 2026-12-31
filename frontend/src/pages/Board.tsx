@@ -17,7 +17,7 @@ type BoardShot = {
 type Issue = ContinuityIssue;
 type Continuity = { scenes: { id: string; issues: Issue[]; unchecked: { shot: string; why: string }[] }[]; issues: number };
 type BoardData = { script_imported: boolean; scenes: { id: string; order: number; heading: string; shots: number }[]; shots: BoardShot[];
-  counts: Record<Status, number> & { notes_open?: number; signed_off?: number; motion_issues?: number; lines?: number; lines_recorded?: number } };
+  counts: Record<Status, number> & { notes_open?: number; signed_off?: number; motion_issues?: number; lines?: number; lines_recorded?: number; lines_lip_synced?: number } };
 type Filter = Status | "all" | "needs_you";
 const STATUS: [Filter, string][] = [["all", "All"], ["needs_you", "Needs you"], ["needs_review", "Needs review"], ["ready", "Ready to render"], ["rendered", "Rendered"], ["no_file", "No file"]];
 const LABEL: Record<Status, string> = { no_file: "No file", needs_review: "Needs review", ready: "Ready", rendered: "Rendered" };
@@ -55,7 +55,7 @@ export default function Board() {
       <div className="section-head">
         <h2>Review board</h2>
         <span className="mono">{d.shots.length} shots · {d.counts.rendered} rendered · {d.counts.needs_review} need review
-          {d.counts.signed_off ? ` · ${d.counts.signed_off} approved` : ""}{d.counts.lines ? ` · ${d.counts.lines_recorded ?? 0} of ${d.counts.lines} lines recorded` : ""}{d.counts.notes_open ? ` · ${d.counts.notes_open} open note${d.counts.notes_open === 1 ? "" : "s"}` : ""}
+          {d.counts.signed_off ? ` · ${d.counts.signed_off} approved` : ""}{d.counts.lines ? ` · ${d.counts.lines_recorded ?? 0} of ${d.counts.lines} lines recorded` : ""}{d.counts.lines_recorded ? ` · ${d.counts.lines_lip_synced ?? 0} lip synced` : ""}{d.counts.notes_open ? ` · ${d.counts.notes_open} open note${d.counts.notes_open === 1 ? "" : "s"}` : ""}
           {cont.data ? ` · ${cont.data.issues} continuity note${cont.data.issues === 1 ? "" : "s"}` : ""}</span>
       </div>
       {!d.script_imported ? <p className="muted">Import the screenplay (Script → Import from Scrivener) and split its scenes into shots to see them here.</p> : <>

@@ -76,9 +76,11 @@ def board(p) -> dict:
                 "pending": n, "status": _status(has_file, n, render),
                 "notes_open": notes.get(sh.slug, 0),
                 "motion_issues": motion.get(src) if src else None,
-                # its lines in the script and how many have a recorded take (None: the shot has no dialogue)
+                # its lines in the script, how many have a recorded take and how many of those are lip synced or
+                # still to lip sync (None: the shot has no dialogue)
                 "dialogue": {"lines": lines, "by_character": spoken.get(sh.slug, {}),
-                             "recorded": min(sum(c["recorded"] for c in spoken.get(sh.slug, {}).values()), lines)} if lines else None,
+                             **{k: min(sum(c[k] for c in spoken.get(sh.slug, {}).values()), lines)
+                                for k in ("recorded", "lip_synced", "to_lip_sync")}} if lines else None,
                 "signed_off": ({"by": a.approved_by.username if a.approved_by else None, "at": a.approved_at}
                                if (a := approvals.get(sh.slug)) else None),
             })
@@ -88,4 +90,5 @@ def board(p) -> dict:
     counts["motion_issues"] = sum(r["motion_issues"] or 0 for r in rows)
     counts["lines"] = sum(r["dialogue"]["lines"] for r in rows if r["dialogue"])
     counts["lines_recorded"] = sum(r["dialogue"]["recorded"] for r in rows if r["dialogue"])
+    counts["lines_lip_synced"] = sum(r["dialogue"]["lip_synced"] for r in rows if r["dialogue"])
     return {"script_imported": True, "scenes": scenes, "shots": rows, "counts": counts}

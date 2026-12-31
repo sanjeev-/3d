@@ -49,6 +49,20 @@ test("a shot's dialogue: lines recorded, and lines still to record once it has a
   assert.deepEqual(needsYou({ ...shot, has_file: false, dialogue: { lines: 3, recorded: 0 } }), []);   // no file yet: nothing to record into
 });
 
+test("a shot's lip sync: how many recorded lines are lip synced, and the ones still to do", () => {
+  assert.deepEqual(dialogueTag({ lines: 3, recorded: 2, lip_synced: 1, to_lip_sync: 1 }), { text: "2 of 3 lines recorded · 1 lip synced", done: false });
+  assert.deepEqual(dialogueTag({ lines: 3, recorded: 3, lip_synced: 3, to_lip_sync: 0 }), { text: "all 3 lines recorded · all lip synced", done: true });
+  assert.deepEqual(dialogueTag({ lines: 3, recorded: 3, lip_synced: 2, to_lip_sync: 0 }), { text: "all 3 lines recorded · 2 lip synced", done: false });
+  assert.deepEqual(dialogueTag({ lines: 1, recorded: 1, lip_synced: 1, to_lip_sync: 0 }), { text: "1 line recorded · lip synced", done: true });
+  assert.deepEqual(dialogueTag({ lines: 2, recorded: 0, lip_synced: 0, to_lip_sync: 0 }), { text: "0 of 2 lines recorded", done: false });
+  const shot = { approved: true, has_file: true, pending: 0, notes_open: 0, status: "ready", signed_off: null };
+  assert.deepEqual(needsYou({ ...shot, dialogue: { lines: 3, recorded: 3, lip_synced: 1, to_lip_sync: 2 } }), ["2 lines to lip sync"]);
+  // waiting for approval or being applied: not to do (a pending change counts as a change to review)
+  assert.deepEqual(needsYou({ ...shot, dialogue: { lines: 3, recorded: 3, lip_synced: 1, to_lip_sync: 0 } }), []);
+  const one = forCharacter({ dialogue: { lines: 3, recorded: 3, lip_synced: 1, to_lip_sync: 2, by_character: { Viktor: { lines: 1, recorded: 1, lip_synced: 0, to_lip_sync: 1 } } } }, undefined, "viktor");
+  assert.deepEqual(one.dialogue, { lines: 1, recorded: 1, lip_synced: 0, to_lip_sync: 1 });
+});
+
 test("the Board for one character: their shots, their lines and the continuity issues that name them", () => {
   const sh010 = { characters: ["Viktor", "Mira"], dialogue: { lines: 3, recorded: 2, by_character: { Viktor: { lines: 2, recorded: 1 }, Mira: { lines: 1, recorded: 1 } } } };
   const sh020 = { characters: ["Mira"], dialogue: null };

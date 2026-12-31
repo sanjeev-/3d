@@ -33,7 +33,10 @@ export type NeedsShot = {
   /** Its lines in the script and how many have a recorded take (null: no dialogue). */
   dialogue?: ShotDialogue | null;
 };
-export type ShotDialogue = { lines: number; recorded: number; by_character?: Record<string, { lines: number; recorded: number }> };
+/** ``lip_synced``: recorded lines whose take has its lip sync approved; ``to_lip_sync``: recorded lines with no lip
+ *  sync approved or on its way (backend production.dialogue.dialogue_by_shot). */
+export type LineCounts = { lines: number; recorded: number; lip_synced?: number; to_lip_sync?: number };
+export type ShotDialogue = LineCounts & { by_character?: Record<string, LineCounts> };
 
 const same = (a: string | null | undefined, b: string) => !!a && a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -48,7 +51,7 @@ export function forCharacter(s: { dialogue?: ShotDialogue | null }, c: ShotConti
     { dialogue: ShotDialogue | null; continuity: ShotContinuity | undefined } {
   const mine = Object.entries(s.dialogue?.by_character ?? {}).find(([k]) => same(k, name))?.[1];
   const issues = (c?.issues ?? []).filter((i) => same(i.character, name));
-  return { dialogue: mine && mine.lines ? { lines: mine.lines, recorded: mine.recorded } : null,
+  return { dialogue: mine && mine.lines ? { ...mine } : null,
            continuity: c && { warnings: issues.filter((i) => i.severity === "warning").length,
                               notes: issues.filter((i) => i.severity !== "warning").length, issues } };
 }
@@ -61,16 +64,20 @@ export function boardCharacters(shots: { characters: string[]; dialogue?: ShotDi
   return [...out.values()].sort((a, b) => a.localeCompare(b));
 }
 
-/** "2 of 3 lines recorded" / "1 line recorded" (all of them) / "" (no dialogue). ``done`` when every line is. */
+/** "2 of 3 lines recorded · 1 lip synced" / "1 line recorded · lip synced" (all of them) / "" (no dialogue).
+ *  ``done`` when every line is recorded and lip synced. */
 export function dialogueTag(d: ShotDialogue | null | undefined): { text: string; done: boolean } {
   if (!d || !d.lines) return { text: "", done: false };
   const lines = `line${d.lines === 1 ? "" : "s"}`;
-  return d.recorded >= d.lines ? { text: `${d.lines === 1 ? "1 line" : `all ${d.lines} ${lines}`} recorded`, done: true }
-    : { text: `${d.recorded} of ${d.lines} ${lines} recorded`, done: false };
+  const all = d.recorded >= d.lines;
+  const rec = all ? `${d.lines === 1 ? "1 line" : `all ${d.lines} ${lines}`} recorded` : `${d.recorded} of ${d.lines} ${lines} recorded`;
+  if (d.lip_synced == null || !d.recorded) return { text: rec, done: all };
+  const synced = d.lip_synced >= d.recorded;
+  return { text: `${rec} · ${synced ? (d.recorded === 1 ? "lip synced" : "all lip synced") : `${d.lip_synced} lip synced`}`, done: all && synced };
 }
 
 /** Why a shot needs the filmmaker, most pressing first: changes to review, open notes, continuity warnings, lines
- *  still to record (once the shot has a file), a proposed shot not yet approved, a rendered shot not yet signed off. Empty when nothing waits on them. Continuity
+ *  still to record (once the shot has a file), recorded lines with no lip sync approved or on its way, a proposed shot not yet approved, a rendered shot not yet signed off. Empty when nothing waits on them. Continuity
  *  notes and motion issues are reports, not decisions: they don't count. */
 export function needsYou(s: NeedsShot, c?: ShotContinuity): string[] {
   const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
@@ -79,6 +86,7 @@ export function needsYou(s: NeedsShot, c?: ShotContinuity): string[] {
     s.notes_open > 0 && n(s.notes_open, "open note"),
     (c?.warnings ?? 0) > 0 && n(c!.warnings, "continuity warning"),
     s.has_file && s.dialogue && s.dialogue.recorded < s.dialogue.lines && `${n(s.dialogue.lines - s.dialogue.recorded, "line")} to record`,
+    s.has_file && (s.dialogue?.to_lip_sync ?? 0) > 0 && `${n(s.dialogue!.to_lip_sync!, "line")} to lip sync`,
     !s.approved && "the shot is proposed, not approved",
     s.approved && s.has_file && s.status === "rendered" && !s.signed_off && "rendered, not signed off",
   ].filter((x): x is string => !!x);

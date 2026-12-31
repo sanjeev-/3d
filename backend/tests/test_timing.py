@@ -244,8 +244,13 @@ def test_the_board_says_how_many_of_each_shots_lines_are_recorded(setup, store, 
     sc1 = imp.scenes.order_by("order").first()
     Shot.objects.create(project=p, scene_id=sc1.dolly_id, order=0, slug="sh010", start=0, end=6, text_hash="x")
     Shot.objects.create(project=p, scene_id=sc1.dolly_id, order=1, slug="sc01_sh020", start=7, end=10, text_hash="y")
+    from changes.models import Changeset, ChangesetItem
+    from jobs.models import Job
+    j = Job.objects.create(project=p, type="perf.apply", target="scenes/sh010", status="done")
+    ChangesetItem.objects.create(changeset=Changeset.objects.create(project=p, job=j, target="scenes/sh010"),
+                                 path="scenes/sh010/sh010.blend", old_hash="a", new_hash="b", state="approved")
     heard = lambda t, el, who="VIKTOR": dict(t, files={}, transcript=dict(t["transcript"], lines=[{"element": el, "speaker": who, "text": "x", "start": 0.5, "end": 1.0, "matched": 0.9}]))
-    viktor = heard(take([(0.5, 1.0)]), 4)
+    viktor = heard(take([(0.5, 1.0)], applied=[{"job": j.id, "start_frame": 1}]), 4)        # lip synced
     mira = heard(dict(take([(0.5, 1.0)], name="Mira"), id="a2", name="mira.wav"), 6, "MIRA")
     red = heard(dict(take([(0.5, 1.0)]), id="a3", name="red.wav"), 9)
     files = dict(files_at(p), **{"characters/viktor/character.json": store.put_bytes(json.dumps({"name": "Viktor"}).encode()),
@@ -258,11 +263,13 @@ def test_the_board_says_how_many_of_each_shots_lines_are_recorded(setup, store, 
     monkeypatch.setattr(dialogue, "current_sheet", lambda *a: (_ for _ in ()).throw(AssertionError("no sheet needed")))
     b = c.get("/api/projects/poc/board/").json()
     shots = {s["slug"]: s for s in b["shots"]}
-    assert shots["sh010"]["dialogue"] == {"lines": 2, "recorded": 2,            # Viktor's and Mira's lines, both heard
-                                          "by_character": {"Viktor": {"lines": 1, "recorded": 1}, "Mira": {"lines": 1, "recorded": 1}}}
-    assert shots["sc01_sh020"]["dialogue"] == {"lines": 2, "recorded": 1,       # "The red one." but not "Please."
-                                               "by_character": {"Viktor": {"lines": 2, "recorded": 1}}}
-    assert b["counts"]["lines"] == 4 and b["counts"]["lines_recorded"] == 3
+    # Viktor's and Mira's lines, both heard; only Viktor's lip synced
+    assert shots["sh010"]["dialogue"] == {"lines": 2, "recorded": 2, "lip_synced": 1, "to_lip_sync": 1, "by_character": {
+        "Viktor": {"lines": 1, "recorded": 1, "lip_synced": 1, "to_lip_sync": 0},
+        "Mira": {"lines": 1, "recorded": 1, "lip_synced": 0, "to_lip_sync": 1}}}
+    assert shots["sc01_sh020"]["dialogue"] == {"lines": 2, "recorded": 1, "lip_synced": 0, "to_lip_sync": 1,   # "The red one." but not "Please."
+                                               "by_character": {"Viktor": {"lines": 2, "recorded": 1, "lip_synced": 0, "to_lip_sync": 1}}}
+    assert b["counts"]["lines"] == 4 and b["counts"]["lines_recorded"] == 3 and b["counts"]["lines_lip_synced"] == 1
     # a shot with no dialogue says nothing
     Shot.objects.filter(slug="sh010").update(start=0, end=1)
     assert {s["slug"]: s for s in c.get("/api/projects/poc/board/").json()["shots"]}["sh010"]["dialogue"] is None
