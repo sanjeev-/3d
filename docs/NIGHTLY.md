@@ -56,13 +56,6 @@ this way is invisible to the owner.
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
 
-5. **What changed: continuity issues new or gone.** *(Suggested 2026-12-31; no Modal needed.)* VISION.md's continuity
-   checks and "what changed since yesterday". `continuity.check` on the files at the window's start and now (each
-   shot's Scene sheet is a `DerivedFile` by source hash, so older ones are still there; the current shot list), and
-   What changed lists the issues new since the start and the ones resolved, by scene, linking to the Board. Verify:
-   backend test (a wardrobe change introduced and a prop move fixed inside the window), `tsc`, `vite build`, checked
-   in the browser.
-
 ## Not overnight (needs the Mac or a decision)
 
 - Content work that should land in the project as proposals (agent fix passes, realism reviews of real renders,
@@ -80,6 +73,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-31 · `60c9673` · **What changed: continuity issues new or gone** (added and built the same night). By scene, the issues new over the window and the ones gone, linking to the scene on the Board (`production.continuity.since`: the check on the files at the window's start and end, with today's script and shots; cached five minutes). Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-31 · `cdd54d7` · **Dialogue panel: lip sync every take that has none** (added and built the same night). "Lip sync N takes" starts one `perf.apply` per transcribed take with no lip sync approved or on its way, after saying what it starts and roughly what it costs (median of the last ten lip syncs) and the budget check; each lands as its own change to approve, the rest skipped with why. Backend and Node tests (Modal mocked); checked in the browser. No deploy needed (restart the backend).
 - 2026-12-31 · `233521f` · **Review page: how long each issue has been there** (added and built the same night). Each issue still there says since when and in how many reviews in a row ("since Dec 20 · 4 versions", following `issue_changes`' chain: `production.review.issue_ages`); three or more is marked, and within a severity the longest-standing come first. Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-31 · `8736c4a` · **Board: each shot's lip sync** (added and built the same night). Each card says how many of its recorded lines are lip synced, the header totals them, and Needs you counts recorded lines with no lip sync approved or on its way; by character, so the one-character Board shows theirs. Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
