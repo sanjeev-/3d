@@ -91,3 +91,50 @@ def test_a_scenes_lines_for_its_recording_sheet(setup, store):
     assert d["counts"] == {"lines": 4, "recorded": 1, "characters": 2}
     d2 = c.get(f"/api/projects/poc/script-scenes/{sc2.dolly_id}/dialogue/").json()
     assert [l["text"] for l in d2["lines"]] == ["I knew."] and d2["lines"][0]["character"]["slug"] == "viktor"   # by alias
+
+
+def test_what_changed_dialogue_recorded(setup, store):
+    """Takes added to shots in the window, by character, from the revisions' performance.json before and after;
+    with each character's lines recorded at the window's start and end. A take from before the window isn't new."""
+    import datetime as dt
+    from django.utils import timezone
+    from projects.models import Revision
+    c, p, u = setup
+    imp = record_import(p, script(), revision=p.head_revision, origin="test", user=u)
+    sc1, _ = imp.scenes.order_by("order")
+    Shot.objects.create(project=p, scene_id=sc1.dolly_id, order=0, slug="sh010", start=0, end=6, text_hash="x")
+    Shot.objects.create(project=p, scene_id=sc1.dolly_id, order=1, slug="sc01_sh020", start=7, end=10, text_hash="y")
+
+    def take(id_, who, element=None):
+        lines = [{"element": element, "speaker": who.upper(), "text": "", "start": 0.1, "end": 1, "matched": 0.9}] if element else []
+        return {"id": id_, "kind": "audio", "name": f"{id_}.wav", "character": f"CHAR • {who}", "character_name": who, "start_frame": 1,
+                "files": {}, "info": {}, "transcript": {"words": [], "duration": 1, "lines": lines} if element else None}
+
+    def put(message, **perf):
+        p.refresh_from_db()
+        files = files_at(p)
+        files.update({f"scenes/{shot}/performance.json": store.put_bytes(json.dumps({"items": items}).encode()) for shot, items in perf.items()})
+        if message == "setup":
+            files.update({"characters/viktor/character.json": store.put_bytes(json.dumps({"name": "Viktor", "aliases": ["Vik"]}).encode()),
+                          "characters/mira/character.json": store.put_bytes(b'{"name": "Mira"}'),
+                          "scenes/sc01_sh020/sc01_sh020.blend": store.put_bytes(b"scene 2")})
+        commit(p, files, message, "t", p.head_revision, store=store)
+
+    put("setup", sh010=[take("a1", "Viktor", 4)])                       # before the window: already recorded
+    Revision.objects.filter(project=p).update(created=timezone.now() - dt.timedelta(days=3))
+    assert c.get("/api/projects/poc/activity/").json()["dialogue"] == []
+    put("takes", sh010=[take("a1", "Viktor", 4), take("a3", "Viktor"), take("a2", "Mira", 6)])
+    put("more takes", sc01_sh020=[take("a4", "Viktor", 9), take("g1", "Ghost")])
+    put("an edit with no takes")
+    d = c.get("/api/projects/poc/activity/").json()
+    rows = {r["character"]["name"]: r for r in d["dialogue"]}
+    v, m, g = rows["Viktor"], rows["Mira"], rows["Ghost"]
+    assert v["character"]["slug"] == "viktor" and v["takes"] == 2 and v["shots"] == ["sh010", "sc01_sh020"]
+    assert (v["recorded_before"], v["recorded"], v["lines"]) == (1, 2, 4)
+    assert m["takes"] == 1 and m["shots"] == ["sh010"] and (m["recorded_before"], m["recorded"], m["lines"]) == (0, 1, 1)
+    assert g["character"]["slug"] is None and g["takes"] == 1 and g["lines"] is None     # not a character in the project
+    assert d["dialogue"][-1]["character"]["name"] == "Mira"                              # the latest first
+    assert d["counts"]["dialogue"] == 4
+    # a week's window holds the first take too
+    v = next(r for r in c.get("/api/projects/poc/activity/?hours=168").json()["dialogue"] if r["character"]["name"] == "Viktor")
+    assert v["takes"] == 3 and v["recorded_before"] == 0

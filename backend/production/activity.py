@@ -1,5 +1,5 @@
 """What changed since a moment (VISION.md, "what changed since yesterday"): revisions, approvals, renders, agent
-and review work, and script imports, from data Dolly already keeps. Read-only."""
+and review work, script imports and dialogue recorded, from data Dolly already keeps. Read-only."""
 from __future__ import annotations
 
 import datetime as dt
@@ -65,10 +65,12 @@ def since(p, start: dt.datetime, end: dt.datetime | None = None) -> dict:
                 "by": i.created_by.username if i.created_by else None, "scenes": scene_changes(p, i)}
                for i in ScreenplayImport.objects.filter(project=p, created__gte=start, created__lte=end).select_related("created_by")]
     reviews = reviews_since(p, start, end)
+    from .dialogue import dialogue_since
+    dialogue = dialogue_since(p, start, end)
     return {"since": start, "until": end, "revisions": revisions, "approvals": approvals, "renders": renders,
-            "work": work, "imports": imports, "reviews": reviews, "waiting_approval": waiting,
+            "work": work, "imports": imports, "reviews": reviews, "dialogue": dialogue, "waiting_approval": waiting,
             "counts": {"revisions": len(revisions), "approvals": len(approvals), "renders": len(renders), "work": len(work),
-                       "imports": len(imports), "reviews": len(reviews)}}
+                       "imports": len(imports), "reviews": len(reviews), "dialogue": sum(d["takes"] for d in dialogue)}}
 
 
 def shot_lists_approved(p, start: dt.datetime, end: dt.datetime) -> list[dict]:

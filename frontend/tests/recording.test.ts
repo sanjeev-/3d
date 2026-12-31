@@ -1,7 +1,7 @@
 // The recording sheet (src/recording.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dialogueLine, recordingSheet, voiceLine, type SheetLine } from "../src/recording.ts";
+import { dialogueLine, dialogueSinceLine, recordingSheet, voiceLine, type SheetLine } from "../src/recording.ts";
 
 const line = (o: Partial<SheetLine>): SheetLine => ({ scene_number: 1, heading: "INT. LOUNGE - NIGHT", element: 0, cue: "VIKTOR",
   extension: "", parenthetical: "", text: "", before: null, shot: null, takes: [], ...o });
@@ -71,4 +71,18 @@ test("a scene's recording sheet names each line's speaker and doesn't repeat a l
     "    VIKTOR", "    Leave it on the table.", "",
     "    MIRA", "    Which one?", "",
     "    VIKTOR", "    Please.", ""]);           // the line it answers was just printed above it: not repeated
+});
+
+test("What changed says each character's takes and how many more lines are recorded", () => {
+  const v = { character: { slug: "viktor", name: "Viktor" }, takes: 3, shots: ["sh010", "sc01_sh020"], at: "",
+              recorded_before: 7, recorded: 12, lines: 30 };
+  assert.deepEqual(dialogueSinceLine(v), { main: "Viktor: 3 takes in sh010, sc01_sh020", sub: "5 more lines recorded (12 of 30)",
+                                           to: "../characters/viktor#dialogue" });
+  assert.equal(dialogueSinceLine({ ...v, takes: 1, shots: ["sh010"], recorded_before: 11 }).main, "Viktor: 1 take in sh010");
+  assert.equal(dialogueSinceLine({ ...v, recorded_before: 11 }).sub, "1 more line recorded (12 of 30)");
+  assert.equal(dialogueSinceLine({ ...v, recorded_before: 12 }).sub, "no new lines recorded (12 of 30)");   // a retake
+  assert.equal(dialogueSinceLine({ ...v, shots: ["a", "b", "c", "d", "e"] }).main, "Viktor: 3 takes in a, b, c and 2 more");
+  assert.equal(dialogueSinceLine({ ...v, recorded: null, lines: null }).sub, "the script isn't imported, so no lines to count");
+  const ghost = dialogueSinceLine({ ...v, character: { slug: null, name: "Ghost" }, recorded: null, lines: null, recorded_before: null });
+  assert.deepEqual([ghost.sub, ghost.to], ["not a character in this project", "../scenes/sh010"]);
 });

@@ -3,12 +3,13 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, blobUrl } from "../api";
 import { TakeCircle } from "../doodles";
 import { motionSince, roundsBriefLine, type MotionRow, type RoundsBrief } from "../motion";
+import { dialogueSinceLine, type DialogueSince } from "../recording";
 import { stamp } from "../time";
 
 type At = { at: string };
 type Activity = {
   hours: number; since: string; until: string; waiting_approval: number;
-  counts: { revisions: number; approvals: number; renders: number; work: number; imports: number; reviews: number };
+  counts: { revisions: number; approvals: number; renders: number; work: number; imports: number; reviews: number; dialogue: number };
   revisions: (At & { number: number; message: string; author: string; files: number; by_agent: boolean })[];
   approvals: (At & { kind: "change" | "look" | "script_fix" | "shot" | "shot_list" | "note"; what: string; target: string; state: string; by: string | null })[];
   renders: (At & { id: number; shot: string; quality: string; poster: string | null; status: string })[];
@@ -21,6 +22,8 @@ type Activity = {
   /** Finished reviews that measured motion: the walk's and each test's check against the previous version's review. */
   reviews: (At & { review: number; target: string; name: string; verdict: string | null; proposal: boolean;
                    proposal_state: string | null; motion: MotionRow[] })[];
+  /** Takes added to shots in the window, by character, with their lines recorded before and after. */
+  dialogue: DialogueSince[];
 };
 /** Everything waiting for your answer (backend production.waiting), whatever the window. */
 type Waiting = { total: number; counts: Record<string, number>;
@@ -38,7 +41,7 @@ const WINDOWS: [number, string][] = [[24, "Since yesterday"], [72, "3 days"], [1
 const STATE: Record<string, string> = { approved: "Approved", rejected: "Rejected", conflict: "Conflict", withdrawn: "Approved, then withdrawn", open: "Open", resolved: "Resolved" };
 const COUNT_WORDS: [keyof Activity["counts"], string][] = [
   ["revisions", "revision"], ["approvals", "decision"], ["renders", "render"], ["work", "agent or review job"], ["reviews", "review"],
-  ["imports", "script import"],
+  ["imports", "script import"], ["dialogue", "dialogue take"],
 ];
 
 /** Where a waiting row is decided. */
@@ -190,6 +193,12 @@ export default function Changes() {
               sub={(changed.length ? changed.slice(0, 3).join(" · ") + (changed.length > 3 ? ` · and ${changed.length - 3} more` : "")
                 : r.motion.some((m) => m.counts) ? "no change in what the check finds" : "the first measured version: nothing to compare with")
                 + (r.proposal && r.proposal_state ? ` · ${r.proposal_state === "pending" ? "waiting for you" : r.proposal_state}` : "")} />;
+          })}
+        </Section>}
+        {d.dialogue?.length > 0 && <Section title="Dialogue recorded">
+          {d.dialogue.map((x) => {
+            const l = dialogueSinceLine(x);
+            return <Row key={`${x.character.slug}:${x.character.name}`} at={x.at} main={l.main} sub={l.sub} to={l.to} />;
           })}
         </Section>}
         {d.renders.length > 0 && <Section title="Renders">

@@ -66,3 +66,26 @@ export function dialogueLine(c: DialogueCounts): { text: string; off: boolean } 
   if (c.takes_near) parts.push(`${c.takes_near} close to a cut`);
   return { text: parts.join(" · "), off: c.takes_off > 0 };
 }
+
+/** What changed: one character's takes added in the window (backend production.dialogue.dialogue_since). */
+export type DialogueSince = {
+  character: { slug: string | null; name: string }; takes: number; shots: string[]; at: string;
+  recorded_before: number | null; recorded: number | null; lines: number | null;
+};
+
+/** "Viktor: 3 takes in sh010, sc01_sh020" and "5 more lines recorded (12 of 30)"; ``to``: the character's Dialogue
+ *  panel, or the first shot for a take whose character isn't in the project. */
+export function dialogueSinceLine(d: DialogueSince): { main: string; sub: string; to: string } {
+  const shots = d.shots.length > 3 ? `${d.shots.slice(0, 3).join(", ")} and ${d.shots.length - 3} more` : d.shots.join(", ");
+  const main = `${d.character.name}: ${d.takes} take${d.takes === 1 ? "" : "s"} in ${shots}`;
+  let sub: string;
+  if (d.recorded == null || d.lines == null) sub = d.character.slug ? "the script isn't imported, so no lines to count" : "not a character in this project";
+  else {
+    const more = d.recorded - (d.recorded_before ?? 0);
+    const of = `(${d.recorded} of ${d.lines})`;
+    sub = more > 0 ? `${more} more line${more === 1 ? "" : "s"} recorded ${of}`
+      : more < 0 ? `${-more} fewer line${more === -1 ? "" : "s"} recorded ${of}` : `no new lines recorded ${of}`;
+  }
+  const to = d.character.slug ? `../characters/${d.character.slug}#dialogue` : d.shots[0] ? `../scenes/${d.shots[0]}` : "";
+  return { main, sub, to };
+}

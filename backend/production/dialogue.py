@@ -202,3 +202,81 @@ def _dialogue(project, entries: list[dict], store, files: dict, proposals: bool 
                                      "scene_number": l["scene_number"], "fit": fit(it, sheet, shot, e["name"]),
                                      **({"start_proposal": propose_start(it, sheet), "reapply": needs_reapply(it)} if proposals else {})})
     return outs
+
+
+def dialogue_since(project, start, end) -> list[dict]:
+    """For What changed: the dialogue takes added to shots in the window, by character, from the revisions'
+    ``performance.json`` before and after each one (a take is new when its id wasn't in the shot's file before), and
+    each character's lines recorded at the window's start and end: [{"character": {slug, name} (slug None for a take
+    whose character isn't in the project), "takes", "shots": [slugs, in the order recorded], "at": the latest,
+    "recorded_before", "recorded", "lines"}], the latest first. Read-only."""
+    import json
+
+    from projects.models import RevisionFile
+    from .performance import read as read_perf
+    revs = list(project.revisions.filter(created__gte=start, created__lte=end).order_by("number"))
+    if not revs:
+        return []
+    base = project.revisions.filter(number__lt=revs[0].number).order_by("-number").first()
+    chain = ([base] if base else []) + revs
+    perf: dict[int, dict[str, str]] = {r.id: {} for r in chain}       # each revision's performance.json files: {shot: hash}
+    for rid, path, h in RevisionFile.objects.filter(revision__in=chain, area="scenes", path__endswith="/performance.json").values_list(
+            "revision_id", "path", "sha256"):
+        parts = path.split("/")
+        if len(parts) == 3:
+            perf[rid][parts[1]] = h
+    store = store_from_env()
+    blobs: dict[str, list[dict]] = {}
+
+    def audio(h: str | None) -> list[dict]:
+        if not h:
+            return []
+        if h not in blobs:
+            try:
+                blobs[h] = [i for i in json.loads(store.get_bytes(h)).get("items", []) if i.get("kind") == "audio"]
+            except Exception:
+                blobs[h] = []
+        return blobs[h]
+
+    added: list[tuple] = []                                           # (revision, shot, take)
+    before = perf[base.id] if base else {}
+    for r in revs:
+        now = perf[r.id]
+        for shot, h in now.items():
+            if h != before.get(shot):
+                old = {i.get("id") for i in audio(before.get(shot))}
+                added += [(r, shot, i) for i in audio(h) if i.get("id") not in old]
+        before = now
+    if not added:
+        return []
+    files_end = files_at(project, revs[-1].number)
+    entries = catalog(project, "character", store, files_end)
+    keys_of = {e["slug"]: _keys(e) for e in entries}
+
+    def who(take: dict) -> tuple[str | None, str]:
+        for k in (take.get("character_name", ""), take.get("character", "").replace("CHAR •", "")):
+            n = norm(k)
+            for e in entries:
+                if n and n in keys_of[e["slug"]]:
+                    return e["slug"], e["name"]
+        name = (take.get("character_name") or take.get("character", "").replace("CHAR •", "")).strip()
+        return None, name or "No character"
+
+    out: dict[tuple, dict] = {}
+    for r, shot, take in added:
+        slug, name = who(take)
+        o = out.setdefault((slug, name), {"character": {"slug": slug, "name": name}, "takes": 0, "shots": [], "at": r.created})
+        o["takes"] += 1
+        o["at"] = max(o["at"], r.created)
+        if shot not in o["shots"]:
+            o["shots"].append(shot)
+    # lines recorded at the start and at the end (the script as imported now; only whether each line was heard)
+    now_d = _dialogue(project, entries, store, files_end, proposals=False, sheets=False)
+    then_d = _dialogue(project, entries, store, files_at(project, base.number), proposals=False, sheets=False) if base else {}
+    for (slug, _), o in out.items():
+        d = now_d.get(slug)
+        o["lines"] = d["counts"]["lines"] if d and d["imported"] else None
+        o["recorded"] = d["counts"]["recorded"] if d and d["imported"] else None
+        t = then_d.get(slug)
+        o["recorded_before"] = t["counts"]["recorded"] if t and t["imported"] else (0 if o["recorded"] is not None else None)
+    return sorted(out.values(), key=lambda o: o["at"], reverse=True)
