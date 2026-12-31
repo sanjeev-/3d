@@ -455,3 +455,5 @@ button.frame-link:hover { text-decoration-color: var(--marigold-700); }
 .issue-still img { width: 100%; display: block; border-radius: 8px; border: var(--hairline); }
 .issue-still figcaption { font-size: 11px; color: var(--lead); margin-top: 4px; }
 button.where-link { color: var(--graphite); text-align: left; }
+.issue-stills { display: flex; gap: 12px; flex-wrap: wrap; }
+.issue-stills .issue-still { flex: 0 1 240px; }

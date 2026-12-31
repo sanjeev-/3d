@@ -38,9 +38,12 @@ type RoundsJob = { job: string; status: string; message: string; progress: numbe
   cap: { rounds?: number; gpu_minutes?: number; usage_usd?: number }; stopped: string | null; stopped_text: string | null; error: string;
   cost_usd: number | null; rounds: RoundRow[]; motion?: RunMotion[]; control?: "scripts" | "computer_use";
   campaign?: { run: number; target: number; ended: string | null; next: string | null } | null };
-/** An AI issue's moment to show in one of this review's videos (from parseWhere); ``n`` counts clicks, so the same
- *  link clicked again seeks again. */
-type Look = { key: string; seconds: number | null; fraction: number | null; n: number };
+/** An AI issue's moment to show: its ``where`` and the video ``key`` it names in this review (parseWhere); each row of
+ *  the media (this review, the one compared with) finds it in its own renders. ``n`` counts clicks, so the same link
+ *  clicked again seeks again. */
+type Look = { where: string; key: string; n: number };
+/** The moment in one video: seconds in, or a share of it; neither = just show it. ``scroll``: bring it into view. */
+type VideoLook = { seconds: number | null; fraction: number | null; n: number; scroll: boolean };
 type Ref = { path: string; hash: string; name: string; own: boolean };
 type Data = { target: string; current: string | null; reviews: ReviewRow[]; history: HistoryPoint[]; rounds: RoundsJob[]; refs?: Ref[] };
 const BUSY = ["rendering", "reviewing"];
@@ -134,10 +137,11 @@ export default function CharacterReview() {
                                         against={pm ? { m: pm, label: `the review of ${new Date(prev!.created).toLocaleDateString()}` } : null} />;
         })()}
         {r.ai.issues && <Issues slug={slug} r={r} target={target} onDone={() => qc.invalidateQueries({ queryKey: ["changesets"] })}
-          onLook={(s) => {
+          against={other ?? d.reviews.find((x) => x.id === r.issue_changes?.against)}
+          onLook={(where, s) => {
             if (s.key === "walk") setMotion("");
             else if (s.key.startsWith("test_")) setMotion(s.key.slice(5));
-            setLook((x) => ({ key: s.key, seconds: s.seconds, fraction: s.fraction, n: (x?.n ?? 0) + 1 }));
+            setLook((x) => ({ where, key: s.key, n: (x?.n ?? 0) + 1 }));
           }} />}
         {r.ai.issues && r.ai.issues.length > 0 && r.current && <RunRounds slug={slug} r={r} target={target} busy={(d.rounds ?? []).some((j) => RUNNING.includes(j.status))} />}
         {r.ai.verdict && r.current && !r.approved_by && <Approve slug={slug} r={r} target={target} />}
@@ -212,7 +216,7 @@ function MotionTabs({ rows, motion, setMotion }: { rows: ReviewRow[]; motion: st
 
 /** Shows ``look`` in the video: paused at its moment (once the video has loaded), scrolled into view; a look with no
  *  moment only scrolls to the video. Runs again on each click (``look.n``). */
-function useLook(ref: { current: HTMLVideoElement | null }, look?: Look | null) {
+function useLook(ref: { current: HTMLVideoElement | null }, look?: VideoLook | null) {
   useEffect(() => {
     const v = ref.current;
     if (!v || !look) return;
@@ -222,7 +226,7 @@ function useLook(ref: { current: HTMLVideoElement | null }, look?: Look | null) 
         const t = look.seconds ?? (look.fraction ?? 0) * (v.duration || 0);
         v.currentTime = Math.max(0, Math.min(t, v.duration || t));
       }
-      v.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      if (look.scroll) v.scrollIntoView({ block: "nearest", behavior: "smooth" });
     };
     if (v.readyState >= 1) { go(); return; }
     v.addEventListener("loadedmetadata", go, { once: true });
@@ -231,7 +235,7 @@ function useLook(ref: { current: HTMLVideoElement | null }, look?: Look | null) 
 }
 
 /** A review video (the turntable, the talking close-up) that an AI issue's link can seek. */
-function LookVideo({ slug, h, look }: { slug: string; h: string; look?: Look | null }) {
+function LookVideo({ slug, h, look }: { slug: string; h: string; look?: VideoLook | null }) {
   const ref = useRef<HTMLVideoElement>(null);
   useLook(ref, look);
   return <video ref={ref} controls loop muted autoPlay playsInline src={blobUrl(slug, h, "mp4")} style={{ width: "100%", borderRadius: "var(--radius-view)", background: "#1d1c1a", display: "block" }} />;
@@ -239,7 +243,7 @@ function LookVideo({ slug, h, look }: { slug: string; h: string; look?: Look | n
 
 /** The walk or a motion test, with the motion check's issues on a strip under it. ``seekRef`` receives the way to show
  *  a frame (pause there), for the check's frame links below; ``look``, an AI issue's moment in it. */
-function MotionVideo({ slug, h, m, seekRef, look }: { slug: string; h: string; m?: MotionCheck; seekRef?: MutableRefObject<((frame: number) => void) | null>; look?: Look | null }) {
+function MotionVideo({ slug, h, m, seekRef, look }: { slug: string; h: string; m?: MotionCheck; seekRef?: MutableRefObject<((frame: number) => void) | null>; look?: VideoLook | null }) {
   const ref = useRef<HTMLVideoElement>(null);
   useLook(ref, look);
   const [now, setNow] = useState<number>();
@@ -267,7 +271,13 @@ function MotionVideo({ slug, h, m, seekRef, look }: { slug: string; h: string; m
 
 function Media({ slug, r, other, motion, setMotion, seekRef, look }: { slug: string; r: ReviewRow; other?: ReviewRow; motion: string; setMotion: (k: string) => void;
   seekRef: MutableRefObject<((frame: number) => void) | null>; look?: Look | null }) {
-  const lookAt = (x: ReviewRow, k: string) => (x.id === r.id && look?.key === k ? look : null);
+  // the issue's moment in each row's own video: the compared review's frames can differ, so each parses it itself
+  const lookAt = (x: ReviewRow, k: string): VideoLook | null => {
+    if (!look || look.key !== k) return null;
+    const s = parseWhere(look.where, x.renders);
+    if (s?.kind !== "video" || s.key !== k) return null;
+    return { seconds: s.seconds, fraction: s.fraction, n: look.n, scroll: x.id === r.id };
+  };
   const vid = (x: ReviewRow, k: string) => x.renders.videos?.[k]
     ? <LookVideo key={x.id + k} slug={slug} h={x.renders.videos[k]} look={lookAt(x, k)} />
     : <div className="muted" style={{ fontSize: 13, padding: 20, border: "1px dashed var(--chalk)", borderRadius: "var(--radius-view)" }}>{x.renders.report?.skipped?.[k] ?? (BUSY.includes(x.state) ? "Rendering…" : "—")}</div>;
@@ -360,16 +370,32 @@ function References({ slug, r, refs, own }: { slug: string; r: ReviewRow; refs: 
 /** An issue's ``where``: a link to the still or the moment in a video it names (the still opens under the issue), or
  *  plain text when it names none of the review's renders. */
 function Where({ spot, text, open, onStill, onLook }: { spot: Spot | null; text: string; open: boolean; onStill: () => void;
-  onLook: (s: Extract<Spot, { kind: "video" }>) => void }) {
+  onLook: (where: string, s: Extract<Spot, { kind: "video" }>) => void }) {
   if (!spot) return <>{text}</>;
   return spot.kind === "still"
     ? <button type="button" className="frame-link where-link" aria-expanded={open} title={`${open ? "Hide" : "Show"} ${spot.label}`} onClick={onStill}>{text}</button>
     : <button type="button" className="frame-link where-link" title={`Show ${spot.label}${spot.seconds != null || spot.fraction != null ? ", paused" : ""}`}
-              onClick={() => onLook(spot)}>{text}</button>;
+              onClick={() => onLook(text, spot)}>{text}</button>;
 }
 
-function Issues({ slug, r, target, onDone, onLook }: { slug: string; r: ReviewRow; target: string; onDone: () => void;
-  onLook: (s: Extract<Spot, { kind: "video" }>) => void }) {
+/** An issue's still, and beside it the same still in ``against`` (the review compared with, else the one these issues
+ *  were compared with) when it has one, so a fix can be judged against the version before. */
+function IssueStill({ slug, spot, where, r, against }: { slug: string; spot: Extract<Spot, { kind: "still" }>; where: string; r: ReviewRow; against?: ReviewRow }) {
+  const was = against ? parseWhere(where, against.renders) : null;
+  const fig = (label: string, h: string, alt: string) => (
+    <figure className="issue-still"><img src={blobUrl(slug, h, "png")} alt={alt} /><figcaption className="mono">{label}</figcaption></figure>);
+  if (!against || was?.kind !== "still") return fig(spot.label, spot.hash, spot.label);
+  const when = (x: ReviewRow) => new Date(x.created).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return (
+    <div className="issue-stills">
+      {fig(`this review · ${spot.label}`, spot.hash, `${spot.label}, this review`)}
+      {fig(`${when(against)}${against.created > r.created ? " (later)" : ""} · ${was.label}`, was.hash, `${was.label}, the review of ${when(against)}`)}
+    </div>
+  );
+}
+
+function Issues({ slug, r, target, onDone, onLook, against }: { slug: string; r: ReviewRow; target: string; onDone: () => void;
+  onLook: (where: string, s: Extract<Spot, { kind: "video" }>) => void; against?: ReviewRow }) {
   const [picked, setPicked] = useState<number[]>([]);
   const [still, setStill] = useState<number | null>(null);   // the issue whose still is open under it
   const [extra, setExtra] = useState("");
@@ -395,9 +421,7 @@ function Issues({ slug, r, target, onDone, onLook }: { slug: string; r: ReviewRo
                 onStill={() => setStill(still === i ? null : i)} onLook={onLook} />
                 {ch && <> · <span className={`issue-tag${ch.status[i] === "still" ? " still" : ""}`} title={earlier(i) ? `Earlier: “${earlier(i)!.what}”` : "Not in the previous review"}>
                   {ch.status[i] === "still" ? "still there" : "new"}</span></>}</div>
-              {spot?.kind === "still" && still === i && (
-                <figure className="issue-still"><img src={blobUrl(slug, spot.hash, "png")} alt={spot.label} />
-                  <figcaption className="mono">{spot.label}</figcaption></figure>)}
+              {spot?.kind === "still" && still === i && <IssueStill slug={slug} spot={spot} where={it.where} r={r} against={against} />}
               <div style={{ fontSize: 13, marginTop: 4 }}>Fix: {it.fix}</div>
             </td>
           </tr>
