@@ -117,17 +117,27 @@ def compare(review: Review) -> dict:
 def _versions(project, target):
     """Reviews that count as versions of the file: the project's own versions, plus proposed versions only once
     their change was approved (a rejected proposal never became a version)."""
-    qs = Review.objects.filter(project=project, target=target).select_related("item").order_by("created", "id")
-    return [r for r in qs if r.item is None or r.item.state == "approved"]
+    return _versions_of(project, [target]).get(target, [])
 
 
-def previous_review(review: Review) -> Review | None:
+def _versions_of(project, targets) -> dict[str, list[Review]]:
+    """_versions for several targets in one query, by target (oldest first)."""
+    qs = (Review.objects.filter(project=project, target__in=list(targets)).select_related("item", "fix_of")
+          .order_by("created", "id"))
+    out: dict[str, list[Review]] = {}
+    for r in qs:
+        if r.item is None or r.item.state == "approved":
+            out.setdefault(r.target, []).append(r)
+    return out
+
+
+def previous_review(review: Review, versions: list[Review] | None = None) -> Review | None:
     """The review to compare issues with: the one a proposed version was asked to fix, else the latest finished review
-    of the version before this one."""
+    of the version before this one. ``versions``: the target's _versions, when already read."""
     if review.fix_of_id and (review.fix_of.ai or {}).get("verdict"):
         return review.fix_of
     prev = None
-    for r in _versions(review.project, review.target):
+    for r in versions if versions is not None else _versions(review.project, review.target):
         if (r.created, r.id) >= (review.created, review.id):
             break
         if r.blend_hash != review.blend_hash and (r.ai or {}).get("verdict"):
@@ -169,25 +179,37 @@ def history(project, target, current: str | None) -> list[dict]:
 
 
 def status_of(project, target, current: str | None, approved_hash: str | None = None) -> dict:
-    """For a list (Style's base models): the latest verdict, whether the current version has been reviewed, and
-    whether it's the approved look."""
-    done = [r for r in _versions(project, target) if (r.ai or {}).get("verdict")]
-    latest = done[-1] if done else None
-    cur = next((r for r in reversed(done) if r.blend_hash == current), None)
-    return {"latest_verdict": latest.ai["verdict"] if latest else None, "latest_review": latest.id if latest else None,
-            "current_verdict": cur.ai["verdict"] if cur else None, "reviewed_current": cur is not None,
-            "approved_current": bool(current) and current == approved_hash, "reviews": len(done),
-            "waiting": _waiting(project, target), "walk_motion": current_walk(project, target, current)}
+    """For a list (Style's base models, the Characters list): the latest verdict, whether the current version has
+    been reviewed, and whether it's the approved look."""
+    return statuses(project, {target: (current, approved_hash)})[target]
 
 
-def _waiting(project, target) -> dict | None:
-    """The newest version waiting for approval (production.latest's Latest), in brief, for the Style card."""
+def statuses(project, wanted: dict[str, tuple[str | None, str | None]]) -> dict[str, dict]:
+    """status_of for every target of a list at once: {target: (current hash, approved hash)} -> {target: status}, from
+    one query for the reviews and one for the versions waiting, whatever the list's length."""
     from changes.models import ChangesetItem
-    it = (ChangesetItem.objects.filter(changeset__project=project, path=blend_of(target), state=ChangesetItem.State.PENDING)
-          .select_related("changeset").order_by("-id").first())
-    if it is None:
-        return None
-    return {"created": it.changeset.created, "summary": (it.summary or it.changeset.summary).split("\n")[0][:140]}
+    versions = _versions_of(project, wanted)
+    waiting: dict[str, ChangesetItem] = {}
+    paths = {blend_of(t): t for t in wanted}
+    for it in (ChangesetItem.objects.filter(changeset__project=project, path__in=list(paths), state=ChangesetItem.State.PENDING)
+               .select_related("changeset").order_by("-id")):
+        waiting.setdefault(paths[it.path], it)
+    out = {}
+    for target, (current, approved_hash) in wanted.items():
+        vs = versions.get(target, [])
+        done = [r for r in vs if (r.ai or {}).get("verdict")]
+        latest = done[-1] if done else None
+        cur = next((r for r in reversed(done) if r.blend_hash == current), None)
+        w = waiting.get(target)
+        out[target] = {
+            "latest_verdict": latest.ai["verdict"] if latest else None, "latest_review": latest.id if latest else None,
+            "current_verdict": cur.ai["verdict"] if cur else None, "current_review": cur.id if cur else None,
+            "reviewed_current": cur is not None, "approved_current": bool(current) and current == approved_hash,
+            "reviews": len(done),
+            # the newest version waiting for approval (production.latest's Latest), in brief
+            "waiting": {"created": w.changeset.created, "summary": (w.summary or w.changeset.summary).split("\n")[0][:140]} if w else None,
+            "walk_motion": current_walk(project, target, current, vs)}
+    return out
 
 
 def on_ai_done(job, data: dict) -> None:

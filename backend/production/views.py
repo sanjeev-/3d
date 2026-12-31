@@ -80,6 +80,13 @@ def collection(request, slug, area):
                         request.user, store)
         return Response({"slug": new_slug, "revision": rev}, status=status.HTTP_201_CREATED)
     entries = _entries(p, kind, store)
+    if kind == "character":                            # each character's review at a glance, for the whole list at once
+        from .review import blend_of, statuses
+        wanted = {f"characters/{e['slug']}": (e["blend_hash"], ((e["spec"].get("approved_look") or {}).get("hash")))
+                  for e in entries if e["blend"] == blend_of(f"characters/{e['slug']}")}
+        got = statuses(p, wanted)
+        for e in entries:
+            e["review"] = got.get(f"characters/{e['slug']}")
     imp = current_import(p)
     script = {"imported": bool(imp), "source": imp.source if imp else None}
     if imp:
@@ -702,7 +709,7 @@ def _style_payload(p, store):
     files = files_at(p) if p.head_revision else {}
     d = read(p, store, files)
     hashes = [b["hash"] for b in d["base_models"]]
-    from .review import status_of
+    from .review import statuses
     import json as _json
     approved = (_json.loads(store.get_bytes(files["style/style.json"])).get("approved_bases") or {}) if "style/style.json" in files else {}
     derived = {(x.source_hash, x.kind): x.blob for x in DerivedFile.objects.filter(project=p, source_hash__in=hashes)}
@@ -712,11 +719,12 @@ def _style_payload(p, store):
         b = e["spec"].get("base")
         if isinstance(b, dict) and b.get("path"):
             users.setdefault(b["path"], []).append(e["name"])
+    reviews = statuses(p, {f"style/base/{b['type']}": (b["hash"], (approved.get(b["type"]) or {}).get("hash")) for b in d["base_models"]})
     for b in d["base_models"]:
         b["preview"] = derived.get((b["hash"], "preview"))
         b["previewing"] = f"style/base/{b['type']}" in running
         b["characters"] = users.get(b["path"], [])
-        b["review"] = status_of(p, f"style/base/{b['type']}", b["hash"], (approved.get(b["type"]) or {}).get("hash"))
+        b["review"] = reviews[f"style/base/{b['type']}"]
     from projects.models import Project
     d["clone_sources"] = [{"slug": x.slug, "title": x.title} for x in Project.objects.filter(org=p.org).exclude(slug=p.slug).order_by("title")
                           if x.head_revision and any(k.startswith("style/") for k in files_at(x))]

@@ -35,9 +35,9 @@ def test_matching_is_the_twin_of_motion_ts():
     assert motion_changes(check(), check())["counts"] == {"fixed": 0, "still": 0, "new": 0}
 
 
-def _review(c, store, motion, tests=None, verdict="close"):
+def _review(c, store, motion, tests=None, verdict="close", target="style/base/adult"):
     """Request a review of the current version and bring back its renders (with ``motion``) and AI verdict."""
-    rid = c.post("/api/projects/poc/reviews/", {"target": "style/base/adult"}, format="json").json()["reviews"][0]["id"]
+    rid = c.post("/api/projects/poc/reviews/", {"target": target}, format="json").json()["reviews"][0]["id"]
     job = Job.objects.filter(type="review.render").latest("created")
     data = {"stills": {"turntable": [store.put_bytes(b"t")]}, "expressions": {}}
     if motion is not None:
@@ -96,6 +96,48 @@ def test_what_changed_and_style_card(setup, spawned, store):
     assert c.get("/api/projects/poc/activity/").json()["counts"]["reviews"] == 0
     assert c.get("/api/projects/poc/activity/?hours=168").json()["counts"]["reviews"] == 4
     assert Review.objects.count() == 5
+
+
+def test_characters_list_shows_each_review(setup, spawned, store):
+    """Each character card with a .blend: its latest verdict, whether the current version is reviewed and its look
+    approved, and its walk's motion issues; the list's queries don't grow with the number of characters."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+    from projects.revisions import commit, files_at
+    c, p, _ = setup
+
+    def put(files):
+        p.refresh_from_db()
+        commit(p, dict(files_at(p), **{k: store.put_bytes(v) for k, v in files.items()}), "t", "t", p.head_revision, store=store)
+
+    def cards():
+        with CaptureQueriesContext(connection) as q:
+            items = c.get("/api/projects/poc/characters/").json()["items"]
+        return {i["slug"]: i.get("review") for i in items}, len(q)
+
+    put({"characters/mira/mira.blend": b"mira v1"})                  # Mira: a .blend, never reviewed
+    put({"characters/notes/character.json": b'{"name": "Notes"}'})  # no .blend: no review status at all
+    rid = _review(c, store, check(issue("foot_slide", "L ankle", 40, "left foot slides 14 mm")), target="characters/viktor")
+    assert c.post(f"/api/projects/poc/reviews/{rid}/approve/").status_code == 200
+    got, n2 = cards()
+    v = got["viktor"]
+    assert v["latest_verdict"] == "close" and v["reviewed_current"] and v["approved_current"] and v["reviews"] == 1
+    assert v["current_review"] == rid and v["walk_motion"]["issues"] == 1 and v["walk_motion"]["review"] == rid
+    assert got["mira"]["reviews"] == 0 and not got["mira"]["reviewed_current"] and got["mira"]["walk_motion"] is None
+    assert got["notes"] is None
+
+    put({"characters/viktor/viktor.blend": b"viktor v2"})            # a new version: not reviewed, nor approved
+    v = cards()[0]["viktor"]
+    assert v["latest_verdict"] == "close" and not v["reviewed_current"] and not v["approved_current"]
+    assert v["current_review"] is None and v["walk_motion"] is None
+
+    _review(c, store, check(), target="characters/mira")                # one query for the list: more reviewed
+    put({**{f"characters/x{i}/x{i}.blend": b"x" for i in range(4)}})  # characters cost no more queries
+    for i in range(4):
+        _review(c, store, check(issue("joint_pop", "R knee", 12)), target=f"characters/x{i}")
+    got, n6 = cards()
+    assert got["mira"]["walk_motion"]["issues"] == 0 and got["x3"]["walk_motion"]["issues"] == 1
+    assert n6 == n2
 
 
 def test_review_history_carries_the_motion_check(setup, spawned, store):

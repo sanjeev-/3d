@@ -1,5 +1,5 @@
 // Thin client for the Django API (same origin; Vite proxies /api in dev). Session cookie + CSRF header.
-import type { MotionCheck } from "./motion";
+import type { MotionCheck, MotionRow } from "./motion";
 import type { DialogueCounts } from "./recording";
 
 export type Org = { slug: string; name: string };
@@ -77,6 +77,8 @@ export type ProdItem = {
    *  recorded and takes that don't fit (production.dialogue.dialogue_counts, one pass for the whole list). */
   voice?: { kind: string } | null; voice_status?: { ready: boolean; missing: string[] };
   dialogue?: DialogueCounts | null;
+  /** Characters with a .blend: their review at a glance (one query for the whole list); null without a .blend. */
+  review?: ReviewStatus | null;
 };
 export type ProdList = {
   kind: "character" | "setting"; items: ProdItem[]; base_models: string[]; spec_fields: string[];
@@ -121,6 +123,14 @@ export const issueCounts = (c: IssueChanges) =>
   [c.counts.fixed && `${c.counts.fixed} fixed`, c.counts.still && `${c.counts.still} still there`, c.counts.new && `${c.counts.new} new`].filter(Boolean).join(" · ") || "no issues either time";
 export type Verdict = "reads_as_human" | "close" | "not_yet";
 export const VERDICT: Record<Verdict, string> = { reads_as_human: "Reads as human", close: "Close", not_yet: "Not yet" };
+/** A base model's or character's review at a glance (backend production.review.statuses): its latest verdict, whether
+ *  the current version is reviewed and approved, the newest version waiting, and the current version's walk. */
+export type ReviewStatus = {
+  latest_verdict: Verdict | null; latest_review: number | null; current_verdict: Verdict | null; current_review: number | null;
+  reviewed_current: boolean; approved_current: boolean; reviews: number; waiting?: { created: string; summary: string } | null;
+  /** The current version's walk, measured in its latest review, against the previous version's. */
+  walk_motion?: (MotionRow & { review: number }) | null;
+};
 /** The page of a base model's or character's reviews (style/base/adult, characters/viktor), opened at one review. */
 export const reviewPage = (slug: string, target: string, id?: number) =>
   `/p/${slug}/${target.startsWith("style/base/") ? target : `${target}/review`}${id ? `?review=${id}` : ""}`;

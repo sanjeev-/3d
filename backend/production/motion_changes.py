@@ -53,7 +53,7 @@ def earlier_with(review: Review, key: str, versions: list[Review] | None = None)
     was asked to fix, else the previous version's), when it measured that motion; else the latest earlier review of
     another version that did. As the Review page picks it."""
     from .review import _versions, previous_review
-    prev = previous_review(review) if (review.ai or {}).get("verdict") else None
+    prev = previous_review(review, versions) if (review.ai or {}).get("verdict") else None
     if prev is not None and _measured(prev, key):
         return prev
     found = None
@@ -131,13 +131,14 @@ def finished_at(review: Review):
     return (rj.finished if rj and rj.finished else None) or review.created
 
 
-def current_walk(project, target: str, current: str | None) -> dict | None:
-    """For Style's base-model cards: the current version's walk in the latest review that measured it, against the
-    previous version's. None when the current version's walk hasn't been measured."""
+def current_walk(project, target: str, current: str | None, versions: list[Review] | None = None) -> dict | None:
+    """For Style's base-model cards and the Characters list: the current version's walk in the latest review that
+    measured it, against the previous version's. None when the current version's walk hasn't been measured.
+    ``versions``: the target's _versions, when already read."""
     from .review import _versions
     if not current:
         return None
-    versions = _versions(project, target)
+    versions = versions if versions is not None else _versions(project, target)
     cur = next((r for r in reversed(versions) if r.blend_hash == current and _measured(r, "walk")), None)
     if cur is None:
         return None

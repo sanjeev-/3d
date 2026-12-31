@@ -7,6 +7,7 @@ import OpenInBlender from "../OpenInBlender";
 import Versions from "../Versions";
 import Voice from "../Voice";
 import Dialogue from "../Dialogue";
+import ReviewLine from "../ReviewStatus";
 import { dialogueLine, voiceLine } from "../recording";
 import { useJobStream } from "../useJobStream";
 import { okToSpend, useBudget } from "../budget";
@@ -80,6 +81,13 @@ export function ProductionList({ area }: { area: Area }) {
               {it.in_script ? `In scenes ${it.in_script.scenes.map((n) => n + 1).join(", ")}` : d.script.imported ? w.unused : "Import the script to cross-check"}
               {it.jobs.some((j) => j.type.startsWith("agent.") && (j.status === "running" || j.status === "queued")) ? " · agent working" : ""}
             </span>
+            {area === "characters" && it.review && <div className="card-review">
+              <ReviewLine r={it.review} waiting={false} />
+              <span role="link" tabIndex={0} className="card-dialogue-lines" title="Open the character's review page"
+                onClick={(e) => { e.preventDefault(); navigate(`${it.slug}/review`); }}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); navigate(`${it.slug}/review`); } }}>
+                {it.review.reviews ? "Open the review" : "Review it"}</span>
+            </div>}
             {area === "characters" && <div className="card-dialogue">
               <span className={it.voice_status?.ready ? undefined : "muted"}>{voiceLine(it.voice, it.voice_status)}</span>
               {it.dialogue && (() => { const l = dialogueLine(it.dialogue);
