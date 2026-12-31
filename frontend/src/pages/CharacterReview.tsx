@@ -10,6 +10,7 @@ import LatestVersions from "../LatestVersions";
 import MotionCheckPanel, { IssueStrip } from "../MotionCheck";
 import { checkRange, frameTime, motionSeries, motionSince, runMotionSummary, timeFrame, type MotionCheck, type MotionNumbers, type MotionRow, type RunMotion, type VideoRange } from "../motion";
 import { useJobStream } from "../useJobStream";
+import { parseWhere, type Spot } from "../where";
 import { roundIssues } from "../issues";
 import { okToSpend, useBudget } from "../budget";
 
@@ -37,6 +38,9 @@ type RoundsJob = { job: string; status: string; message: string; progress: numbe
   cap: { rounds?: number; gpu_minutes?: number; usage_usd?: number }; stopped: string | null; stopped_text: string | null; error: string;
   cost_usd: number | null; rounds: RoundRow[]; motion?: RunMotion[]; control?: "scripts" | "computer_use";
   campaign?: { run: number; target: number; ended: string | null; next: string | null } | null };
+/** An AI issue's moment to show in one of this review's videos (from parseWhere); ``n`` counts clicks, so the same
+ *  link clicked again seeks again. */
+type Look = { key: string; seconds: number | null; fraction: number | null; n: number };
 type Ref = { path: string; hash: string; name: string; own: boolean };
 type Data = { target: string; current: string | null; reviews: ReviewRow[]; history: HistoryPoint[]; rounds: RoundsJob[]; refs?: Ref[] };
 const BUSY = ["rendering", "reviewing"];
@@ -60,6 +64,7 @@ export default function CharacterReview() {
   const [cmp, setCmp] = useState<number | null>(null);
   const [motion, setMotion] = useState("");         // the walk ("") or one of the motion tests, in the media and the check
   const seekMotion = useRef<((frame: number) => void) | null>(null);   // this review's motion video, to a frame
+  const [look, setLook] = useState<Look | null>(null);                  // an AI issue's moment, in this review's video
   const budget = useBudget(slug).data;
   const d = q.data;
   if (!d) return null;
@@ -113,7 +118,7 @@ export default function CharacterReview() {
         </div>
         {r.error && <p className="error">{r.error}</p>}
         {r.ai.summary && <Verdict r={r} />}
-        <Media slug={slug} r={r} other={other} motion={motion} setMotion={setMotion} seekRef={seekMotion} />
+        <Media slug={slug} r={r} other={other} motion={motion} setMotion={setMotion} seekRef={seekMotion} look={look} />
         <References slug={slug} r={r} refs={d.refs ?? []} own={!type} />
         {(() => {
           const t = motion ? r.renders.tests?.[motion] : undefined;
@@ -128,7 +133,12 @@ export default function CharacterReview() {
                                         range={video ? checkRange(m) : null} onFrame={(f) => seekMotion.current?.(f)}
                                         against={pm ? { m: pm, label: `the review of ${new Date(prev!.created).toLocaleDateString()}` } : null} />;
         })()}
-        {r.ai.issues && <Issues slug={slug} r={r} target={target} onDone={() => qc.invalidateQueries({ queryKey: ["changesets"] })} />}
+        {r.ai.issues && <Issues slug={slug} r={r} target={target} onDone={() => qc.invalidateQueries({ queryKey: ["changesets"] })}
+          onLook={(s) => {
+            if (s.key === "walk") setMotion("");
+            else if (s.key.startsWith("test_")) setMotion(s.key.slice(5));
+            setLook((x) => ({ key: s.key, seconds: s.seconds, fraction: s.fraction, n: (x?.n ?? 0) + 1 }));
+          }} />}
         {r.ai.issues && r.ai.issues.length > 0 && r.current && <RunRounds slug={slug} r={r} target={target} busy={(d.rounds ?? []).some((j) => RUNNING.includes(j.status))} />}
         {r.ai.verdict && r.current && !r.approved_by && <Approve slug={slug} r={r} target={target} />}
       </>}
@@ -200,10 +210,38 @@ function MotionTabs({ rows, motion, setMotion }: { rows: ReviewRow[]; motion: st
   );
 }
 
-/** The walk or a motion test, with the motion check's issues on a strip under it. ``seekRef`` receives the way to show
- *  a frame (pause there), for the check's frame links below. */
-function MotionVideo({ slug, h, m, seekRef }: { slug: string; h: string; m?: MotionCheck; seekRef?: MutableRefObject<((frame: number) => void) | null> }) {
+/** Shows ``look`` in the video: paused at its moment (once the video has loaded), scrolled into view; a look with no
+ *  moment only scrolls to the video. Runs again on each click (``look.n``). */
+function useLook(ref: { current: HTMLVideoElement | null }, look?: Look | null) {
+  useEffect(() => {
+    const v = ref.current;
+    if (!v || !look) return;
+    const go = () => {
+      if (look.seconds != null || look.fraction != null) {
+        v.pause();
+        const t = look.seconds ?? (look.fraction ?? 0) * (v.duration || 0);
+        v.currentTime = Math.max(0, Math.min(t, v.duration || t));
+      }
+      v.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    };
+    if (v.readyState >= 1) { go(); return; }
+    v.addEventListener("loadedmetadata", go, { once: true });
+    return () => v.removeEventListener("loadedmetadata", go);
+  }, [look?.n]);   // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** A review video (the turntable, the talking close-up) that an AI issue's link can seek. */
+function LookVideo({ slug, h, look }: { slug: string; h: string; look?: Look | null }) {
   const ref = useRef<HTMLVideoElement>(null);
+  useLook(ref, look);
+  return <video ref={ref} controls loop muted autoPlay playsInline src={blobUrl(slug, h, "mp4")} style={{ width: "100%", borderRadius: "var(--radius-view)", background: "#1d1c1a", display: "block" }} />;
+}
+
+/** The walk or a motion test, with the motion check's issues on a strip under it. ``seekRef`` receives the way to show
+ *  a frame (pause there), for the check's frame links below; ``look``, an AI issue's moment in it. */
+function MotionVideo({ slug, h, m, seekRef, look }: { slug: string; h: string; m?: MotionCheck; seekRef?: MutableRefObject<((frame: number) => void) | null>; look?: Look | null }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useLook(ref, look);
   const [now, setNow] = useState<number>();
   const range: VideoRange | null = checkRange(m);
   const seek = (f: number) => {
@@ -227,10 +265,11 @@ function MotionVideo({ slug, h, m, seekRef }: { slug: string; h: string; m?: Mot
   </>;
 }
 
-function Media({ slug, r, other, motion, setMotion, seekRef }: { slug: string; r: ReviewRow; other?: ReviewRow; motion: string; setMotion: (k: string) => void;
-  seekRef: MutableRefObject<((frame: number) => void) | null> }) {
+function Media({ slug, r, other, motion, setMotion, seekRef, look }: { slug: string; r: ReviewRow; other?: ReviewRow; motion: string; setMotion: (k: string) => void;
+  seekRef: MutableRefObject<((frame: number) => void) | null>; look?: Look | null }) {
+  const lookAt = (x: ReviewRow, k: string) => (x.id === r.id && look?.key === k ? look : null);
   const vid = (x: ReviewRow, k: string) => x.renders.videos?.[k]
-    ? <video key={x.id + k} controls loop muted autoPlay playsInline src={blobUrl(slug, x.renders.videos[k], "mp4")} style={{ width: "100%", borderRadius: "var(--radius-view)", background: "#1d1c1a" }} />
+    ? <LookVideo key={x.id + k} slug={slug} h={x.renders.videos[k]} look={lookAt(x, k)} />
     : <div className="muted" style={{ fontSize: 13, padding: 20, border: "1px dashed var(--chalk)", borderRadius: "var(--radius-view)" }}>{x.renders.report?.skipped?.[k] ?? (BUSY.includes(x.state) ? "Rendering…" : "—")}</div>;
   const rows = other ? [r, other] : [r];
   // with tabs in the motion column, the other columns' labels sit on the tabs' baseline, so the videos line up
@@ -253,7 +292,7 @@ function Media({ slug, r, other, motion, setMotion, seekRef }: { slug: string; r
                   const k = motion ? `test_${motion}` : "walk";
                   const h = x.renders.videos?.[k];
                   return h ? <MotionVideo key={x.id + k} slug={slug} h={h} m={motion ? x.renders.tests?.[motion]?.motion : x.renders.motion}
-                                          seekRef={i === 0 ? seekRef : undefined} /> : vid(x, k);
+                                          seekRef={i === 0 ? seekRef : undefined} look={lookAt(x, k)} /> : vid(x, k);
                 })()}
               {motion && x.renders.tests?.[motion] && <p className="muted" style={{ fontSize: 12 }}>{x.renders.tests[motion].about}</p>}</div>
             <div>{head("TALKING CLOSE-UP")}{vid(x, "talk")}{x.renders.talk_line && <p className="muted" style={{ fontSize: 12 }}>“{x.renders.talk_line}”</p>}</div>
@@ -318,8 +357,21 @@ function References({ slug, r, refs, own }: { slug: string; r: ReviewRow; refs: 
   );
 }
 
-function Issues({ slug, r, target, onDone }: { slug: string; r: ReviewRow; target: string; onDone: () => void }) {
+/** An issue's ``where``: a link to the still or the moment in a video it names (the still opens under the issue), or
+ *  plain text when it names none of the review's renders. */
+function Where({ spot, text, open, onStill, onLook }: { spot: Spot | null; text: string; open: boolean; onStill: () => void;
+  onLook: (s: Extract<Spot, { kind: "video" }>) => void }) {
+  if (!spot) return <>{text}</>;
+  return spot.kind === "still"
+    ? <button type="button" className="frame-link where-link" aria-expanded={open} title={`${open ? "Hide" : "Show"} ${spot.label}`} onClick={onStill}>{text}</button>
+    : <button type="button" className="frame-link where-link" title={`Show ${spot.label}${spot.seconds != null || spot.fraction != null ? ", paused" : ""}`}
+              onClick={() => onLook(spot)}>{text}</button>;
+}
+
+function Issues({ slug, r, target, onDone, onLook }: { slug: string; r: ReviewRow; target: string; onDone: () => void;
+  onLook: (s: Extract<Spot, { kind: "video" }>) => void }) {
   const [picked, setPicked] = useState<number[]>([]);
+  const [still, setStill] = useState<number | null>(null);   // the issue whose still is open under it
   const [extra, setExtra] = useState("");
   const fix = useMutation({ mutationFn: () => api(`/projects/${slug}/reviews/${r.id}/fix/`, { json: { issues: picked, extra } }),
     onSuccess: () => { setPicked([]); onDone(); } });
@@ -332,16 +384,20 @@ function Issues({ slug, r, target, onDone }: { slug: string; r: ReviewRow; targe
       <span className="label">ISSUES · {issues.length}{ch ? ` · against the review of ${new Date(ch.against_created).toLocaleString()}: ${issueCounts(ch)}` : ""}</span>
       {issues.length === 0 && <p className="muted">None found.</p>}
       <table className="table"><tbody>
-        {issues.map((it, i) => ({ it, i })).sort((a, b) => order[a.it.severity] - order[b.it.severity]).map(({ it, i }) => (
+        {issues.map((it, i) => ({ it, i, spot: parseWhere(it.where, r.renders) })).sort((a, b) => order[a.it.severity] - order[b.it.severity]).map(({ it, i, spot }) => (
           <tr key={i}>
             <td style={{ width: 28, verticalAlign: "top" }}><input type="checkbox" checked={picked.includes(i)} aria-label={`Fix: ${it.what}`}
               onChange={(e) => setPicked(e.target.checked ? [...picked, i] : picked.filter((x) => x !== i))} /></td>
             <td style={{ width: 90, verticalAlign: "top" }}><span className="chip"><span className={`dot ${it.severity === "high" ? "" : it.severity === "medium" ? "pencil" : "ink"}`} />{it.severity}</span></td>
             <td style={{ whiteSpace: "normal" }}>
               <div style={{ color: "var(--ink)" }}>{it.what}</div>
-              <div className="muted" style={{ fontSize: 13 }}>{it.aspect.replace(/_/g, " ")} · {it.where}
+              <div className="muted" style={{ fontSize: 13 }}>{it.aspect.replace(/_/g, " ")} · <Where spot={spot} text={it.where} open={still === i}
+                onStill={() => setStill(still === i ? null : i)} onLook={onLook} />
                 {ch && <> · <span className={`issue-tag${ch.status[i] === "still" ? " still" : ""}`} title={earlier(i) ? `Earlier: “${earlier(i)!.what}”` : "Not in the previous review"}>
                   {ch.status[i] === "still" ? "still there" : "new"}</span></>}</div>
+              {spot?.kind === "still" && still === i && (
+                <figure className="issue-still"><img src={blobUrl(slug, spot.hash, "png")} alt={spot.label} />
+                  <figcaption className="mono">{spot.label}</figcaption></figure>)}
               <div style={{ fontSize: 13, marginTop: 4 }}>Fix: {it.fix}</div>
             </td>
           </tr>
