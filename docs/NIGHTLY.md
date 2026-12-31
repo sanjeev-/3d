@@ -56,6 +56,25 @@ this way is invisible to the owner.
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
 
+5. **Review page: how long each issue has been there.** *(Suggested 2026-12-31; no Modal needed.)* VISION.md's realism
+   review tools and milestone 2. Each AI issue that is "still there" says since when, following `issue_changes` back
+   through the previous reviews ("since Dec 20 · 4 versions"), and the ones that survived two or more fixes are marked
+   first, so a stubborn issue (one fix rounds keep missing) stands out; report only. Verify: backend test (three
+   reviews chained, an issue still there twice, one fixed and back), Node test for the label, `tsc`, `vite build`,
+   checked in the browser.
+6. **Dialogue panel: lip sync every take that has none.** *(Suggested 2026-12-31; no Modal needed to build.)* VISION.md's
+   voices ("lip sync that looks natural") and the Dialogue panel's new lip-sync states. One button, "Lip sync N takes",
+   starts a `perf.apply` (lip sync, at the take's start frame) for each transcribed take with no lip sync approved or on
+   its way, after the budget check (`okToSpend`), each landing as its own change to approve; says what it starts and
+   roughly what it costs. Nothing is applied without approval. Verify: backend test with `modal_spawn` mocked (jobs for
+   the right takes only, none for a take waiting for you or applying), `tsc`, `vite build`, checked in the browser.
+7. **What changed: continuity issues new or gone.** *(Suggested 2026-12-31; no Modal needed.)* VISION.md's continuity
+   checks and "what changed since yesterday". `continuity.check` on the files at the window's start and now (each
+   shot's Scene sheet is a `DerivedFile` by source hash, so older ones are still there; the current shot list), and
+   What changed lists the issues new since the start and the ones resolved, by scene, linking to the Board. Verify:
+   backend test (a wardrobe change introduced and a prop move fixed inside the window), `tsc`, `vite build`, checked
+   in the browser.
+
 ## Not overnight (needs the Mac or a decision)
 
 - Content work that should land in the project as proposals (agent fix passes, realism reviews of real renders,
