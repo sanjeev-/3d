@@ -56,6 +56,23 @@ this way is invisible to the owner.
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
 
+5. **Characters list: stubborn issues on each card.** *(Suggested 2026-12-31; no Modal needed.)* VISION.md's realism
+   gap. Each character card (and Style's base-model cards) says how many of its current review's issues have been
+   there three versions or more ("2 issues there since Dec 20"), from `production.review.issue_ages` inside
+   `statuses` (still one query for the list), linking to its Review page. Verify: backend test (a chain of three
+   reviews, queries not growing with the list), `tsc`, `vite build`, checked in the browser.
+6. **Board: continuity issues new since yesterday on the shot cards.** *(Suggested 2026-12-31; no Modal needed.)*
+   VISION.md's continuity and review board. A shot card whose continuity issues include one new in the last day
+   (`production.continuity.since`, cached) marks it ("1 new continuity warning"), and Needs you counts a new warning
+   first. Verify: backend test (a wardrobe change committed inside the day), Node test for the label, `tsc`,
+   `vite build`, checked in the browser.
+7. **Budget: say when Modal refuses jobs for its spend limit.** *(Suggested 2026-12-31; no Modal needed.)* VISION.md's
+   budget ("show what each job cost and stay inside it"). When a job fails to start because Modal's workspace is over
+   its spend limit (the spawn error says so; the routine has seen it five nights running), the top bar and Meta say
+   "Modal is refusing jobs: its spend limit is reached" with when it last happened, and starting a GPU or CPU job warns
+   first; it clears once a job starts again. Verify: backend test with `modal_spawn` mocked to raise the limit error,
+   then succeed; `tsc`, `vite build`, checked in the browser.
+
 ## Not overnight (needs the Mac or a decision)
 
 - Content work that should land in the project as proposals (agent fix passes, realism reviews of real renders,
