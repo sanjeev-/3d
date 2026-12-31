@@ -1,7 +1,7 @@
 // The recording sheet (src/recording.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dialogueLine, dialogueSinceLine, lipSyncLine, recordingSheet, voiceLine, type SheetLine } from "../src/recording.ts";
+import { dialogueLine, dialogueSinceLine, lipSyncAllText, lipSyncLine, recordingSheet, toLipSync, voiceLine, type SheetLine } from "../src/recording.ts";
 
 const line = (o: Partial<SheetLine>): SheetLine => ({ scene_number: 1, heading: "INT. LOUNGE - NIGHT", element: 0, cue: "VIKTOR",
   extension: "", parenthetical: "", text: "", before: null, shot: null, takes: [], ...o });
@@ -97,4 +97,13 @@ test("each take's lip sync in a line, and the list counts the takes still to lip
   assert.equal(lipSyncLine({ state: "none", start_frame: null }, false).text, "No lip sync yet: it needs its transcript first");
   assert.equal(dialogueLine({ lines: 30, recorded: 12, takes: 14, takes_off: 0, takes_near: 0, no_lip_sync: 3 }).text,
                "12 of 30 lines recorded · 3 not lip synced");
+});
+
+test("lip sync every take that has none: which takes, and what it says before it starts them", () => {
+  const t = (state: "none" | "approved" | "rejected" | "pending", transcribed = true) => ({ transcribed, lip_sync: { state, start_frame: null } });
+  assert.equal(toLipSync([t("none"), t("approved"), t("rejected"), t("pending"), t("none", false)]).length, 2);
+  assert.equal(lipSyncAllText(3, 0.012),
+    "Lip sync 3 takes at their start frames? On Modal, about $0.04 in all ($0.01 each, from recent lip syncs). Each comes back as a change to its shot for you to approve; nothing is applied until you do.");
+  assert.equal(lipSyncAllText(1, null),
+    "Lip sync 1 take at its start frame? On Modal (CPU), a few cents each. Each comes back as a change to its shot for you to approve; nothing is applied until you do.");
 });

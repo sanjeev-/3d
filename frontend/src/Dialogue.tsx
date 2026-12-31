@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "./api";
-import { LIP_SYNC_TODO, lipSyncLine, recorded, recordingSheet, type LipSync } from "./recording";
+import { LIP_SYNC_TODO, lipSyncAllText, lipSyncLine, recorded, recordingSheet, toLipSync, type LipSync } from "./recording";
+import { okToSpend, useBudget } from "./budget";
 import { StartProposal, TakeFit, type PerfItem } from "./scene/Performance";
 
 /** How a take sits in its shot's frames (timing.py): only too_long, before_cut, past_cut and near_cut carry a message. */
@@ -21,6 +22,8 @@ type DialogueData = {
   timing?: { shot: string; item: string; name: string; state: Fit["state"]; message: string }[];   // takes that don't fit their shot
   takes?: TakeTiming[];
   counts?: { lines: number; scenes: number; in_shots: number; with_file: number; recorded: number };
+  /** What one lip sync has cost lately (the median of the last ten), for "Lip sync N takes"; null before the first. */
+  lip_sync_each_usd?: number | null;
 };
 /** Each recorded take once, against its shot's cuts, with the start frame Dolly proposes when it doesn't fit and, once
  *  moved, where its applied lip sync still sits (backend production.dialogue). */
@@ -60,7 +63,7 @@ export default function Dialogue({ slug, item }: { slug: string; item: string })
         : <>
           {c && <p className="muted" style={{ fontSize: 14, margin: "6px 0 12px" }}>
             {c.lines} line{c.lines === 1 ? "" : "s"} in {c.scenes} scene{c.scenes === 1 ? "" : "s"} · {c.in_shots} in a shot · {c.with_file} in a shot with a file · <span style={{ color: "var(--ink)" }}>{c.recorded} recorded</span></p>}
-          {d.takes && d.takes.length > 0 && <Takes slug={slug} item={item} takes={d.takes} />}
+          {d.takes && d.takes.length > 0 && <Takes slug={slug} item={item} takes={d.takes} each={d.lip_sync_each_usd} />}
           <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
             <label style={{ fontSize: 13, display: "inline-flex", gap: 6, alignItems: "center" }}>
               <input type="checkbox" checked={missingOnly} onChange={(e) => setMissingOnly(e.target.checked)} />Only lines without a recorded take</label>
@@ -101,12 +104,31 @@ export default function Dialogue({ slug, item }: { slug: string; item: string })
 /** The character's recorded takes against their shots: the speech as a bar between the shot's two cuts (as in the
  *  Performance panel), what doesn't fit named, and the start frame Dolly proposes with Approve (the Performance panel's
  *  endpoint: a revision of the shot's performance; refused when the proposal changed). Where a line sits is yours. */
-function Takes({ slug, item, takes }: { slug: string; item: string; takes: TakeTiming[] }) {
+function Takes({ slug, item, takes, each }: { slug: string; item: string; takes: TakeTiming[]; each?: number | null }) {
+  const qc = useQueryClient();
+  const budget = useBudget(slug).data;
   const off = takes.filter((t) => t.fit.message && t.fit.state !== "near_cut").length;
   const unsynced = takes.filter((t) => t.lip_sync && LIP_SYNC_TODO.includes(t.lip_sync.state)).length;
+  const todo = toLipSync(takes);
+  // one lip sync per take that has none, each a change to its shot to approve (the Performance panel's Lip sync)
+  const all = useMutation({
+    mutationFn: () => api<{ started: { shot: string; item: string; job: string }[]; skipped: { shot: string; item: string; why: string }[] }>(
+      `/projects/${slug}/characters/${item}/dialogue/lipsync/`, { json: { takes: todo.map((t) => ({ shot: t.shot, item: t.item })) } }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["dialogue", slug, item] }); qc.invalidateQueries({ queryKey: ["jobs", slug] }); },
+  });
+  const start = () => window.confirm(lipSyncAllText(todo.length, each)) && okToSpend(budget, `${todo.length} lip sync${todo.length === 1 ? "" : "s"}`) && all.mutate();
   return (
     <div className="dialogue-takes">
-      <span className="label">TAKES IN THEIR SHOTS · {takes.length}{off ? ` · ${off} don't fit` : ""}{unsynced ? ` · ${unsynced} not lip synced` : ""}</span>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
+        <span className="label">TAKES IN THEIR SHOTS · {takes.length}{off ? ` · ${off} don't fit` : ""}{unsynced ? ` · ${unsynced} not lip synced` : ""}</span>
+        {todo.length > 0 && <button className="btn btn-secondary" style={{ padding: "4px 12px" }} disabled={all.isPending} onClick={start}
+          title="Each take is lip synced at its start frame and comes back as a change to its shot for you to approve">
+          Lip sync {todo.length} take{todo.length === 1 ? "" : "s"}</button>}
+      </div>
+      {all.data && <p className="muted" style={{ fontSize: 13, margin: "4px 0 8px" }}>
+        {all.data.started.length ? `Started ${all.data.started.length} lip sync${all.data.started.length === 1 ? "" : "s"}: each lands as a change to its shot for you to approve.` : "Nothing started."}
+        {all.data.skipped.length > 0 && ` Skipped ${all.data.skipped.map((x) => `${takes.find((t) => t.shot === x.shot && t.item === x.item)?.name ?? x.item} in ${x.shot} (${x.why})`).join(", ")}.`}</p>}
+      {(all.error as Error | null) && <p className="error" style={{ fontSize: 13 }}>{(all.error as Error).message}</p>}
       {takes.map((t) => (
         <div key={`${t.shot}/${t.item}`} className="dialogue-take">
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>

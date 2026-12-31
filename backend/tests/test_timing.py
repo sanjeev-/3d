@@ -312,3 +312,61 @@ def test_each_takes_lip_sync_on_the_dialogue_panel_and_the_list(setup, store):
                    "t5": {"state": "applying", "start_frame": 1010}}
     v = next(i for i in c.get("/api/projects/poc/characters/").json()["items"] if i["slug"] == "viktor")
     assert v["dialogue"]["takes"] == 5 and v["dialogue"]["no_lip_sync"] == 2           # none and rejected
+
+
+def test_lip_sync_every_take_that_has_none(setup, spawned, store):
+    """The Dialogue panel's "Lip sync N takes": one perf.apply per take with a transcript and no lip sync approved or
+    on its way, at the take's start frame, each a change to approve; the others skipped with why."""
+    from changes.models import Changeset, ChangesetItem
+    from jobs.models import Job
+    from .test_performance import prepared
+    c, p, u = setup
+    prepared(c, store)
+    imp = record_import(p, script(), revision=p.head_revision, origin="test", user=u)
+    sc1 = imp.scenes.order_by("order").first()
+    Shot.objects.create(project=p, scene_id=sc1.dolly_id, order=0, slug="sh010", start=0, end=10, text_hash="x")
+
+    def applied(state):
+        j = Job.objects.create(project=p, type="perf.apply", target="scenes/sh010", status="done")
+        ChangesetItem.objects.create(changeset=Changeset.objects.create(project=p, job=j, target="scenes/sh010"),
+                                     path="scenes/sh010/sh010.blend", old_hash="a", new_hash="b", state=state)
+        return [{"job": j.id, "start_frame": 30, "frames": 24}]
+
+    def mk(id_, start, **kw):
+        t = dict(take([(0.5, 1.0)], start_frame=start, **kw), id=id_, name=f"{id_}.wav", character="CHAR • Viktor",
+                 files={"source": f"scenes/sh010/performance/audio/{id_}/{id_}.wav"})
+        if t["transcript"]:
+            t["transcript"]["lines"] = [{"element": 4, "speaker": "VIKTOR", "text": "", "start": 0.5, "end": 1.0, "matched": 0.9}]
+        return t
+
+    items = [mk("t1", 12), mk("t2", 1, transcript=False), mk("t3", 30, applied=applied("approved")), mk("t4", 40, applied=applied("rejected"))]
+    files = dict(files_at(p), **{"characters/viktor/character.json": store.put_bytes(json.dumps({"name": "Viktor"}).encode()),
+                                 "scenes/sh010/performance.json": store.put_bytes(json.dumps({"items": items}).encode()),
+                                 **{t["files"]["source"]: store.put_bytes(b"RIFF") for t in items}})
+    commit(p, files, "takes", "t", p.head_revision, store=store)
+    url = "/api/projects/poc/characters/viktor/dialogue/lipsync/"
+    assert c.post(url, {"takes": []}, format="json").status_code == 400
+    assert c.post("/api/projects/poc/characters/nobody/dialogue/lipsync/", {"takes": [{"shot": "sh010", "item": "t1"}]}, format="json").status_code == 404
+    r = c.post(url, {"takes": [{"shot": "sh010", "item": i} for i in ("t1", "t2", "t3", "t4", "zz")]}, format="json")
+    assert r.status_code == 201, r.json()
+    assert [(x["item"]) for x in r.json()["started"]] == ["t1", "t4"]
+    assert {x["item"]: x["why"] for x in r.json()["skipped"]} == {"t2": "no transcript yet", "t3": "already lip synced",
+                                                                   "zz": "not one of this character's takes"}
+    calls = [x for x in spawned if x["fn"] == "perf_apply"]
+    assert [(x["kind"], x["start_frame"]) for x in calls] == [("lipsync", 12), ("lipsync", 40)]
+    d = c.get("/api/projects/poc/characters/viktor/dialogue/").json()
+    assert {t["item"]: t["lip_sync"]["state"] for t in d["takes"]} == {"t1": "applying", "t2": "none", "t3": "approved", "t4": "applying"}
+    assert d["lip_sync_each_usd"] is None                                   # no lip sync has finished yet
+    # again: nothing left to start
+    r = c.post(url, {"takes": [{"shot": "sh010", "item": "t1"}]}, format="json")
+    assert r.status_code == 200 and r.json()["started"] == [] and r.json()["skipped"][0]["why"] == "already lip syncing"
+    # once lip syncs have finished, what one cost (the median estimate of the last ten)
+    import datetime as dt
+    from django.utils import timezone
+    now = timezone.now()
+    for minutes in (1, 2, 30):
+        Job.objects.create(project=p, type="perf.apply", target="scenes/sh010", status="done",
+                           started=now - dt.timedelta(minutes=minutes), finished=now)
+    from projects import settings as ps
+    each = c.get("/api/projects/poc/characters/viktor/dialogue/").json()["lip_sync_each_usd"]
+    assert each == round(2 / 60 * 4 * ps.get(p, "cpu_usd_per_core_hour"), 4)

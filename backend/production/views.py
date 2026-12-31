@@ -254,10 +254,60 @@ def shot_approve(request, slug, shot):
 @api_view(["GET"])
 def dialogue(request, slug, item):
     from .dialogue import character_dialogue
-    d = character_dialogue(project_for(request, slug), item)
+    p = project_for(request, slug)
+    d = character_dialogue(p, item)
     if d is None:
         return Response(status=status.HTTP_404_NOT_FOUND)
+    d["lip_sync_each_usd"] = _lip_sync_each(p)
     return Response(d)
+
+
+def _lip_sync_each(p) -> float | None:
+    """What one lip sync has cost lately: the median estimate of the project's last ten finished perf.apply jobs
+    (jobs.budget), for the Dialogue panel's "Lip sync N takes". None before the first."""
+    from jobs.budget import estimate
+    from projects import settings as ps
+    rates = {k: ps.get(p, k) for k in ("gpu_usd_per_hour", "cpu_usd_per_core_hour")}
+    done = sorted(estimate(j, rates) for j in Job.objects.filter(project=p, type="perf.apply", status=Job.Status.DONE,
+                                                                started__isnull=False).order_by("-finished")[:10])
+    return round(done[len(done) // 2], 4) if done else None
+
+
+@api_view(["POST"])
+def dialogue_lipsync(request, slug, item):
+    """Lip sync the character's takes that have none: POST {"takes": [{"shot", "item"}]}, the ones the Dialogue panel
+    offered. Starts one perf.apply per take (lip sync at the take's start frame), each landing as its own change to the
+    shot for you to approve; a take that's no longer without lip sync (approved, waiting for you, applying) or has no
+    transcript is skipped, with why. Nothing is applied without approval."""
+    from .dialogue import LIP_SYNC_TODO, character_dialogue
+    p = project_for(request, slug)
+    d = character_dialogue(p, item)
+    if d is None:
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    asked = [(str(t.get("shot", "")), str(t.get("item", ""))) for t in request.data.get("takes") or [] if isinstance(t, dict)]
+    if not asked:
+        return Response({"detail": "takes is required"}, status=status.HTTP_400_BAD_REQUEST)
+    takes = {(t["shot"], t["item"]): t for t in d["takes"]}
+    started, skipped = [], []
+    for shot, it in asked:
+        t = takes.get((shot, it))
+        why = ("not one of this character's takes" if t is None
+               else "no transcript yet" if not t["transcribed"]
+               else {"approved": "already lip synced", "pending": "its lip sync is waiting for you",
+                     "applying": "already lip syncing"}.get(t["lip_sync"]["state"]) if t["lip_sync"]["state"] not in LIP_SYNC_TODO
+               else None)
+        if why:
+            skipped.append({"shot": shot, "item": it, "why": why})
+            continue
+        try:
+            job = start_job(p, "perf.apply", user=request.user, target=f"scenes/{shot}",
+                            params={"shot": shot, "item": it, "start_frame": t["start_frame"]})
+        except ValueError as err:
+            skipped.append({"shot": shot, "item": it, "why": str(err)})
+            continue
+        started.append({"shot": shot, "item": it, "job": job.id})
+        p.refresh_from_db()
+    return Response({"started": started, "skipped": skipped}, status=status.HTTP_201_CREATED if started else status.HTTP_200_OK)
 
 
 @api_view(["GET"])

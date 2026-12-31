@@ -74,6 +74,21 @@ export function dialogueLine(c: DialogueCounts): { text: string; off: boolean } 
 export type LipSync = { state: "none" | "applying" | "pending" | "approved" | "rejected" | "conflict"; start_frame: number | null };
 export const LIP_SYNC_TODO: LipSync["state"][] = ["none", "rejected", "conflict"];
 
+/** The takes "Lip sync N takes" would start: transcribed, with no lip sync approved or on its way. */
+export const toLipSync = <T extends { transcribed?: boolean; lip_sync?: LipSync }>(takes: T[]) =>
+  takes.filter((t) => (t.transcribed ?? true) && t.lip_sync && LIP_SYNC_TODO.includes(t.lip_sync.state));
+
+const dollars = (x: number) => `$${x.toFixed(2)}`;
+
+/** What "Lip sync N takes" says before it starts them: how many, where they land, and roughly what they cost from
+ *  what one has cost lately (``each``: dollars, null before the first). */
+export function lipSyncAllText(n: number, each: number | null | undefined): string {
+  const cost = each != null ? ` On Modal, about ${dollars(each * n)} in all (${dollars(each)} each, from recent lip syncs).`
+    : " On Modal (CPU), a few cents each.";
+  return `Lip sync ${n} take${n === 1 ? "" : "s"} at ${n === 1 ? "its" : "their"} start frame${n === 1 ? "" : "s"}?${cost}`
+    + " Each comes back as a change to its shot for you to approve; nothing is applied until you do.";
+}
+
 /** "Lip synced at frame 1010" / "Lip sync at frame 1010, waiting for you" / "No lip sync yet" ...; ``todo``: nothing
  *  approved or on its way, so the take needs lip syncing in its shot (``transcribed``: it can be, once transcribed). */
 export function lipSyncLine(l: LipSync, transcribed = true): { text: string; todo: boolean } {

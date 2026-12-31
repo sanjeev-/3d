@@ -96,6 +96,7 @@ urlpatterns = [
     path("api/projects/<slug:slug>/characters/<slug:item>/from-base/", prod.from_base),
     path("api/projects/<slug:slug>/characters/<slug:item>/rebase/", prod.rebase),
     path("api/projects/<slug:slug>/characters/<slug:item>/dialogue/", prod.dialogue),
+    path("api/projects/<slug:slug>/characters/<slug:item>/dialogue/lipsync/", prod.dialogue_lipsync),
     path("api/projects/<slug:slug>/characters/<slug:item>/voice/", prod.voice),
     path("api/projects/<slug:slug>/characters/<slug:item>/voice/recordings/", prod.voice_recordings),
     path("api/projects/<slug:slug>/characters/<slug:item>/voice/recordings/remove/", prod.voice_recording_remove),
