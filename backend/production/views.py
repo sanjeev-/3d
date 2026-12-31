@@ -1206,9 +1206,11 @@ def reviews(request, slug):
                               render_job=job)
     files = files_at(p) if p.head_revision else {}
     current = files.get(blend_of(target))
-    from .review import issue_changes
-    rows = [dict(review_dict(r), current=r.blend_hash == current, issue_changes=issue_changes(r))
-            for r in Review.objects.filter(project=p, target=target).select_related("render_job", "ai_job", "approved_by", "fix_of")[:20]]
+    from .review import _versions, issue_ages, issue_changes
+    reviews = list(Review.objects.filter(project=p, target=target).select_related("render_job", "ai_job", "approved_by", "fix_of")[:20])
+    ages = issue_ages(reviews, _versions(p, target))
+    rows = [dict(review_dict(r), current=r.blend_hash == current, issue_changes=issue_changes(r), issue_age=ages[r.id])
+            for r in reviews]
     from .review import history, refs_listed, rounds_of
     return Response({"target": target, "current": current, "reviews": rows, "history": history(p, target, current),
                      "refs": refs_listed(files, target),

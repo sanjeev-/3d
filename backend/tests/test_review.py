@@ -487,3 +487,31 @@ def test_a_fix_round_run_made_from_an_older_file_is_decided_on_the_review_page(s
     c.post("/api/projects/poc/style/base/", {"type": "adult", "file": SimpleUploadedFile("b.blend", b"BLENDER by hand v2")})
     (row,) = [r for r in c.get("/api/projects/poc/waiting/").json()["rows"] if r["kind"] == "rounds"]
     assert "approve" not in row and row["what"].endswith("the file has changed since: decide on the Review page")
+
+
+def test_how_long_each_issue_has_been_there(setup, spawned, store):
+    """Each issue's age: since which review it has been found, and in how many reviews in a row, following the chain
+    of previous reviews; an issue that was fixed and comes back starts again."""
+    c, p, _ = setup
+    knee = {"aspect": "motion", "severity": "high", "where": "walk", "what": "knees stay bent", "fix": "x"}
+    foot = {"aspect": "feet_contact", "severity": "medium", "where": "walk 40%", "what": "left foot slides at heel strike", "fix": "x"}
+    eyes = {"aspect": "eyes", "severity": "low", "where": "talk", "what": "eyes don't follow the head turn", "fix": "x"}
+
+    def version(body, issues):
+        c.post("/api/projects/poc/style/base/", {"type": "adult", "file": SimpleUploadedFile("b.blend", body)})
+        rid = c.post("/api/projects/poc/reviews/", {"target": "style/base/adult"}, format="json").json()["reviews"][0]["id"]
+        apply_event(ev(Job.objects.filter(type="review.render").latest("created"), 1, "done", stills={"turntable": [store.put_bytes(body)]}, expressions={}))
+        apply_event(ev(Job.objects.filter(type="review.ai").latest("created"), 1, "done", verdict="not_yet", summary="",
+                       scores={"motion": 3}, strengths=[], issues=issues))
+        return rid
+
+    r1 = version(b"BLENDER v1", [knee, foot])
+    r2 = version(b"BLENDER v2", [dict(knee, what="the knees stay bent in the stride"), eyes])     # the foot fixed
+    r3 = version(b"BLENDER v3", [eyes, dict(knee, what="knees still bent"), foot])               # the foot is back
+    rows = {r["id"]: r for r in c.get("/api/projects/poc/reviews/?target=style/base/adult").json()["reviews"]}
+    created = {i: Review.objects.get(pk=i).created.isoformat().replace("+00:00", "Z") for i in (r1, r2, r3)}
+    age = lambda rid: [(a["review"], a["versions"]) for a in rows[rid]["issue_age"]]
+    assert age(r1) == [(r1, 1), (r1, 1)]
+    assert age(r2) == [(r1, 2), (r2, 1)]
+    assert age(r3) == [(r2, 2), (r1, 3), (r3, 1)]                    # the knee: three reviews in a row
+    assert rows[r3]["issue_age"][1]["since"].startswith(created[r1][:19])

@@ -16,3 +16,16 @@ export function roundIssues(c: IssueDelta | null | undefined, issues: Issue[]): 
                   ...c.status.flatMap((s, j) => (s === "new" && issues[j] ? [`New: ${issues[j].what}`] : []))];
   return { text: `Issues: ${parts.join(" · ") || "none either time"}`, title: titles.join("\n"), worse: added > 0 };
 }
+
+/** How long an AI issue has been there (backend ``production.review.issue_ages``): since which review, and in how
+ *  many reviews in a row (1: new in this one). */
+export type IssueAge = { since: string; review: number; versions: number };
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "since Dec 20 · 3 versions" for an issue found in more than one review in a row ("" when it's new); ``stubborn``
+ *  when it has survived two fixes or more (three versions or more), so it stands out. */
+export function issueAgeLabel(a: IssueAge | null | undefined): { text: string; stubborn: boolean } {
+  if (!a || a.versions < 2) return { text: "", stubborn: false };
+  const d = new Date(a.since);
+  return { text: `since ${MONTHS[d.getMonth()]} ${d.getDate()} · ${a.versions} versions`, stubborn: a.versions >= 3 };
+}

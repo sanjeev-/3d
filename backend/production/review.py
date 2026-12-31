@@ -165,6 +165,33 @@ def issue_changes(review: Review) -> dict | None:
             "counts": {"fixed": len(m["fixed"]), "still": len(m["still"]), "new": len(m["new"])}}
 
 
+def issue_ages(reviews: list[Review], versions: list[Review] | None = None) -> dict[int, list[dict]]:
+    """How long each review's issues have been there: {review id: [{"since": when the issue was first found,
+    "review": that review's id, "versions": how many reviews in a row have found it (1 = new here)}, ...]}, by the
+    issue's index, following ``issue_changes``' chain (previous_review, then dolly_core.issues.match) back as far as
+    it goes. ``versions``: the target's _versions, when already read. Report only."""
+    from dolly_core.issues import match
+    memo: dict[int, list[dict]] = {}
+
+    def ages(r: Review) -> list[dict]:
+        if r.id in memo:
+            return memo[r.id]
+        issues = (r.ai or {}).get("issues") or []
+        out = [{"since": r.created, "review": r.id, "versions": 1} for _ in issues]
+        memo[r.id] = out
+        prev = previous_review(r, versions) if (r.ai or {}).get("verdict") else None
+        if prev is not None and prev.id != r.id:
+            before = ages(prev)
+            for i, j, _ in match(prev.ai.get("issues") or [], issues)["still"]:
+                out[j] = {"since": before[i]["since"], "review": before[i]["review"], "versions": before[i]["versions"] + 1}
+        return out
+
+    # oldest first, so each review's chain is already known when a later one asks for it (no deep recursion)
+    for r in sorted(reviews, key=lambda x: (x.created, x.id)):
+        ages(r)
+    return {r.id: memo[r.id] for r in reviews}
+
+
 def history(project, target, current: str | None) -> list[dict]:
     """One point per reviewed version, oldest first: the latest finished review of each version."""
     by_hash: dict[str, Review] = {}

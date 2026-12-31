@@ -11,7 +11,7 @@ import MotionCheckPanel, { IssueStrip } from "../MotionCheck";
 import { checkRange, frameTime, motionSeries, motionSince, runMotionSummary, timeFrame, type MotionCheck, type MotionNumbers, type MotionRow, type RunMotion, type VideoRange } from "../motion";
 import { useJobStream } from "../useJobStream";
 import { parseWhere, type Spot } from "../where";
-import { roundIssues } from "../issues";
+import { issueAgeLabel, roundIssues, type IssueAge } from "../issues";
 import { okToSpend, useBudget } from "../budget";
 
 type Issue = { aspect: string; severity: "high" | "medium" | "low"; where: string; what: string; fix: string };
@@ -21,6 +21,7 @@ type ReviewRow = {
   item: number | null; fix_of: number | null;      // a review of an agent's proposed version (change item), and the review it fixes
   refs_used?: string[] | null;                      // the reference images (hashes) its AI review was given
   issue_changes?: IssueChanges | null;              // its issues against the previous review: still there, new, fixed
+  issue_age?: IssueAge[];                           // how long each of its issues has been there, by index
   renders: { videos?: Record<string, string>; stills?: Record<string, string[]>; expressions?: Record<string, string>; report?: { skipped?: Record<string, string>; height_m?: number }; talk_line?: string;
     motion?: MotionCheck;                           // the walk, measured on the rig (foot slide, pops, flipped knees)
     tests?: Record<string, MotionTest> };           // the file's motion tests (turn, talk): videos test_<key>, each measured
@@ -410,7 +411,10 @@ function Issues({ slug, r, target, onDone, onLook, against }: { slug: string; r:
       <span className="label">ISSUES · {issues.length}{ch ? ` · against the review of ${new Date(ch.against_created).toLocaleString()}: ${issueCounts(ch)}` : ""}</span>
       {issues.length === 0 && <p className="muted">None found.</p>}
       <table className="table"><tbody>
-        {issues.map((it, i) => ({ it, i, spot: parseWhere(it.where, r.renders) })).sort((a, b) => order[a.it.severity] - order[b.it.severity]).map(({ it, i, spot }) => (
+        {issues.map((it, i) => ({ it, i, spot: parseWhere(it.where, r.renders), age: issueAgeLabel(r.issue_age?.[i]) }))
+          // most severe first; within a severity, the ones there longest
+          .sort((a, b) => order[a.it.severity] - order[b.it.severity] || (r.issue_age?.[b.i]?.versions ?? 1) - (r.issue_age?.[a.i]?.versions ?? 1))
+          .map(({ it, i, spot, age }) => (
           <tr key={i}>
             <td style={{ width: 28, verticalAlign: "top" }}><input type="checkbox" checked={picked.includes(i)} aria-label={`Fix: ${it.what}`}
               onChange={(e) => setPicked(e.target.checked ? [...picked, i] : picked.filter((x) => x !== i))} /></td>
@@ -419,8 +423,10 @@ function Issues({ slug, r, target, onDone, onLook, against }: { slug: string; r:
               <div style={{ color: "var(--ink)" }}>{it.what}</div>
               <div className="muted" style={{ fontSize: 13 }}>{it.aspect.replace(/_/g, " ")} · <Where spot={spot} text={it.where} open={still === i}
                 onStill={() => setStill(still === i ? null : i)} onLook={onLook} />
-                {ch && <> · <span className={`issue-tag${ch.status[i] === "still" ? " still" : ""}`} title={earlier(i) ? `Earlier: “${earlier(i)!.what}”` : "Not in the previous review"}>
-                  {ch.status[i] === "still" ? "still there" : "new"}</span></>}</div>
+                {ch && <> · <span className={`issue-tag${ch.status[i] === "still" ? " still" : ""}`} title={(age.stubborn ? `Found in ${r.issue_age![i].versions} reviews in a row: the fixes so far haven't reached it. ` : "")
+                    + (earlier(i) ? `Earlier: “${earlier(i)!.what}”` : "Not in the previous review")}>
+                  {ch.status[i] === "still" && age.stubborn && <span className="dot" aria-hidden />}
+                  {ch.status[i] === "still" ? `still there${age.text ? ` · ${age.text}` : ""}` : "new"}</span></>}</div>
               {spot?.kind === "still" && still === i && <IssueStill slug={slug} spot={spot} where={it.where} r={r} against={against} />}
               <div style={{ fontSize: 13, marginTop: 4 }}>Fix: {it.fix}</div>
             </td>
