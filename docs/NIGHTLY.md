@@ -56,13 +56,7 @@ this way is invisible to the owner.
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
 
-5. **Dialogue panel: lip sync every take that has none.** *(Suggested 2026-12-31; no Modal needed to build.)* VISION.md's
-   voices ("lip sync that looks natural") and the Dialogue panel's new lip-sync states. One button, "Lip sync N takes",
-   starts a `perf.apply` (lip sync, at the take's start frame) for each transcribed take with no lip sync approved or on
-   its way, after the budget check (`okToSpend`), each landing as its own change to approve; says what it starts and
-   roughly what it costs. Nothing is applied without approval. Verify: backend test with `modal_spawn` mocked (jobs for
-   the right takes only, none for a take waiting for you or applying), `tsc`, `vite build`, checked in the browser.
-6. **What changed: continuity issues new or gone.** *(Suggested 2026-12-31; no Modal needed.)* VISION.md's continuity
+5. **What changed: continuity issues new or gone.** *(Suggested 2026-12-31; no Modal needed.)* VISION.md's continuity
    checks and "what changed since yesterday". `continuity.check` on the files at the window's start and now (each
    shot's Scene sheet is a `DerivedFile` by source hash, so older ones are still there; the current shot list), and
    What changed lists the issues new since the start and the ones resolved, by scene, linking to the Board. Verify:
@@ -86,6 +80,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2026-12-31 · `cdd54d7` · **Dialogue panel: lip sync every take that has none** (added and built the same night). "Lip sync N takes" starts one `perf.apply` per transcribed take with no lip sync approved or on its way, after saying what it starts and roughly what it costs (median of the last ten lip syncs) and the budget check; each lands as its own change to approve, the rest skipped with why. Backend and Node tests (Modal mocked); checked in the browser. No deploy needed (restart the backend).
 - 2026-12-31 · `233521f` · **Review page: how long each issue has been there** (added and built the same night). Each issue still there says since when and in how many reviews in a row ("since Dec 20 · 4 versions", following `issue_changes`' chain: `production.review.issue_ages`); three or more is marked, and within a severity the longest-standing come first. Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-31 · `8736c4a` · **Board: each shot's lip sync** (added and built the same night). Each card says how many of its recorded lines are lip synced, the header totals them, and Needs you counts recorded lines with no lip sync approved or on its way; by character, so the one-character Board shows theirs. Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-31 · `1cc4c02` · **Dialogue panel: each take's lip sync** (added and built the same night). Each take says where its lip sync stands, from its last application (none yet, lip syncing, waiting for you, approved at frame N, rejected, conflict), with a link to its shot; the panel and the Characters card count the takes not lip synced. Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
