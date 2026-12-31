@@ -1,11 +1,13 @@
 """What changed since a moment (VISION.md, "what changed since yesterday"): revisions, approvals, renders, agent
-and review work, script imports and dialogue recorded, from data Dolly already keeps. Read-only."""
+and review work, script imports, dialogue recorded and continuity issues new or gone, from data Dolly already keeps.
+Read-only."""
 from __future__ import annotations
 
 import datetime as dt
 
 from django.db.models import Q
 from django.utils import timezone
+from dolly_core.config import store_from_env
 
 from changes.models import ChangesetItem
 from jobs.models import Job
@@ -67,10 +69,13 @@ def since(p, start: dt.datetime, end: dt.datetime | None = None) -> dict:
     reviews = reviews_since(p, start, end)
     from .dialogue import dialogue_since
     dialogue = dialogue_since(p, start, end)
+    from .continuity import since as continuity_since
+    continuity = continuity_since(p, store_from_env(), start, end)
     return {"since": start, "until": end, "revisions": revisions, "approvals": approvals, "renders": renders,
-            "work": work, "imports": imports, "reviews": reviews, "dialogue": dialogue, "waiting_approval": waiting,
+            "work": work, "imports": imports, "reviews": reviews, "dialogue": dialogue, "continuity": continuity, "waiting_approval": waiting,
             "counts": {"revisions": len(revisions), "approvals": len(approvals), "renders": len(renders), "work": len(work),
-                       "imports": len(imports), "reviews": len(reviews), "dialogue": sum(d["takes"] for d in dialogue)}}
+                       "imports": len(imports), "reviews": len(reviews), "dialogue": sum(d["takes"] for d in dialogue),
+                       "continuity": continuity["new"] + continuity["gone"]}}
 
 
 def shot_lists_approved(p, start: dt.datetime, end: dt.datetime) -> list[dict]:

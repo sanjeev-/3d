@@ -3,13 +3,14 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, blobUrl } from "../api";
 import { TakeCircle } from "../doodles";
 import { motionSince, roundsBriefLine, type MotionRow, type RoundsBrief } from "../motion";
+import { continuitySinceLine, type ContinuitySince } from "../board";
 import { dialogueSinceLine, type DialogueSince } from "../recording";
 import { stamp } from "../time";
 
 type At = { at: string };
 type Activity = {
   hours: number; since: string; until: string; waiting_approval: number;
-  counts: { revisions: number; approvals: number; renders: number; work: number; imports: number; reviews: number; dialogue: number };
+  counts: { revisions: number; approvals: number; renders: number; work: number; imports: number; reviews: number; dialogue: number; continuity: number };
   revisions: (At & { number: number; message: string; author: string; files: number; by_agent: boolean })[];
   approvals: (At & { kind: "change" | "look" | "script_fix" | "shot" | "shot_list" | "note"; what: string; target: string; state: string; by: string | null })[];
   renders: (At & { id: number; shot: string; quality: string; poster: string | null; status: string })[];
@@ -24,6 +25,8 @@ type Activity = {
                    proposal_state: string | null; motion: MotionRow[] })[];
   /** Takes added to shots in the window, by character, with their lines recorded before and after. */
   dialogue: DialogueSince[];
+  /** Continuity issues new or gone over the window, by scene (the files at its start against its end). */
+  continuity?: { scenes: ContinuitySince[]; new: number; gone: number };
 };
 /** Everything waiting for your answer (backend production.waiting), whatever the window. */
 type Waiting = { total: number; counts: Record<string, number>;
@@ -41,7 +44,7 @@ const WINDOWS: [number, string][] = [[24, "Since yesterday"], [72, "3 days"], [1
 const STATE: Record<string, string> = { approved: "Approved", rejected: "Rejected", conflict: "Conflict", withdrawn: "Approved, then withdrawn", open: "Open", resolved: "Resolved" };
 const COUNT_WORDS: [keyof Activity["counts"], string][] = [
   ["revisions", "revision"], ["approvals", "decision"], ["renders", "render"], ["work", "agent or review job"], ["reviews", "review"],
-  ["imports", "script import"], ["dialogue", "dialogue take"],
+  ["imports", "script import"], ["dialogue", "dialogue take"], ["continuity", "continuity change"],
 ];
 
 /** Where a waiting row is decided. */
@@ -199,6 +202,19 @@ export default function Changes() {
           {d.dialogue.map((x) => {
             const l = dialogueSinceLine(x);
             return <Row key={`${x.character.slug}:${x.character.name}`} at={x.at} main={l.main} sub={l.sub} to={l.to} />;
+          })}
+        </Section>}
+        {(d.continuity?.scenes.length ?? 0) > 0 && <Section title="Continuity">
+          {d.continuity!.scenes.map((sc) => {
+            const l = continuitySinceLine(sc);
+            return <div key={sc.id}>
+              <Row at={d.until} main={l.main} sub={l.sub} worse={l.worse} mark={l.worse} to={`../board?scene=${sc.id}`} />
+              <ul className="changes-scenes">
+                {[...sc.new.map((i) => ["NEW", i] as const), ...sc.gone.map((i) => ["GONE", i] as const)].map(([tag, i], k) => (
+                  <li key={k}><span className="mono">{tag}</span><span className={tag === "GONE" ? "muted" : undefined}>{i.message}</span>
+                    <span className="muted">{i.shots.join(", ")}</span></li>))}
+              </ul>
+            </div>;
           })}
         </Section>}
         {d.renders.length > 0 && <Section title="Renders">

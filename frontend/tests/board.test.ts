@@ -1,7 +1,7 @@
 // The review board's per-shot rollups (src/board.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boardCharacters, continuityByShot, continuityLabel, dialogueTag, forCharacter, inShot, needsYou, type ContinuityIssue } from "../src/board.ts";
+import { boardCharacters, continuityByShot, continuityLabel, continuitySinceLine, dialogueTag, forCharacter, inShot, needsYou, type ContinuityIssue } from "../src/board.ts";
 
 const issue = (severity: "warning" | "note", shots: string[], kind: ContinuityIssue["kind"] = "position"): ContinuityIssue =>
   ({ kind, severity, character: "Viktor", shots, message: `${kind} in ${shots.join(", ")}` });
@@ -80,4 +80,15 @@ test("the Board for one character: their shots, their lines and the continuity i
   assert.deepEqual(v.dialogue, { lines: 2, recorded: 1 });
   assert.deepEqual([v.continuity!.warnings, v.continuity!.notes, v.continuity!.issues.map((i) => i.message)], [1, 0, ["Viktor's coat changes"]]);
   assert.deepEqual(forCharacter(sh020, undefined, "Mira"), { dialogue: null, continuity: undefined });   // in the shot, no lines
+});
+
+test("What changed: a scene's continuity issues new and gone in a line", () => {
+  const i = (kind: ContinuityIssue["kind"], severity: ContinuityIssue["severity"], first_check = false) =>
+    ({ kind, severity, character: null, shots: ["sh010"], message: "", first_check });
+  assert.deepEqual(continuitySinceLine({ id: "s", order: 0, heading: "INT. LOUNGE - NIGHT", new: [i("wardrobe", "warning"), i("prop", "note")], gone: [i("time_of_day", "warning")] }),
+    { main: "1. INT. LOUNGE - NIGHT", sub: "2 new (1 warning) · 1 gone", worse: true });
+  assert.deepEqual(continuitySinceLine({ id: "s", order: 2, heading: "", new: [], gone: [i("prop", "note")] }),
+    { main: "3. Untitled scene", sub: "1 gone", worse: false });
+  assert.equal(continuitySinceLine({ id: "s", order: 0, heading: "X", new: [i("prop", "note", true)], gone: [] }).sub,
+    "1 new · 1 in shots checked for the first time");
 });

@@ -91,3 +91,17 @@ export function needsYou(s: NeedsShot, c?: ShotContinuity): string[] {
     s.approved && s.has_file && s.status === "rendered" && !s.signed_off && "rendered, not signed off",
   ].filter((x): x is string => !!x);
 }
+
+/** What changed: one scene's continuity issues new and gone over the window (backend production.continuity.since). */
+export type ContinuitySince = { id: string; order: number; heading: string;
+  new: (ContinuityIssue & { first_check?: boolean })[]; gone: ContinuityIssue[] };
+
+/** "1. INT. LOUNGE - NIGHT" and "2 new (1 warning) · 1 gone"; ``worse`` when a new warning came in. */
+export function continuitySinceLine(s: ContinuitySince): { main: string; sub: string; worse: boolean } {
+  const warn = s.new.filter((i) => i.severity === "warning").length;
+  const parts = [s.new.length && `${s.new.length} new${warn ? ` (${warn} warning${warn === 1 ? "" : "s"})` : ""}`,
+                 s.gone.length && `${s.gone.length} gone`].filter(Boolean);
+  const first = s.new.filter((i) => i.first_check).length;
+  return { main: `${s.order + 1}. ${s.heading || "Untitled scene"}`,
+           sub: parts.join(" · ") + (first ? ` · ${first} in shots checked for the first time` : ""), worse: warn > 0 };
+}

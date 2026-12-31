@@ -334,3 +334,46 @@ def test_eyelines_across_a_scenes_shots(scene1, store):
     assert ey[0]["shots"] == ["sc01_sh020", "sc01_sh030"] and ey[0]["severity"] == "note"
     assert ey[0]["message"].startswith("Viktor looks screen right toward Mira in sc01_sh020, and Mira looks screen right toward Viktor in sc01_sh030")
     assert not [i for i in sc["issues"] if i["kind"] == "screen_direction"]
+
+
+# ---------- what changed ----------
+def test_what_changed_lists_continuity_issues_new_and_gone(scene1, store):
+    """What changed: the issues new over the window (a character's file swapped in one shot) and the ones gone (the
+    day version of the set swapped back), checking the files at the window's start and at its end."""
+    import datetime as dt
+    from django.utils import timezone
+    from projects.models import Revision
+    c, p, sid = scene1
+
+    def sheets(files, by_slug):
+        for slug, (chars, lib) in by_slug.items():
+            DerivedFile.objects.get_or_create(project=p, source_hash=scene_source(scene_inputs(files, slug)), kind="sheet",
+                                              defaults={"blob": store.put_bytes(json.dumps({"characters": chars, "libraries": [lib]}).encode())})
+
+    lounge, day = "//../../settings/lounge/lounge.blend", "//../../settings/lounge/lounge_day.blend"
+    p.refresh_from_db()
+    files = files_at(p)
+    slugs = ["sc01_sh010", "sc01_sh020", "sc01_sh030", "sc01_sh040"]
+    for i, slug in enumerate(slugs):
+        Shot.objects.create(project=p, scene_id=sid, order=i, slug=slug, start=i * 2, end=i * 2 + 1, text_hash="x", status="approved")
+        files[f"scenes/{slug}/{slug}.blend"] = store.put_bytes(slug.encode())
+    commit(p, files, "shots", "t", expected_parent=p.head_revision, store=store)
+    p.refresh_from_db()
+    files = files_at(p)
+    sheets(files, {"sc01_sh010": ([LINKED], lounge), "sc01_sh020": ([LINKED], lounge), "sc01_sh030": ([LINKED], lounge),
+                   "sc01_sh040": ([LINKED], day)})                       # the day set in a night scene
+    Revision.objects.filter(project=p).update(created=timezone.now() - dt.timedelta(days=3))
+    assert c.get("/api/projects/poc/activity/").json()["continuity"] == {"scenes": [], "new": 0, "gone": 0}
+
+    files.update({"scenes/sc01_sh020/sc01_sh020.blend": store.put_bytes(b"sh020 v2"),
+                  "scenes/sc01_sh040/sc01_sh040.blend": store.put_bytes(b"sh040 v2")})
+    commit(p, files, "a local Viktor in sh020, the night set in sh040", "t", expected_parent=p.head_revision, store=store)
+    p.refresh_from_db()
+    sheets(files_at(p), {"sc01_sh020": ([LOCAL], lounge), "sc01_sh040": ([LINKED], lounge)})
+    d = c.get("/api/projects/poc/activity/").json()
+    sc = next(s for s in d["continuity"]["scenes"] if s["id"] == sid)
+    assert {(i["kind"], tuple(i["shots"])) for i in sc["new"]} == {("wardrobe", ("sc01_sh010", "sc01_sh020")),
+                                                                    ("wardrobe", ("sc01_sh020", "sc01_sh030"))}
+    assert not any(i["first_check"] for i in sc["new"])
+    assert [(i["kind"], i["shots"]) for i in sc["gone"]] == [("time_of_day", ["sc01_sh040"])]
+    assert d["counts"]["continuity"] == d["continuity"]["new"] + d["continuity"]["gone"] >= 3

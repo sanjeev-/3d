@@ -264,11 +264,14 @@ def eyelines(a: tuple, b: tuple) -> list[dict]:
     return out
 
 
-def check(p, store, scene_filter: str | None = None) -> dict:
+def check(p, store, scene_filter: str | None = None, files: dict | None = None) -> dict:
+    """``files``: check the project as these files are (an earlier revision's, for What changed), with today's script
+    and shot list; default the head revision's."""
     imp = current_import(p)
     if not imp:
         return {"script_imported": False, "scenes": [], "issues": 0}
-    files = files_at(p) if p.head_revision else {}
+    if files is None:
+        files = files_at(p) if p.head_revision else {}
     names = {}                                       # any spelling of a character -> one name
     for e in catalog(p, "character", store, files):
         for k in [e["slug"], e["name"], *e["aliases"]]:
@@ -375,3 +378,57 @@ def check(p, store, scene_filter: str | None = None) -> dict:
         out.append({"id": sid, "order": sc.order, "heading": sc.heading, "time_of_day": sc.time_of_day,
                     "checked": checked, "unchecked": unchecked, "issues": issues})
     return {"script_imported": True, "scenes": out, "issues": sum(len(s["issues"]) for s in out)}
+
+
+AREAS_CHECKED = ("scenes/", "characters/", "settings/")       # what continuity reads from the files
+
+
+def _issue_key(i: dict) -> tuple:
+    """The same issue in two checks: what it is and where (not its message, whose numbers can shift a little)."""
+    return (i["kind"], i.get("character"), i.get("prop"), tuple(i["shots"]))
+
+
+def since(p, store, start, end) -> dict:
+    """For What changed: continuity issues new or gone over the window, by scene, checking the files at the window's
+    start and at its end against today's script and shot list. An issue in a shot that wasn't checked at the start
+    (no file or no sheet yet) is new but ``first_check``; one whose shots aren't checked any more isn't counted as
+    gone. {"scenes": [{"id", "order", "heading", "new": [issue], "gone": [issue]}], "new", "gone"}. Report only."""
+    empty = {"scenes": [], "new": 0, "gone": 0}
+    revs = list(p.revisions.filter(created__gte=start, created__lte=end).order_by("number"))
+    if not revs or current_import(p) is None:
+        return empty
+    base = p.revisions.filter(number__lt=revs[0].number).order_by("-number").first()
+    then = files_at(p, base.number) if base else {}
+    now = files_at(p, revs[-1].number)
+    seen = lambda f: {k: v for k, v in f.items() if k.startswith(AREAS_CHECKED)}
+    if seen(then) == seen(now):
+        return empty
+    # What changed refreshes every minute: the two checks (every shot's sheet read twice) are kept for up to five
+    # minutes per pair of revisions, script import, newest sheet and shot list (an edit to a shot's range can lag)
+    from django.core.cache import cache
+    newest = DerivedFile.objects.filter(project=p, kind="sheet").order_by("-id").values_list("id", flat=True).first()
+    shots = ",".join(f"{s}:{a}-{b}" for s, a, b in Shot.objects.filter(project=p).order_by("order").values_list("slug", "start", "end"))
+    import hashlib
+    key = (f"continuity-since:{p.pk}:{base.number if base else 0}:{revs[-1].number}:{current_import(p).id}:{newest}:"
+           + hashlib.sha1(shots.encode()).hexdigest()[:12])
+    hit = cache.get(key)
+    if hit is not None:
+        return hit
+    out = _since(p, store, then, now)
+    cache.set(key, out, 300)
+    return out
+
+
+def _since(p, store, then: dict, now: dict) -> dict:
+    before = {sc["id"]: sc for sc in check(p, store, files=then)["scenes"]}
+    out, n_new, n_gone = [], 0, 0
+    for sc in check(p, store, files=now)["scenes"]:
+        was = before.get(sc["id"]) or {"issues": [], "checked": []}
+        old = {_issue_key(i) for i in was["issues"]}
+        cur = {_issue_key(i) for i in sc["issues"]}
+        new = [dict(i, first_check=not set(i["shots"]) <= set(was["checked"])) for i in sc["issues"] if _issue_key(i) not in old]
+        gone = [i for i in was["issues"] if _issue_key(i) not in cur and set(i["shots"]) <= set(sc["checked"])]
+        if new or gone:
+            out.append({"id": sc["id"], "order": sc["order"], "heading": sc["heading"], "new": new, "gone": gone})
+            n_new, n_gone = n_new + len(new), n_gone + len(gone)
+    return {"scenes": out, "new": n_new, "gone": n_gone}
