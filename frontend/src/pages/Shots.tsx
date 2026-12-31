@@ -6,6 +6,9 @@ import Review from "../Review";
 import { ExportToResolve } from "../scene/Renders";
 import type { Breakdown, CameraMark, ScriptRow, ShotRow } from "../scene/types";
 import { useJobStream } from "../useJobStream";
+import { stamp } from "../time";
+import { download } from "../Dialogue";
+import { recorded, recordingSheet, type SheetLine } from "../recording";
 
 const SIZES = ["unspecified", "wide", "full", "medium", "close", "extreme close", "insert", "over the shoulder", "two shot"];
 
@@ -142,6 +145,30 @@ function ShotRowView({ slug, s }: { slug: string; s: ShotRow }) {
 type Draft = { start: number; end: number; title: string; size: string; characters: string[]; description: string; slug: string | null };
 
 /** The shot-list editor for one script scene: cut between any two lines, name each shot, then approve. */
+type SceneLines = { scene: { id: string; number: number; heading: string }; imported: boolean;
+  lines: (SheetLine & { character: { slug: string | null; name: string } })[];
+  counts: { lines: number; recorded: number; characters: number } };
+
+/** The scene's dialogue for a recording session with several actors: every line in it, whoever speaks it, and the
+ *  ones still without a recorded take as a sheet to print or send (each character's own is on its Dialogue panel). */
+function SceneRecording({ slug, sceneId }: { slug: string; sceneId: string }) {
+  const q = useQuery({ queryKey: ["scene-dialogue", slug, sceneId], queryFn: () => api<SceneLines>(`/projects/${slug}/script-scenes/${sceneId}/dialogue/`) });
+  const d = q.data;
+  if (!d || !d.counts.lines) return null;
+  const c = d.counts, done = d.lines.every(recorded);
+  const who = Array.from(new Set(d.lines.map((l) => l.character.name)));
+  return (
+    <div className="scene-recording">
+      <span className="label">DIALOGUE</span>
+      <span>{c.lines} line{c.lines === 1 ? "" : "s"} from {who.join(", ")} · <span style={{ color: "var(--ink)" }}>{c.recorded} recorded</span></span>
+      <button className="btn btn-text" disabled={done}
+        title={done ? "Every line in the scene has a recorded take" : "The scene's lines without a recorded take, by shot, each with its speaker and the line it answers: plain text to print or send"}
+        onClick={() => download(`scene-${d.scene.number}-recording-sheet.txt`, recordingSheet(`Scene ${d.scene.number} · ${d.scene.heading || "untitled"}`, d.lines))}>
+        Recording sheet</button>
+    </div>
+  );
+}
+
 export function ShotEditor() {
   const { slug = "", sceneId = "" } = useParams();
   const qc = useQueryClient();
@@ -184,7 +211,7 @@ export function ShotEditor() {
         <div><Link to="../.." relative="path" className="mono">← Scenes</Link>
           <h2 style={{ marginTop: 6 }}>Scene {d.order + 1} shots<span className="muted" style={{ fontSize: 22 }}> · {d.heading}</span></h2></div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-          <span className="mono">{shots.length} shots{approved && !dirty ? " · approved" : dirty ? " · unsaved" : " · proposed"}</span>
+          <span className="mono" title={approved && !dirty ? lastApproval(d.shots) : undefined}>{shots.length} shots{approved && !dirty ? ` · approved${approvedBy(d.shots)}` : dirty ? " · unsaved" : " · proposed"}</span>
           <button className="btn" disabled={!dirty || save.isPending} onClick={() => save.mutate(false)}>Save</button>
           <button className="btn btn-primary" disabled={save.isPending || (approved && !dirty)} onClick={() => save.mutate(true)}>Approve shot list</button>
         </div>
@@ -192,6 +219,7 @@ export function ShotEditor() {
       <p className="muted" style={{ fontSize: 14 }}>The script stays the source of truth: each shot is a run of its lines. Click the gap above a line to cut there, or
         click an existing cut to merge. Shots with a file keep their name. A later script edit marks the shots it touches.</p>
       {(save.error as Error | null) && <p className="error">{(save.error as Error).message}</p>}
+      <SceneRecording slug={slug} sceneId={sceneId} />
       <div className="page" style={{ maxWidth: 980, padding: "28px 40px" }}>
         {els.map((e, line) => {
           const i = byStart.get(line);
@@ -288,3 +316,16 @@ export function CameraFromScript({ slug, shot, mark, dirty }: { slug: string; sh
     </div>
   );
 }
+
+/** " by w · Dec 29" from the latest approval in the list (an approval records who made it; the time is in the tooltip). */
+function approvedBy(shots: ShotRow[]): string {
+  const last = shots.filter((s) => s.approved_at).sort((a, b) => b.approved_at!.localeCompare(a.approved_at!))[0];
+  if (!last) return "";
+  const day = new Date(last.approved_at!).toLocaleDateString([], { month: "short", day: "numeric" });
+  return `${last.approved_by ? ` by ${last.approved_by}` : ""} · ${day}`;
+}
+
+const lastApproval = (shots: ShotRow[]) => {
+  const at = shots.map((s) => s.approved_at).filter(Boolean).sort().pop();
+  return at ? `Approved ${stamp(at)}` : undefined;
+};

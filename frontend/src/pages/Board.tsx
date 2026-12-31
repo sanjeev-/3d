@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { blobUrl, api } from "../api";
 import { TakeCircle } from "../doodles";
 import { useJobStream } from "../useJobStream";
+import { boardCharacters, continuityByShot, continuityLabel, dialogueTag, forCharacter, inShot, needsYou, type ContinuityIssue, type ShotContinuity, type ShotDialogue } from "../board";
 
 type Status = "no_file" | "needs_review" | "ready" | "rendered";
 type BoardShot = {
@@ -10,39 +11,51 @@ type BoardShot = {
   approved: boolean; has_file: boolean; script_changed: boolean; thumb: string | null; rendering: boolean; pending: number; status: Status;
   notes_open: number; signed_off: { by: string | null; at: string } | null;
   motion_issues: number | null;      // the motion check of the shot's characters (null: not measured yet)
+  dialogue?: ShotDialogue | null;    // its lines and how many have a recorded take (null: no dialogue)
   render: { id: number; quality: "preview" | "final"; poster: string | null; mp4: string | null; stale: boolean; created: string } | null;
 };
-type Issue = { kind: "wardrobe" | "missing" | "gap" | "time_of_day"; severity: "warning" | "note"; character: string | null; shots: string[]; message: string };
+type Issue = ContinuityIssue;
 type Continuity = { scenes: { id: string; issues: Issue[]; unchecked: { shot: string; why: string }[] }[]; issues: number };
 type BoardData = { script_imported: boolean; scenes: { id: string; order: number; heading: string; shots: number }[]; shots: BoardShot[];
-  counts: Record<Status, number> & { notes_open?: number; signed_off?: number; motion_issues?: number } };
-const STATUS: [Status | "all", string][] = [["all", "All"], ["needs_review", "Needs review"], ["ready", "Ready to render"], ["rendered", "Rendered"], ["no_file", "No file"]];
+  counts: Record<Status, number> & { notes_open?: number; signed_off?: number; motion_issues?: number; lines?: number; lines_recorded?: number; lines_lip_synced?: number } };
+type Filter = Status | "all" | "needs_you";
+const STATUS: [Filter, string][] = [["all", "All"], ["needs_you", "Needs you"], ["needs_review", "Needs review"], ["ready", "Ready to render"], ["rendered", "Rendered"], ["no_file", "No file"]];
 const LABEL: Record<Status, string> = { no_file: "No file", needs_review: "Needs review", ready: "Ready", rendered: "Rendered" };
 
 /** Every shot of every scene, in script order: its latest render, its status and what's waiting for you. */
 export default function Board() {
   const { slug = "" } = useParams();
   const [params, setParams] = useSearchParams();
+  const who = params.get("character") ?? "";                // one character's shots, or everyone
   useJobStream(true);
   const q = useQuery({ queryKey: ["board", slug], queryFn: () => api<BoardData>(`/projects/${slug}/board/`), refetchInterval: 30_000 });
   const cont = useQuery({ queryKey: ["continuity", slug], queryFn: () => api<Continuity>(`/projects/${slug}/continuity/`), staleTime: 60_000 });
-  const issuesOf = (id: string) => cont.data?.scenes.find((x) => x.id === id)?.issues ?? [];
-  const status = (params.get("status") ?? "all") as Status | "all";
+  const issuesOf = (id: string) => (cont.data?.scenes.find((x) => x.id === id)?.issues ?? [])
+    .filter((i) => !who || (i.character ?? "").toLowerCase() === who.toLowerCase());     // one character: theirs only
+  const allByShot = continuityByShot((cont.data?.scenes ?? []).flatMap((x) => x.issues));
+  const status = (params.get("status") ?? "all") as Filter;
   const scene = params.get("scene") ?? "";
   const set = (k: string, v: string) => { const n = new URLSearchParams(params); if (v) n.set(k, v); else n.delete(k); setParams(n, { replace: true }); };
   const d = q.data;
   if (q.isError) return <p className="error">{(q.error as Error).message}</p>;
   if (!d) return null;
-  const inScene = d.shots.filter((s) => !scene || s.scene === scene);
-  const count = (k: Status | "all") => (k === "all" ? inScene.length : inScene.filter((s) => s.status === k).length);
-  const shown = inScene.filter((s) => status === "all" || s.status === status);
+  // one character's shots (?character=): each card with their own lines and the continuity issues that name them
+  const shots = !who ? d.shots : d.shots.filter((s) => inShot(s, who)).map((s) => ({ ...s, dialogue: forCharacter(s, allByShot[s.slug], who).dialogue }));
+  const byShot = !who ? allByShot : Object.fromEntries(d.shots.map((s) => [s.slug, forCharacter(s, allByShot[s.slug], who).continuity])
+    .filter(([, c]) => c)) as Record<string, ShotContinuity>;
+  const people = boardCharacters(d.shots);
+  const inScene = shots.filter((s) => !scene || s.scene === scene);
+  const mineLines = inScene.reduce((a, s) => [a[0] + (s.dialogue?.lines ?? 0), a[1] + (s.dialogue?.recorded ?? 0)], [0, 0]);
+  const matches = (s: BoardShot, k: Filter) => k === "all" || (k === "needs_you" ? needsYou(s, byShot[s.slug]).length > 0 : s.status === k);
+  const count = (k: Filter) => inScene.filter((s) => matches(s, k)).length;
+  const shown = inScene.filter((s) => matches(s, status));
   const groups = d.scenes.filter((sc) => !scene || sc.id === scene).map((sc) => ({ sc, shots: shown.filter((s) => s.scene === sc.id) })).filter((g) => g.shots.length);
   return (
     <div>
       <div className="section-head">
         <h2>Review board</h2>
         <span className="mono">{d.shots.length} shots · {d.counts.rendered} rendered · {d.counts.needs_review} need review
-          {d.counts.signed_off ? ` · ${d.counts.signed_off} approved` : ""}{d.counts.notes_open ? ` · ${d.counts.notes_open} open note${d.counts.notes_open === 1 ? "" : "s"}` : ""}
+          {d.counts.signed_off ? ` · ${d.counts.signed_off} approved` : ""}{d.counts.lines ? ` · ${d.counts.lines_recorded ?? 0} of ${d.counts.lines} lines recorded` : ""}{d.counts.lines_recorded ? ` · ${d.counts.lines_lip_synced ?? 0} lip synced` : ""}{d.counts.notes_open ? ` · ${d.counts.notes_open} open note${d.counts.notes_open === 1 ? "" : "s"}` : ""}
           {cont.data ? ` · ${cont.data.issues} continuity note${cont.data.issues === 1 ? "" : "s"}` : ""}</span>
       </div>
       {!d.script_imported ? <p className="muted">Import the screenplay (Script → Import from Scrivener) and split its scenes into shots to see them here.</p> : <>
@@ -58,14 +71,21 @@ export default function Board() {
             <option value="">All scenes</option>
             {d.scenes.map((sc) => <option key={sc.id} value={sc.id}>{sc.order + 1}. {sc.heading || "Untitled scene"} ({sc.shots})</option>)}
           </select>
+          {people.length > 0 && <select className="select" style={{ maxWidth: 220 }} value={who} onChange={(e) => set("character", e.target.value)} aria-label="Character">
+            <option value="">Everyone</option>
+            {people.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>}
         </div>
-        {!groups.length && <p className="muted">{d.shots.length ? "No shots match." : "No shots yet. Open a scene in Scenes and split it into shots."}</p>}
+        {who && <p className="board-who">{who}: in {inScene.length} shot{inScene.length === 1 ? "" : "s"}{mineLines[0] ? ` · ${mineLines[1]} of ${mineLines[0]} of their lines recorded` : " · no lines"}
+          {" · "}continuity issues that name them only</p>}
+        {!groups.length && <p className="muted">{!d.shots.length ? "No shots yet. Open a scene in Scenes and split it into shots."
+          : status === "needs_you" ? "Nothing is waiting for you: no changes to review, open notes, continuity warnings or unapproved shots." : "No shots match."}</p>}
         {groups.map(({ sc, shots }) => (
           <section key={sc.id} style={{ marginBottom: 40 }}>
             <div className="board-scene"><span className="mono">SCENE {sc.order + 1}</span><h3>{sc.heading || "Untitled scene"}</h3>
               <Link to={`../scenes/script/${sc.id}`} className="btn btn-text" style={{ marginLeft: "auto" }}>Shots →</Link></div>
             <ContinuityNotes issues={issuesOf(sc.id)} />
-            <div className="board-grid">{shots.map((s) => <ShotCard key={s.slug} slug={slug} s={s} />)}</div>
+            <div className="board-grid">{shots.map((s) => <ShotCard key={s.slug} slug={slug} s={s} c={byShot[s.slug]} needs={status === "needs_you"} />)}</div>
           </section>
         ))}
       </>}
@@ -73,8 +93,11 @@ export default function Board() {
   );
 }
 
-function ShotCard({ slug, s }: { slug: string; s: BoardShot }) {
+function ShotCard({ slug, s, c, needs }: { slug: string; s: BoardShot; c?: ShotContinuity; needs: boolean }) {
   const img = s.render?.poster ?? s.thumb;
+  const why = needsYou(s, c);
+  const cl = continuityLabel(c);
+  const dl = dialogueTag(s.dialogue);
   const to = s.has_file ? `../scenes/${s.slug}` : `../scenes/script/${s.scene}`;
   return (
     <Link to={to} className="board-card">
@@ -87,11 +110,16 @@ function ShotCard({ slug, s }: { slug: string; s: BoardShot }) {
         <span className={`chip${s.status === "rendered" ? "" : " mist"}`}>{s.status === "needs_review" && <span className="dot" />}
           {s.status === "rendered" && <span className="dot ink" />}{LABEL[s.status]}{s.pending > 1 ? ` · ${s.pending}` : ""}</span>
       </div>
-      {(s.signed_off || s.notes_open > 0 || !!s.motion_issues) && <span className="board-flags">
+      {(s.signed_off || s.notes_open > 0 || !!s.motion_issues || !!cl || !!dl.text) && <span className="board-flags">
         {s.signed_off && <span className="issue-tag still" title={`Approved by ${s.signed_off.by ?? "someone"}, ${new Date(s.signed_off.at).toLocaleString()}`}>approved</span>}
         {s.notes_open > 0 && <span className="issue-tag">{s.notes_open} open note{s.notes_open === 1 ? "" : "s"}</span>}
         {!!s.motion_issues && <span className="issue-tag" title="Motion check of the shot's characters (foot slide, pops, flipped knees, a dead stare): marked on their timeline lanes">
-          {s.motion_issues} motion issue{s.motion_issues === 1 ? "" : "s"}</span>}</span>}
+          {s.motion_issues} motion issue{s.motion_issues === 1 ? "" : "s"}</span>}
+        {dl.text && <span className={`issue-tag${dl.done ? " still" : ""}`} title="Lines in the shot with a recorded take (the character's Dialogue panel has each line)">
+          {dl.text}</span>}
+        {cl && <span className="issue-tag" title={c!.issues.map((i) => `${i.severity === "warning" ? "Warning" : "Note"}: ${i.message}`).join("\n")}>
+          {c!.warnings > 0 && <span className="dot" aria-label="warning" />}{cl}</span>}</span>}
+      {needs && why.length > 0 && <span className="board-needs">Needs you: {why.join(" · ")}</span>}
       {s.title && <span className="board-title">{s.title}</span>}
       <span className="muted" style={{ fontSize: 13 }}>
         {[s.size, s.characters.join(", ")].filter(Boolean).join(" · ") || "\u00a0"}

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
-import { api, blobUrl, upload, VERDICT, type Verdict } from "../api";
+import { api, blobUrl, upload, type ReviewStatus } from "../api";
 import { useJobStream } from "../useJobStream";
 import OpenInBlender from "../OpenInBlender";
+import ReviewLine from "../ReviewStatus";
 
 type Swatch = { name: string; hex: string };
 export type StyleSettings = { animate_on_twos: boolean; variable_line_thickness: boolean };
@@ -13,7 +14,7 @@ type StyleData = {
     settings: StyleSettings };
   guide: string;
   base_models: { type: string; path: string; hash: string; preview: string | null; previewing: boolean; characters: string[];
-    review: { latest_verdict: Verdict | null; latest_review: number | null; current_verdict: Verdict | null; reviewed_current: boolean; approved_current: boolean; reviews: number; waiting?: { created: string; summary: string } | null } }[];
+    review: ReviewStatus }[];
   refs: { name: string; path: string; hash: string }[];
   clone_sources: { slug: string; title: string }[];
 };
@@ -134,7 +135,7 @@ export default function Style() {
                 <OpenInBlender slug={slug} path={b.path} label="Open" />
                 <button className="btn btn-text" onClick={() => window.confirm(`Remove the ${b.type} base model? Characters made from it keep their copy.`) && remove.mutate(b.path)}>Remove</button>
               </div>
-              <BaseStatus r={b.review} />
+              <ReviewLine r={b.review} />
               <span className="muted" style={{ fontSize: 13 }}>{b.characters.length ? `Used by ${b.characters.join(", ")}` : "No characters made from it yet"}</span>
             </div>
           ))}
@@ -149,24 +150,6 @@ export default function Style() {
         </div>
       </section>
     </div>
-  );
-}
-
-/** The base model's review state: its latest verdict, and whether the current version is reviewed and approved. */
-function BaseStatus({ r }: { r: StyleData["base_models"][number]["review"] }) {
-  const w = r.waiting;
-  const latest = w && <span style={{ fontSize: 13, display: "block", marginTop: 4 }}><span className="dot" style={{ display: "inline-block", marginRight: 6 }} />
-    Latest: {new Date(w.created).toLocaleDateString(undefined, { month: "short", day: "numeric" })} · {w.summary} <span className="muted">· waiting for you</span></span>;
-  if (!r.reviews) return <span><span className="muted" style={{ fontSize: 13 }}>Not reviewed yet</span>{latest}</span>;
-  return (
-    <span>
-    <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
-      {r.approved_current ? <span className="chip"><span className="dot ink" />Approved</span>
-        : <span className="chip mist">{r.reviewed_current ? "Not approved" : "This version not reviewed"}</span>}
-      <span className="muted">{r.reviewed_current ? `Verdict: ${VERDICT[r.current_verdict!]}` : `Last review: ${VERDICT[r.latest_verdict!]}`}</span>
-    </span>
-    {latest}
-    </span>
   );
 }
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, blobUrl, issueCounts, VERDICT, type IssueChanges, type MotionTest, type Verdict } from "../api";
@@ -7,9 +7,11 @@ import OpenInBlender from "../OpenInBlender";
 import Review from "../Review";
 import Versions from "../Versions";
 import LatestVersions from "../LatestVersions";
-import MotionCheckPanel from "../MotionCheck";
-import type { MotionCheck } from "../motion";
+import MotionCheckPanel, { IssueStrip } from "../MotionCheck";
+import { checkRange, frameTime, motionSeries, motionSince, runMotionSummary, timeFrame, type MotionCheck, type MotionNumbers, type MotionRow, type RunMotion, type VideoRange } from "../motion";
 import { useJobStream } from "../useJobStream";
+import { parseWhere, type Spot } from "../where";
+import { roundIssues } from "../issues";
 import { okToSpend, useBudget } from "../budget";
 
 type Issue = { aspect: string; severity: "high" | "medium" | "low"; where: string; what: string; fix: string };
@@ -17,19 +19,33 @@ type ReviewRow = {
   id: number; target: string; blend_hash: string; notes: string; state: "rendering" | "reviewing" | "reviewed" | "approved" | "failed";
   current: boolean; created: string; approved_by: string | null; error: string; message: string; progress: number | null;
   item: number | null; fix_of: number | null;      // a review of an agent's proposed version (change item), and the review it fixes
+  refs_used?: string[] | null;                      // the reference images (hashes) its AI review was given
   issue_changes?: IssueChanges | null;              // its issues against the previous review: still there, new, fixed
   renders: { videos?: Record<string, string>; stills?: Record<string, string[]>; expressions?: Record<string, string>; report?: { skipped?: Record<string, string>; height_m?: number }; talk_line?: string;
     motion?: MotionCheck;                           // the walk, measured on the rig (foot slide, pops, flipped knees)
     tests?: Record<string, MotionTest> };           // the file's motion tests (turn, talk): videos test_<key>, each measured
   ai: { verdict?: "reads_as_human" | "close" | "not_yet"; summary?: string; scores?: Record<string, number>; issues?: Issue[]; strengths?: string[] };
 };
-type HistoryPoint = { review: number; blend_hash: string; created: string; verdict: Verdict; scores: Record<string, number>; approved: boolean; current: boolean };
-type RoundRow = { review: number; item: number; state: "pending" | "approved" | "rejected" | "conflict"; verdict: Verdict; scores: Record<string, number>; summary: string };
+type HistoryPoint = { review: number; blend_hash: string; created: string; verdict: Verdict; scores: Record<string, number>; approved: boolean; current: boolean;
+  /** The motion check of that review's walk and tests, in brief (left out where it wasn't measured). */
+  motion?: MotionNumbers };
+type RoundRow = { review: number; item: number; state: "pending" | "approved" | "rejected" | "conflict"; verdict: Verdict; scores: Record<string, number>; summary: string;
+  path?: string;
+  /** Still pending, but the file changed since the round was made from it (another round approved, or a new version). */
+  stale?: boolean;
+  motion?: MotionRow[] };
 type RoundsJob = { job: string; status: string; message: string; progress: number | null; created: string; review: number; focus: string[];
   cap: { rounds?: number; gpu_minutes?: number; usage_usd?: number }; stopped: string | null; stopped_text: string | null; error: string;
-  cost_usd: number | null; rounds: RoundRow[]; control?: "scripts" | "computer_use";
+  cost_usd: number | null; rounds: RoundRow[]; motion?: RunMotion[]; control?: "scripts" | "computer_use";
   campaign?: { run: number; target: number; ended: string | null; next: string | null } | null };
-type Data = { target: string; current: string | null; reviews: ReviewRow[]; history: HistoryPoint[]; rounds: RoundsJob[] };
+/** An AI issue's moment to show: its ``where`` and the video ``key`` it names in this review (parseWhere); each row of
+ *  the media (this review, the one compared with) finds it in its own renders. ``n`` counts clicks, so the same link
+ *  clicked again seeks again. */
+type Look = { where: string; key: string; n: number };
+/** The moment in one video: seconds in, or a share of it; neither = just show it. ``scroll``: bring it into view. */
+type VideoLook = { seconds: number | null; fraction: number | null; n: number; scroll: boolean };
+type Ref = { path: string; hash: string; name: string; own: boolean };
+type Data = { target: string; current: string | null; reviews: ReviewRow[]; history: HistoryPoint[]; rounds: RoundsJob[]; refs?: Ref[] };
 const BUSY = ["rendering", "reviewing"];
 const RUNNING = ["queued", "running", "stuck"];
 const EXPR_ORDER = ["neutral", "smile", "talk", "blink", "surprise", "frown"];
@@ -50,6 +66,8 @@ export default function CharacterReview() {
   const [sel, setSel] = useState<number | null>(params.get("review") ? Number(params.get("review")) : null);
   const [cmp, setCmp] = useState<number | null>(null);
   const [motion, setMotion] = useState("");         // the walk ("") or one of the motion tests, in the media and the check
+  const seekMotion = useRef<((frame: number) => void) | null>(null);   // this review's motion video, to a frame
+  const [look, setLook] = useState<Look | null>(null);                  // an AI issue's moment, in this review's video
   const budget = useBudget(slug).data;
   const d = q.data;
   if (!d) return null;
@@ -83,7 +101,7 @@ export default function CharacterReview() {
       {d.current && <MotionTests slug={slug} target={target} />}
 
       {d.history.length > 1 && <ScoreHistory points={d.history} onPick={(id) => { setSel(id); setCmp(null); }} />}
-      {(d.rounds ?? []).length > 0 && <Rounds runs={d.rounds} reviews={d.reviews} onOpen={(id) => { setSel(id); setCmp(null); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
+      {(d.rounds ?? []).length > 0 && <Rounds slug={slug} target={target} runs={d.rounds} reviews={d.reviews} onOpen={(id) => { setSel(id); setCmp(null); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
       {!r ? <p className="muted">No reviews yet.</p> : <>
         <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 14, flexWrap: "wrap" }}>
           <select className="select" value={r.id} onChange={(e) => setSel(+e.target.value)} aria-label="Review">
@@ -103,13 +121,28 @@ export default function CharacterReview() {
         </div>
         {r.error && <p className="error">{r.error}</p>}
         {r.ai.summary && <Verdict r={r} />}
-        <Media slug={slug} r={r} other={other} motion={motion} setMotion={setMotion} />
+        <Media slug={slug} r={r} other={other} motion={motion} setMotion={setMotion} seekRef={seekMotion} look={look} />
+        <References slug={slug} r={r} refs={d.refs ?? []} own={!type} />
         {(() => {
           const t = motion ? r.renders.tests?.[motion] : undefined;
-          return t ? <MotionCheckPanel m={t.motion} of={`${t.label} test`} />
-            : r.renders.motion && <MotionCheckPanel m={r.renders.motion} of={r.renders.tests && Object.keys(r.renders.tests).length ? "Walk" : undefined} />;
+          const m = t ? t.motion : r.renders.motion;
+          const video = r.renders.videos?.[motion ? `test_${motion}` : "walk"];
+          // against: the review you compare with, else the one its AI issues were compared with, else the last earlier version's
+          const at = d.reviews.indexOf(r);
+          const prev = other ?? d.reviews.find((x) => x.id === r.issue_changes?.against)
+            ?? d.reviews.slice(at + 1).find((x) => x.blend_hash !== r.blend_hash && (motion ? x.renders.tests?.[motion] : x.renders.motion));
+          const pm = prev && (motion ? prev.renders.tests?.[motion]?.motion : prev.renders.motion);
+          return m && <MotionCheckPanel m={m} of={t ? `${t.label} test` : r.renders.tests && Object.keys(r.renders.tests).length ? "Walk" : undefined}
+                                        range={video ? checkRange(m) : null} onFrame={(f) => seekMotion.current?.(f)}
+                                        against={pm ? { m: pm, label: `the review of ${new Date(prev!.created).toLocaleDateString()}` } : null} />;
         })()}
-        {r.ai.issues && <Issues slug={slug} r={r} target={target} onDone={() => qc.invalidateQueries({ queryKey: ["changesets"] })} />}
+        {r.ai.issues && <Issues slug={slug} r={r} target={target} onDone={() => qc.invalidateQueries({ queryKey: ["changesets"] })}
+          against={other ?? d.reviews.find((x) => x.id === r.issue_changes?.against)}
+          onLook={(where, s) => {
+            if (s.key === "walk") setMotion("");
+            else if (s.key.startsWith("test_")) setMotion(s.key.slice(5));
+            setLook((x) => ({ where, key: s.key, n: (x?.n ?? 0) + 1 }));
+          }} />}
         {r.ai.issues && r.ai.issues.length > 0 && r.current && <RunRounds slug={slug} r={r} target={target} busy={(d.rounds ?? []).some((j) => RUNNING.includes(j.status))} />}
         {r.ai.verdict && r.current && !r.approved_by && <Approve slug={slug} r={r} target={target} />}
       </>}
@@ -181,9 +214,72 @@ function MotionTabs({ rows, motion, setMotion }: { rows: ReviewRow[]; motion: st
   );
 }
 
-function Media({ slug, r, other, motion, setMotion }: { slug: string; r: ReviewRow; other?: ReviewRow; motion: string; setMotion: (k: string) => void }) {
+/** Shows ``look`` in the video: paused at its moment (once the video has loaded), scrolled into view; a look with no
+ *  moment only scrolls to the video. Runs again on each click (``look.n``). */
+function useLook(ref: { current: HTMLVideoElement | null }, look?: VideoLook | null) {
+  useEffect(() => {
+    const v = ref.current;
+    if (!v || !look) return;
+    const go = () => {
+      if (look.seconds != null || look.fraction != null) {
+        v.pause();
+        const t = look.seconds ?? (look.fraction ?? 0) * (v.duration || 0);
+        v.currentTime = Math.max(0, Math.min(t, v.duration || t));
+      }
+      if (look.scroll) v.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    };
+    if (v.readyState >= 1) { go(); return; }
+    v.addEventListener("loadedmetadata", go, { once: true });
+    return () => v.removeEventListener("loadedmetadata", go);
+  }, [look?.n]);   // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** A review video (the turntable, the talking close-up) that an AI issue's link can seek. */
+function LookVideo({ slug, h, look }: { slug: string; h: string; look?: VideoLook | null }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useLook(ref, look);
+  return <video ref={ref} controls loop muted autoPlay playsInline src={blobUrl(slug, h, "mp4")} style={{ width: "100%", borderRadius: "var(--radius-view)", background: "#1d1c1a", display: "block" }} />;
+}
+
+/** The walk or a motion test, with the motion check's issues on a strip under it. ``seekRef`` receives the way to show
+ *  a frame (pause there), for the check's frame links below; ``look``, an AI issue's moment in it. */
+function MotionVideo({ slug, h, m, seekRef, look }: { slug: string; h: string; m?: MotionCheck; seekRef?: MutableRefObject<((frame: number) => void) | null>; look?: VideoLook | null }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useLook(ref, look);
+  const [now, setNow] = useState<number>();
+  const range: VideoRange | null = checkRange(m);
+  const seek = (f: number) => {
+    const v = ref.current, t = range ? frameTime(f, range) : null;
+    if (!v || t == null) return;
+    v.pause();
+    v.currentTime = t;
+    setNow(f);
+    v.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+  useEffect(() => {
+    if (!seekRef) return;
+    seekRef.current = seek;
+    return () => { if (seekRef.current === seek) seekRef.current = null; };
+  });
+  return <>
+    <video ref={ref} controls loop muted autoPlay playsInline src={blobUrl(slug, h, "mp4")}
+           onTimeUpdate={(e) => range && setNow(timeFrame(e.currentTarget.currentTime, range))}
+           style={{ width: "100%", borderRadius: "var(--radius-view)", background: "#1d1c1a", display: "block" }} />
+    <IssueStrip m={m} range={range} onFrame={seek} now={now} />
+  </>;
+}
+
+function Media({ slug, r, other, motion, setMotion, seekRef, look }: { slug: string; r: ReviewRow; other?: ReviewRow; motion: string; setMotion: (k: string) => void;
+  seekRef: MutableRefObject<((frame: number) => void) | null>; look?: Look | null }) {
+  // the issue's moment in each row's own video: the compared review's frames can differ, so each parses it itself
+  const lookAt = (x: ReviewRow, k: string): VideoLook | null => {
+    if (!look || look.key !== k) return null;
+    const s = parseWhere(look.where, x.renders);
+    if (s?.kind !== "video" || s.key !== k) return null;
+    return { seconds: s.seconds, fraction: s.fraction, n: look.n, scroll: x.id === r.id };
+  };
   const vid = (x: ReviewRow, k: string) => x.renders.videos?.[k]
-    ? <video key={x.id + k} controls loop muted autoPlay playsInline src={blobUrl(slug, x.renders.videos[k], "mp4")} style={{ width: "100%", borderRadius: "var(--radius-view)", background: "#1d1c1a" }} />
+    ? <LookVideo key={x.id + k} slug={slug} h={x.renders.videos[k]} look={lookAt(x, k)} />
     : <div className="muted" style={{ fontSize: 13, padding: 20, border: "1px dashed var(--chalk)", borderRadius: "var(--radius-view)" }}>{x.renders.report?.skipped?.[k] ?? (BUSY.includes(x.state) ? "Rendering…" : "—")}</div>;
   const rows = other ? [r, other] : [r];
   // with tabs in the motion column, the other columns' labels sit on the tabs' baseline, so the videos line up
@@ -202,7 +298,12 @@ function Media({ slug, r, other, motion, setMotion }: { slug: string; r: ReviewR
                 : head(motion ? `${(x.renders.tests?.[motion]?.label ?? motion).toUpperCase()} TEST` : "WALK")}
               {motion && !x.renders.tests?.[motion]
                 ? <div className="muted" style={{ fontSize: 13, padding: 20, border: "1px dashed var(--chalk)", borderRadius: "var(--radius-view)" }}>Not in this version</div>
-                : vid(x, motion ? `test_${motion}` : "walk")}
+                : (() => {
+                  const k = motion ? `test_${motion}` : "walk";
+                  const h = x.renders.videos?.[k];
+                  return h ? <MotionVideo key={x.id + k} slug={slug} h={h} m={motion ? x.renders.tests?.[motion]?.motion : x.renders.motion}
+                                          seekRef={i === 0 ? seekRef : undefined} look={lookAt(x, k)} /> : vid(x, k);
+                })()}
               {motion && x.renders.tests?.[motion] && <p className="muted" style={{ fontSize: 12 }}>{x.renders.tests[motion].about}</p>}</div>
             <div>{head("TALKING CLOSE-UP")}{vid(x, "talk")}{x.renders.talk_line && <p className="muted" style={{ fontSize: 12 }}>“{x.renders.talk_line}”</p>}</div>
           </div>
@@ -220,8 +321,83 @@ function Media({ slug, r, other, motion, setMotion }: { slug: string; r: ReviewR
   );
 }
 
-function Issues({ slug, r, target, onDone }: { slug: string; r: ReviewRow; target: string; onDone: () => void }) {
+const ANGLE = (i: number, n: number) => `${Math.round((i * 360) / n)}°`;
+
+/** The references beside the renders: one reference image large, next to the turntable at the angle you pick, so the
+ *  likeness can be judged side by side (VISION.md: characters should look like their references). */
+function References({ slug, r, refs, own }: { slug: string; r: ReviewRow; refs: Ref[]; own: boolean }) {
+  const [pick, setPick] = useState(0);
+  const [angle, setAngle] = useState(0);
+  const turn = r.renders.stills?.turntable ?? [];
+  if (!refs.length)
+    return <p className="muted" style={{ fontSize: 13, margin: "-8px 0 20px" }}>No reference images yet: add them in Style{own ? " or the character's refs folder" : ""}, and the next review is judged against them.</p>;
+  const ref = refs[Math.min(pick, refs.length - 1)];
+  const used = r.refs_used ? new Set(r.refs_used) : null;
+  const gone = used ? [...used].filter((h) => !refs.some((x) => x.hash === h)).length : 0;
+  return (
+    <section className="panel ref-compare" aria-label="References side by side">
+      <div style={{ display: "flex", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
+        <span className="label" style={{ margin: 0 }}>REFERENCES · SIDE BY SIDE</span>
+        <span className="muted" style={{ fontSize: 13 }}>
+          {used ? `This review was judged against ${used.size} reference image${used.size === 1 ? "" : "s"}` : "Not reviewed against references yet"}
+          {gone ? ` (${gone} since removed or replaced)` : ""}.</span>
+      </div>
+      <div className="ref-compare-pair">
+        <figure><span className="label">{ref.own ? "CHARACTER REFERENCE" : "STYLE REFERENCE"} · {ref.name}</span>
+          <img src={blobUrl(slug, ref.hash)} alt={`Reference ${ref.name}`} /></figure>
+        <figure><span className="label">TURNTABLE · {turn.length ? ANGLE(angle, turn.length) : "not rendered"}</span>
+          {turn.length ? <img src={blobUrl(slug, turn[Math.min(angle, turn.length - 1)], "png")} alt={`Turntable at ${ANGLE(angle, turn.length)}`} />
+            : <div className="muted" style={{ fontSize: 13, padding: 20, border: "1px dashed var(--chalk)", borderRadius: "var(--radius-view)" }}>{BUSY.includes(r.state) ? "Rendering…" : "—"}</div>}</figure>
+      </div>
+      <div className="ref-compare-picks">
+        <div role="group" aria-label="Reference image">
+          {refs.map((x, i) => (
+            <button key={x.hash + i} type="button" className={i === pick ? "on" : ""} aria-pressed={i === pick} title={x.path} onClick={() => setPick(i)}>
+              <img src={blobUrl(slug, x.hash)} alt="" />{used?.has(x.hash) && <span className="dot ink" aria-label="given to the review" />}</button>
+          ))}
+        </div>
+        {turn.length > 1 && <div role="group" aria-label="Turntable angle">
+          {turn.map((h, i) => (
+            <button key={h + i} type="button" className={i === angle ? "on" : ""} aria-pressed={i === angle} title={ANGLE(i, turn.length)} onClick={() => setAngle(i)}>
+              <img src={blobUrl(slug, h, "png")} alt="" /></button>
+          ))}
+        </div>}
+      </div>
+    </section>
+  );
+}
+
+/** An issue's ``where``: a link to the still or the moment in a video it names (the still opens under the issue), or
+ *  plain text when it names none of the review's renders. */
+function Where({ spot, text, open, onStill, onLook }: { spot: Spot | null; text: string; open: boolean; onStill: () => void;
+  onLook: (where: string, s: Extract<Spot, { kind: "video" }>) => void }) {
+  if (!spot) return <>{text}</>;
+  return spot.kind === "still"
+    ? <button type="button" className="frame-link where-link" aria-expanded={open} title={`${open ? "Hide" : "Show"} ${spot.label}`} onClick={onStill}>{text}</button>
+    : <button type="button" className="frame-link where-link" title={`Show ${spot.label}${spot.seconds != null || spot.fraction != null ? ", paused" : ""}`}
+              onClick={() => onLook(text, spot)}>{text}</button>;
+}
+
+/** An issue's still, and beside it the same still in ``against`` (the review compared with, else the one these issues
+ *  were compared with) when it has one, so a fix can be judged against the version before. */
+function IssueStill({ slug, spot, where, r, against }: { slug: string; spot: Extract<Spot, { kind: "still" }>; where: string; r: ReviewRow; against?: ReviewRow }) {
+  const was = against ? parseWhere(where, against.renders) : null;
+  const fig = (label: string, h: string, alt: string) => (
+    <figure className="issue-still"><img src={blobUrl(slug, h, "png")} alt={alt} /><figcaption className="mono">{label}</figcaption></figure>);
+  if (!against || was?.kind !== "still") return fig(spot.label, spot.hash, spot.label);
+  const when = (x: ReviewRow) => new Date(x.created).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return (
+    <div className="issue-stills">
+      {fig(`this review · ${spot.label}`, spot.hash, `${spot.label}, this review`)}
+      {fig(`${when(against)}${against.created > r.created ? " (later)" : ""} · ${was.label}`, was.hash, `${was.label}, the review of ${when(against)}`)}
+    </div>
+  );
+}
+
+function Issues({ slug, r, target, onDone, onLook, against }: { slug: string; r: ReviewRow; target: string; onDone: () => void;
+  onLook: (where: string, s: Extract<Spot, { kind: "video" }>) => void; against?: ReviewRow }) {
   const [picked, setPicked] = useState<number[]>([]);
+  const [still, setStill] = useState<number | null>(null);   // the issue whose still is open under it
   const [extra, setExtra] = useState("");
   const fix = useMutation({ mutationFn: () => api(`/projects/${slug}/reviews/${r.id}/fix/`, { json: { issues: picked, extra } }),
     onSuccess: () => { setPicked([]); onDone(); } });
@@ -234,16 +410,18 @@ function Issues({ slug, r, target, onDone }: { slug: string; r: ReviewRow; targe
       <span className="label">ISSUES · {issues.length}{ch ? ` · against the review of ${new Date(ch.against_created).toLocaleString()}: ${issueCounts(ch)}` : ""}</span>
       {issues.length === 0 && <p className="muted">None found.</p>}
       <table className="table"><tbody>
-        {issues.map((it, i) => ({ it, i })).sort((a, b) => order[a.it.severity] - order[b.it.severity]).map(({ it, i }) => (
+        {issues.map((it, i) => ({ it, i, spot: parseWhere(it.where, r.renders) })).sort((a, b) => order[a.it.severity] - order[b.it.severity]).map(({ it, i, spot }) => (
           <tr key={i}>
             <td style={{ width: 28, verticalAlign: "top" }}><input type="checkbox" checked={picked.includes(i)} aria-label={`Fix: ${it.what}`}
               onChange={(e) => setPicked(e.target.checked ? [...picked, i] : picked.filter((x) => x !== i))} /></td>
             <td style={{ width: 90, verticalAlign: "top" }}><span className="chip"><span className={`dot ${it.severity === "high" ? "" : it.severity === "medium" ? "pencil" : "ink"}`} />{it.severity}</span></td>
             <td style={{ whiteSpace: "normal" }}>
               <div style={{ color: "var(--ink)" }}>{it.what}</div>
-              <div className="muted" style={{ fontSize: 13 }}>{it.aspect.replace(/_/g, " ")} · {it.where}
+              <div className="muted" style={{ fontSize: 13 }}>{it.aspect.replace(/_/g, " ")} · <Where spot={spot} text={it.where} open={still === i}
+                onStill={() => setStill(still === i ? null : i)} onLook={onLook} />
                 {ch && <> · <span className={`issue-tag${ch.status[i] === "still" ? " still" : ""}`} title={earlier(i) ? `Earlier: “${earlier(i)!.what}”` : "Not in the previous review"}>
                   {ch.status[i] === "still" ? "still there" : "new"}</span></>}</div>
+              {spot?.kind === "still" && still === i && <IssueStill slug={slug} spot={spot} where={it.where} r={r} against={against} />}
               <div style={{ fontSize: 13, marginTop: 4 }}>Fix: {it.fix}</div>
             </td>
           </tr>
@@ -322,8 +500,19 @@ function RunRounds({ slug, r, target, busy }: { slug: string; r: ReviewRow; targ
   );
 }
 
-function Rounds({ runs, reviews, onOpen }: { runs: RoundsJob[]; reviews: ReviewRow[]; onOpen: (review: number) => void }) {
+function Rounds({ slug, target, runs, reviews, onOpen }: { slug: string; target: string; runs: RoundsJob[]; reviews: ReviewRow[]; onOpen: (review: number) => void }) {
+  const qc = useQueryClient();
   const start = (j: RoundsJob) => reviews.find((x) => x.id === j.review);
+  // the change card's own decision: approve writes the round's file as a new revision; reject drops it
+  const decide = useMutation({
+    mutationFn: ({ item, d }: { item: number; d: "approve" | "reject" }) => api(`/changeset-items/${item}/${d}/`, { method: "POST" }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["reviews", slug, target] });
+      qc.invalidateQueries({ queryKey: ["changesets", slug] });
+      qc.invalidateQueries({ queryKey: ["prod", slug] });
+      qc.invalidateQueries({ queryKey: ["jobs", slug] });
+      qc.invalidateQueries({ queryKey: ["project", slug] });
+    } });
   return (
     <section className="panel" style={{ padding: 16, marginBottom: 20 }}>
       <span className="label">FIX ROUNDS</span>
@@ -351,14 +540,36 @@ function Rounds({ runs, reviews, onOpen }: { runs: RoundsJob[]; reviews: ReviewR
                     <td className="mono" style={{ width: 80 }}>Round {i + 1}</td>
                     <td style={{ width: 150 }}>{VERDICT[x.verdict] ?? "—"}</td>
                     <td className="mono" style={{ width: 150 }}>focus {s != null ? s.toFixed(1) : "—"}{delta ? <span className={delta < 0 ? "worse" : undefined}> ({delta > 0 ? "+" : "−"}{Math.abs(delta).toFixed(1)})</span> : null}</td>
-                    <td style={{ whiteSpace: "normal" }}>{x.summary}</td>
-                    <td style={{ width: 200 }} className="muted">{STATE_LABEL[x.state]}</td>
+                    <td style={{ whiteSpace: "normal" }}>{x.summary}
+                      {(() => { const rv = reviews.find((o) => o.id === x.review);
+                        const li = roundIssues(rv?.issue_changes, rv?.ai.issues ?? []);
+                        return li.text ? <div className="round-motion"><span className={li.worse ? "worse" : undefined} title={li.title || undefined}>
+                          {li.text} since {i ? `round ${i}` : "the start"}</span></div> : null; })()}
+                      {(x.motion ?? []).length > 0 && <div className="round-motion">
+                        {x.motion!.map((m) => <span key={m.key} className={m.counts?.new ? "worse" : undefined}
+                          title={[...m.fixed.map((t) => `Fixed: ${t}`), ...m.new.map((t) => `New: ${t}`)].join("\n") || undefined}>
+                          {motionSince(m, m.label, i ? `round ${i}` : "the start")}</span>)}</div>}</td>
+                    <td style={{ width: 200 }} className="muted">{x.state === "pending" && x.stale
+                      ? (j.rounds.some((o) => o.state === "approved") ? "another round was approved" : "the file has changed since")
+                      : STATE_LABEL[x.state]}</td>
                     <td style={{ width: 110 }}><button className="btn btn-text" onClick={() => onOpen(x.review)}>Open review</button></td>
+                    <td className="round-decide">{x.state === "pending" && <>
+                      <button className="btn btn-primary btn-small" disabled={decide.isPending || x.stale}
+                        title={x.stale ? "This round was made from an earlier version of the file: approving it would conflict"
+                          : `${x.path ?? "The file"} becomes round ${i + 1}'s version (a new revision); the other rounds of this run conflict`}
+                        onClick={() => decide.mutate({ item: x.item, d: "approve" })}>Approve</button>
+                      <button className="btn btn-secondary btn-small" disabled={decide.isPending}
+                        onClick={() => decide.mutate({ item: x.item, d: "reject" })}>Reject</button></>}</td>
                   </tr>
                 );
               })}
             </tbody></table>}
-            {j.rounds.length > 0 && <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>Decide on each round in Changes below; approving one makes the others conflict.</p>}
+            {(() => { const sm = runMotionSummary(j.motion ?? []);
+              return sm.text ? <p className={`round-motion-summary${sm.trend === "worse" ? " worse" : ""}`}>{sm.text}</p> : null; })()}
+            {(decide.error as Error | null) && <p className="error" style={{ fontSize: 13 }}>{(decide.error as Error).message}</p>}
+            {j.rounds.some((x) => x.state === "pending" && !x.stale) && <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>
+              Approve makes {j.rounds.find((x) => x.path)?.path ?? "the file"} that round's version, as a new revision; the other rounds of this run then conflict.
+              Open a round's review first to see its renders and motion check; the same decision is on its change card below.</p>}
           </div>
         );
       })}
@@ -390,6 +601,7 @@ function ScoreHistory({ points, onPick }: { points: HistoryPoint[]; onPick: (rev
   const x = (i: number) => PAD + (points.length === 1 ? (W - 2 * PAD) / 2 : (i * (W - 2 * PAD)) / (points.length - 1));
   const y = (v: number) => H - PAD - (v / 10) * (H - 2 * PAD);
   const when = (p: HistoryPoint) => new Date(p.created).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const motion = motionSeries(points);
   return (
     <section className="panel score-history">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 16, flexWrap: "wrap" }}>
@@ -427,6 +639,41 @@ function ScoreHistory({ points, onPick }: { points: HistoryPoint[]; onPick: (rev
         })}
       </div>
       <p className="muted" style={{ fontSize: 12, margin: "8px 0 0" }}>Each line is 0–10. Filled point: the current version; ringed: an approved version. Click a point to open its review.</p>
+      {motion.length > 0 && <>
+        <span className="label" style={{ margin: "18px 0 0", display: "block" }}>MOTION CHECK ACROSS THE SAME VERSIONS · MEASURED ON THE RIG · LOWER IS BETTER</span>
+        <div className="score-history-grid">
+          {motion.map((m) => {
+            const known = m.values.map((v, i) => ({ v, i })).filter((d): d is { v: number; i: number } => d.v != null);
+            const first = known[0]?.v, last = known[known.length - 1]?.v;
+            const delta = first != null && last != null && known.length > 1 ? Math.round(last - first) : null;
+            const ym = (v: number) => H - PAD - (v / m.max) * (H - 2 * PAD);
+            const fmt = (v: number) => m.unit === "mm" ? `${Math.round(v)} mm` : `${v}`;
+            return (
+              <div key={m.key} className="score-history-row">
+                <span className="score-history-name">{m.label}</span>
+                <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${m.label}: ${known.map((d) => `v${d.i + 1} ${fmt(d.v)}`).join(", ")}`}>
+                  <line x1={PAD} x2={W - PAD} y1={ym(0)} y2={ym(0)} stroke="var(--chalk)" strokeWidth={1} />
+                  <polyline fill="none" stroke="var(--ink)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
+                    points={known.map((d) => `${x(d.i)},${ym(d.v)}`).join(" ")} />
+                  {known.map((d) => {
+                    const p = points[d.i];
+                    return (
+                      <g key={d.i} style={{ cursor: "pointer" }} onClick={() => onPick(p.review)}>
+                        <title>{`v${d.i + 1} · ${when(p)} · ${m.label} ${fmt(d.v)}${p.current ? " · current version" : ""}`}</title>
+                        <circle cx={x(d.i)} cy={ym(d.v)} r={12} fill="transparent" />
+                        <circle cx={x(d.i)} cy={ym(d.v)} r={4} fill={p.current ? "var(--ink)" : "var(--sheet)"} stroke="var(--ink)" strokeWidth={2} />
+                        {p.approved && <circle cx={x(d.i)} cy={ym(d.v)} r={8} fill="none" stroke="var(--ink)" strokeWidth={1.2} />}
+                      </g>
+                    );
+                  })}
+                </svg>
+                <span className="mono score-history-value">{last != null ? fmt(last) : "–"}{delta ? <span className={delta > 0 ? "worse" : undefined}> ({delta > 0 ? "+" : "−"}{Math.abs(delta)})</span> : null}</span>
+              </div>
+            );
+          })}
+        </div>
+        <p className="muted" style={{ fontSize: 12, margin: "8px 0 0" }}>Each line on its own scale, from 0. A version whose review didn&apos;t measure it has no point.</p>
+      </>}
     </section>
   );
 }

@@ -39,6 +39,7 @@ export type ShotRow = {
   id: number; slug: string; order: number; start: number; end: number; title: string; size: string; characters: string[];
   description: string; frames: number; status: "proposed" | "approved"; script_changed: boolean; has_file: boolean;
   file: SceneItem | null; needs: ShotNeeds | null;
+  approved_by?: string | null; approved_at?: string | null;      // who approved its shot list, and when
   pending_changes?: number; job?: { id: string; status: string; message: string; error: string } | null;
   render?: import("./Renders").RenderRow | null;
   /** What the script says about the framing (dolly_core.camera.read_mark), with Dolly's guesses where it's silent. */
@@ -51,4 +52,4 @@ export type CameraMark = {
 export type ScriptRow = { id: string; order: number; heading: string; location: string; time_of_day: string; characters: string[];
   scene_files: string[]; shots: ShotRow[]; breaking_down: boolean; lines: number };
 export type Breakdown = { id: string; order: number; heading: string; elements: { type: string; text: string }[]; cast: string[];
-  shots: ShotRow[]; breaking_down: boolean };
+  shots: ShotRow[]; breaking_down: boolean; version?: string };

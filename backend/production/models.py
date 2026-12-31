@@ -38,6 +38,8 @@ class Shot(models.Model):
     description = models.TextField(blank=True)
     frames = models.PositiveIntegerField(default=48)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PROPOSED)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    approved_at = models.DateTimeField(null=True, blank=True)  # when its shot list was approved (who: approved_by)
     updated = models.DateTimeField(auto_now=True)
 
     class Meta:
