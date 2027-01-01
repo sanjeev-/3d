@@ -130,7 +130,10 @@ export type ReviewStatus = {
   reviewed_current: boolean; approved_current: boolean; reviews: number; waiting?: { created: string; summary: string } | null;
   /** The current version's walk, measured in its latest review, against the previous version's. */
   walk_motion?: (MotionRow & { review: number }) | null;
+  /** How many of the shown review's issues (this version's, else the last) have been there three reviews or more. */
+  stubborn?: Stubborn | null;
 };
+export type Stubborn = { count: number; since: string; versions: number; review: number };
 /** The page of a base model's or character's reviews (style/base/adult, characters/viktor), opened at one review. */
 export const reviewPage = (slug: string, target: string, id?: number) =>
   `/p/${slug}/${target.startsWith("style/base/") ? target : `${target}/review`}${id ? `?review=${id}` : ""}`;

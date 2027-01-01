@@ -197,3 +197,48 @@ def test_fix_rounds_show_the_motion_check_round_by_round(setup, spawned, store):
     assert r3 == {}
     assert run["motion"] == [{"key": "walk", "label": "Walk", "before": 3, "after": 1, "round": 1},
                              {"key": "test_turn", "label": "Turn in place test", "before": None, "after": 2, "round": 2}]
+
+
+def test_characters_list_counts_each_cards_stubborn_issues(setup, spawned, store):
+    """Each character card says how many of its current review's issues have been there three reviews in a row or
+    more, and since when, from the same queries whatever the list's length."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+    from projects.revisions import commit, files_at
+    c, p, _ = setup
+    knee = {"aspect": "motion", "severity": "high", "where": "walk", "what": "knees stay bent", "fix": "x"}
+    foot = {"aspect": "feet_contact", "severity": "medium", "where": "walk 40%", "what": "left foot slides at heel strike", "fix": "x"}
+    eyes = {"aspect": "eyes", "severity": "low", "where": "talk", "what": "eyes don't follow the head turn", "fix": "x"}
+
+    def version(who, body, issues):
+        p.refresh_from_db()
+        commit(p, dict(files_at(p), **{f"characters/{who}/{who}.blend": store.put_bytes(body)}), "t", "t", p.head_revision, store=store)
+        rid = c.post("/api/projects/poc/reviews/", {"target": f"characters/{who}"}, format="json").json()["reviews"][0]["id"]
+        apply_event(ev(Job.objects.filter(type="review.render").latest("created"), 1, "done", stills={"turntable": [store.put_bytes(body)]}, expressions={}))
+        apply_event(ev(Job.objects.filter(type="review.ai").latest("created"), 1, "done", verdict="not_yet", summary="",
+                       scores={"motion": 3}, strengths=[], issues=issues))
+        return rid
+
+    def cards():
+        with CaptureQueriesContext(connection) as q:
+            items = c.get("/api/projects/poc/characters/").json()["items"]
+        return {i["slug"]: (i.get("review") or {}).get("stubborn") for i in items}, len(q)
+
+    r1 = version("viktor", b"v1", [knee, foot])
+    version("viktor", b"v2", [dict(knee, what="the knees stay bent in the stride"), foot])
+    assert cards()[0]["viktor"] is None                                # two reviews in a row: not yet stubborn
+    r3 = version("viktor", b"v3", [eyes, dict(knee, what="knees still bent"), foot])
+    got, n1 = cards()
+    s = got["viktor"]
+    assert s["count"] == 2 and s["versions"] == 3 and s["review"] == r3   # the knee and the foot, three reviews each
+    assert s["since"].startswith(Review.objects.get(pk=r1).created.isoformat().replace("+00:00", "Z")[:19])
+    # a new version not reviewed yet: the card shows the last review's
+    p.refresh_from_db()
+    commit(p, dict(files_at(p), **{"characters/viktor/viktor.blend": store.put_bytes(b"v4")}), "t", "t", p.head_revision, store=store)
+    assert cards()[0]["viktor"]["review"] == r3
+    # more characters with their own chains cost no more queries
+    for who in ("mira", "otto"):
+        for i in range(3):
+            version(who, f"{who} {i}".encode(), [knee])
+    got, n2 = cards()
+    assert got["mira"]["count"] == 1 and got["otto"]["versions"] == 3 and n2 == n1

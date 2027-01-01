@@ -228,6 +228,7 @@ def statuses(project, wanted: dict[str, tuple[str | None, str | None]]) -> dict[
         latest = done[-1] if done else None
         cur = next((r for r in reversed(done) if r.blend_hash == current), None)
         w = waiting.get(target)
+        shown = cur or latest
         out[target] = {
             "latest_verdict": latest.ai["verdict"] if latest else None, "latest_review": latest.id if latest else None,
             "current_verdict": cur.ai["verdict"] if cur else None, "current_review": cur.id if cur else None,
@@ -235,8 +236,28 @@ def statuses(project, wanted: dict[str, tuple[str | None, str | None]]) -> dict[
             "reviews": len(done),
             # the newest version waiting for approval (production.latest's Latest), in brief
             "waiting": {"created": w.changeset.created, "summary": (w.summary or w.changeset.summary).split("\n")[0][:140]} if w else None,
-            "walk_motion": current_walk(project, target, current, vs)}
+            "walk_motion": current_walk(project, target, current, vs),
+            "stubborn": stubborn(shown, vs) if shown else None}
     return out
+
+
+STUBBORN_VERSIONS = 3               # an issue found in this many reviews in a row has survived two fixes or more
+
+
+def stubborn(review: Review, versions: list[Review]) -> dict | None:
+    """For a list's card: how many of ``review``'s issues have been there STUBBORN_VERSIONS reviews or more, and since
+    when (the oldest of them), or None. ``versions``: the target's _versions, so nothing more is read (a review a fix
+    was made from is taken from them, not queried)."""
+    by_id = {r.id: r for r in versions}
+    for r in versions:
+        if r.fix_of_id in by_id:
+            r.fix_of = by_id[r.fix_of_id]
+    ages = issue_ages([review], versions).get(review.id) or []
+    old = [a for a in ages if a["versions"] >= STUBBORN_VERSIONS]
+    if not old:
+        return None
+    first = min(old, key=lambda a: a["since"])
+    return {"count": len(old), "since": first["since"], "versions": max(a["versions"] for a in old), "review": review.id}
 
 
 def on_ai_done(job, data: dict) -> None:

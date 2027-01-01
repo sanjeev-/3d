@@ -134,6 +134,8 @@ h3 { font-size: 22px; letter-spacing: -0.03em; }
 .card-dialogue { display: flex; flex-direction: column; gap: 2px; font-size: 13px; padding-top: 10px; border-top: 1px solid var(--mist); }
 .card-dialogue-lines { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); text-decoration: underline; text-decoration-color: var(--pencil); text-underline-offset: 3px; width: fit-content; }
 .card-dialogue-lines.off { font-weight: 600; }
+.card-stubborn { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 13px; color: var(--ink); width: fit-content; }
+.card-stubborn[role="link"] { cursor: pointer; text-decoration: underline; text-decoration-color: var(--pencil); text-underline-offset: 3px; }
 .scene-recording { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; max-width: 980px; margin: 0 0 14px; font-size: 14px; color: var(--graphite); }
 .scene-recording .label { margin: 0; }
 .board-who { margin: -6px 0 18px; font-size: 14px; color: var(--graphite); }

@@ -135,7 +135,7 @@ export default function Style() {
                 <OpenInBlender slug={slug} path={b.path} label="Open" />
                 <button className="btn btn-text" onClick={() => window.confirm(`Remove the ${b.type} base model? Characters made from it keep their copy.`) && remove.mutate(b.path)}>Remove</button>
               </div>
-              <ReviewLine r={b.review} />
+              <ReviewLine r={b.review} reviewUrl={(id) => `base/${b.type}?review=${id}`} />
               <span className="muted" style={{ fontSize: 13 }}>{b.characters.length ? `Used by ${b.characters.join(", ")}` : "No characters made from it yet"}</span>
             </div>
           ))}

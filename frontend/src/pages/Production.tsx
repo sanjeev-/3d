@@ -82,7 +82,7 @@ export function ProductionList({ area }: { area: Area }) {
               {it.jobs.some((j) => j.type.startsWith("agent.") && (j.status === "running" || j.status === "queued")) ? " · agent working" : ""}
             </span>
             {area === "characters" && it.review && <div className="card-review">
-              <ReviewLine r={it.review} waiting={false} />
+              <ReviewLine r={it.review} waiting={false} reviewUrl={(id) => `${it.slug}/review?review=${id}`} />
               <span role="link" tabIndex={0} className="card-dialogue-lines" title="Open the character's review page"
                 onClick={(e) => { e.preventDefault(); navigate(`${it.slug}/review`); }}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); navigate(`${it.slug}/review`); } }}>

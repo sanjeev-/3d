@@ -29,3 +29,12 @@ export function issueAgeLabel(a: IssueAge | null | undefined): { text: string; s
   const d = new Date(a.since);
   return { text: `since ${MONTHS[d.getMonth()]} ${d.getDate()} · ${a.versions} versions`, stubborn: a.versions >= 3 };
 }
+
+/** For a card: "2 issues there since Dec 20" (backend ``production.review.stubborn``: issues found in three reviews in a
+ *  row or more), with why it matters in ``title``; "" when there are none. */
+export function stubbornLine(s: { count: number; since: string; versions: number } | null | undefined): { text: string; title: string } {
+  if (!s || s.count < 1) return { text: "", title: "" };
+  const d = new Date(s.since);
+  return { text: `${s.count} issue${s.count > 1 ? "s" : ""} there since ${MONTHS[d.getMonth()]} ${d.getDate()}`,
+           title: `Found in ${s.versions === 3 ? "3" : `up to ${s.versions}`} reviews in a row: the fixes so far haven't reached ${s.count > 1 ? "them" : "it"}. Open the review.` };
+}
