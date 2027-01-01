@@ -26,12 +26,7 @@ this way is invisible to the owner.
 
 ## Ready (top first)
 
-1. **Board: continuity issues new since yesterday on the shot cards.** *(Suggested 2026-12-31; no Modal needed.)*
-   VISION.md's continuity and review board. A shot card whose continuity issues include one new in the last day
-   (`production.continuity.since`, cached) marks it ("1 new continuity warning"), and Needs you counts a new warning
-   first. Verify: backend test (a wardrobe change committed inside the day), Node test for the label, `tsc`,
-   `vite build`, checked in the browser.
-2. **Budget: say when Modal refuses jobs for its spend limit.** *(Suggested 2026-12-31; no Modal needed.)* VISION.md's
+1. **Budget: say when Modal refuses jobs for its spend limit.** *(Suggested 2026-12-31; no Modal needed.)* VISION.md's
    budget ("show what each job cost and stay inside it"). When a job fails to start because Modal's workspace is over
    its spend limit (the spawn error says so; the routine has seen it five nights running), the top bar and Meta say
    "Modal is refusing jobs: its spend limit is reached" with when it last happened, and starting a GPU or CPU job warns
@@ -55,6 +50,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2027-01-01 · `893b8b8` · **Board: continuity issues new since yesterday on the shot cards.** `/continuity/` tags each issue `new` when it came in over the last day (`production.continuity.mark_new`, from the cached `since`); each shot card has a "1 new continuity warning" tag, the scene's list marks them new, the header counts them, and Needs you lists a new warning first. Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2027-01-01 · `5b7f0b8` · **Head turn sampled on every rig.** `motion_check.py` samples the head's yaw whether or not the character has ARKit eye keys, so the locked-head check runs everywhere. Modal (base male with its eye keys removed): the turn test's yaw is about 180° with no stiff joints; keyed with the spine, neck and head at rest on the hips, "the head is locked to the body" is named. (The base male does have eye keys today, so this matters for characters without them.) Needs `modal deploy`.
 - 2027-01-01 · `77f2f82` · **Characters list: stubborn issues on each card.** Each character card (and Style's base-model cards) says how many of its shown review's issues have been there three reviews in a row or more and since when ("2 issues there since Dec 20"), linking to that review (`production.review.stubborn` inside `statuses`; the list's queries don't grow). Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2027-01-01 · `0e510c0` · **Body capture: the rig's own body from its mesh.** Make keyframes now sends the shot file and the character; the worker measures the character's torso and thighs from its mesh at the rest pose, in armature space (`motion_check.py` mode "body", `dolly_worker.motion.rig_body`), and keeps the hands off that body (`report.body_from`: mesh, or skeleton as a fallback, which the summary says). Modal: base male and Viktor in sh010 measured; a hand on the belly keyed onto the base male rests 0–4 cm above the mesh with no `hand_in_body` (from the skeleton's estimate it floated more than 5 cm in front). Needs `modal deploy` **before** restarting the backend (`perf_retarget` takes two new arguments).
