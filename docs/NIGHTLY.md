@@ -31,17 +31,12 @@ this way is invisible to the owner.
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
 
-2. **Characters list: stubborn issues on each card.** *(Suggested 2026-12-31; no Modal needed.)* VISION.md's realism
-   gap. Each character card (and Style's base-model cards) says how many of its current review's issues have been
-   there three versions or more ("2 issues there since Dec 20"), from `production.review.issue_ages` inside
-   `statuses` (still one query for the list), linking to its Review page. Verify: backend test (a chain of three
-   reviews, queries not growing with the list), `tsc`, `vite build`, checked in the browser.
-3. **Board: continuity issues new since yesterday on the shot cards.** *(Suggested 2026-12-31; no Modal needed.)*
+2. **Board: continuity issues new since yesterday on the shot cards.** *(Suggested 2026-12-31; no Modal needed.)*
    VISION.md's continuity and review board. A shot card whose continuity issues include one new in the last day
    (`production.continuity.since`, cached) marks it ("1 new continuity warning"), and Needs you counts a new warning
    first. Verify: backend test (a wardrobe change committed inside the day), Node test for the label, `tsc`,
    `vite build`, checked in the browser.
-4. **Budget: say when Modal refuses jobs for its spend limit.** *(Suggested 2026-12-31; no Modal needed.)* VISION.md's
+3. **Budget: say when Modal refuses jobs for its spend limit.** *(Suggested 2026-12-31; no Modal needed.)* VISION.md's
    budget ("show what each job cost and stay inside it"). When a job fails to start because Modal's workspace is over
    its spend limit (the spawn error says so; the routine has seen it five nights running), the top bar and Meta say
    "Modal is refusing jobs: its spend limit is reached" with when it last happened, and starting a GPU or CPU job warns
@@ -65,6 +60,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2027-01-01 · `77f2f82` · **Characters list: stubborn issues on each card.** Each character card (and Style's base-model cards) says how many of its shown review's issues have been there three reviews in a row or more and since when ("2 issues there since Dec 20"), linking to that review (`production.review.stubborn` inside `statuses`; the list's queries don't grow). Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2027-01-01 · `0e510c0` · **Body capture: the rig's own body from its mesh.** Make keyframes now sends the shot file and the character; the worker measures the character's torso and thighs from its mesh at the rest pose, in armature space (`motion_check.py` mode "body", `dolly_worker.motion.rig_body`), and keeps the hands off that body (`report.body_from`: mesh, or skeleton as a fallback, which the summary says). Modal: base male and Viktor in sh010 measured; a hand on the belly keyed onto the base male rests 0–4 cm above the mesh with no `hand_in_body` (from the skeleton's estimate it floated more than 5 cm in front). Needs `modal deploy` **before** restarting the backend (`perf_retarget` takes two new arguments).
 - 2027-01-01 · `b3f5116` · **Body capture: keep the hands out of the body** (built 2026-12-25, verified tonight). A wrist or its knuckles the rig's proportions would put inside its torso or a thigh is pushed to just above the surface, eased in and out, the elbow re-solved; "keep the hands off the body" in Tune before Apply (default on), counted in the plan's report. Modal, keyed onto the base male: a hand 4 cm inside the mesh's belly is named without it and clear with it. Found: the skeleton's belly estimate is ~4.5 cm deeper than the base male's mesh, so kept-off hands float in front of the belly until task 1 (the body from the mesh) lands. Needs `modal deploy`.
 - 2027-01-01 · `5031b9c` · **Motion check: stiff joints** (built 2026-12-25, verified tonight). A knee, elbow, arm or leg swing, the spine or the head's turn frozen for more than about a second while the body travels or turns is a `stiff_joint` issue ("left arm doesn't swing, frames 1–109"), shown wherever the check is. The arm's swing is now judged against the chest (held to a twisting chest it used to read as swinging). Modal: the base walk and turn and talk tests on both base models clean; the base walk with its left hand held to the chest named. Needs `modal deploy`.
