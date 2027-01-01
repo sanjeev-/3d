@@ -132,10 +132,10 @@ print("DOLLY_HELD")
 """
 
 
-def _keyed_walk(tmp_path, hold_object: bool, capture_fps: float = 24):
+def _keyed_walk(tmp_path, hold_object: bool, capture_fps: float = 24, cap: dict | None = None, **options):
     sk = rt.rig_skeleton()
-    cap, _ = rt.synthetic_capture(sk, "walk", seconds=4, fps=capture_fps)
-    plan = rt.retarget(cap, sk, fps=24)
+    cap = cap or rt.synthetic_capture(sk, "walk", seconds=4, fps=capture_fps)[0]
+    plan = rt.retarget(cap, sk, fps=24, **options)
     blend = tmp_path / "male.blend"
     blend.write_bytes((ROOT / BASE).read_bytes())
     if hold_object:
@@ -178,6 +178,24 @@ def test_a_keyed_walk_has_no_pops(tmp_path, hold_object, capture_fps):
     assert not pops, (pops, r["issues"])
     for s in "LR":
         assert r["feet"][s]["max_slide_mm"] <= 1.5, r["feet"][s]       # heel and ball through strike, plant and roll
+
+
+@staged
+@pytest.mark.parametrize("hands_off_body", [True, False], ids=["kept off", "not kept off"])
+def test_a_hand_on_the_belly_is_kept_out_of_the_rigs_body(tmp_path, hands_off_body):
+    """A performer slimmer than the rig rests a hand on the belly: keyed as captured, the rig's hand goes inside its
+    torso (the motion check, from the mesh, names it); kept off the body, it doesn't. The base male's belly is about
+    4.5 cm slimmer than the skeleton's estimate (2027-01-01), so the capture aims 8 cm under the estimate: about 4 cm
+    inside the mesh."""
+    cap = rt.synthetic_hand_on_belly(rt.rig_skeleton(), inside=0.08)
+    plan, r = _keyed_walk(tmp_path, hold_object=True, cap=cap, hands_off_body=hands_off_body)
+    inside = [i for i in r["issues"] if i["kind"] == "hand_in_body"]
+    if hands_off_body:
+        assert plan["report"]["hands_kept_off_body_frames"]["L"] > 30
+        assert r["hands_in_body"] == [] and not inside, r["hands_in_body"]
+    else:
+        assert "L wrist" in [i["joint"] for i in inside] and r["hands_in_body"][0]["part"] == "torso", r["issues"]
+        assert all(h["hand"] == "L" for h in r["hands_in_body"]) and max(i["value"] for i in inside) > 30   # mm deep
 
 
 @staged

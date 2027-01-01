@@ -1275,6 +1275,38 @@ def synthetic_capture(skeleton: dict, kind: str = "walk", seconds: float = 4.0, 
     return cap, truth
 
 
+
+def synthetic_hand_on_belly(skeleton: dict, seconds: float = 5.0, fps: float = 30.0, hold: tuple = (60, 95),
+                            ease: int = 45, inside: float = 0.04) -> dict:
+    """A still performer (the rest pose) who brings the left hand to the belly and back, held over ``hold`` (captured
+    frames), easing for ``ease`` frames either side. Their arm points where it would rest on their own, slimmer belly:
+    on the rig, along the same directions with the rig's own arm, the wrist lands ``inside`` (m) under the surface of
+    its belly as the skeleton sizes it (``body_capsules``; a real mesh's belly can be slimmer). For tests of keeping
+    the hands off the body."""
+    cap, _ = synthetic_capture(skeleton, "tpose", seconds=seconds, fps=fps)
+    rig = _Rig(skeleton)
+    rp = rig.rest_points()
+    hm = (rp["left_hip"] + rp["right_hip"]) / 2
+    sh, l1, l2 = rp["left_shoulder"], rig.len["L", "upper"], rig.len["L", "fore"]
+    belly = body_capsules(rig)[0]["half_depth"]               # the lower torso's front, from the skeleton
+    target = np.array([0.04, inside - belly, 0.95])           # in front of the spine (-Y), under the belly's surface
+    elbow = _two_bone(sh, sh + np.array([0.08, 0.06, -0.1]), target, l1, l2)      # the elbow out and back
+    d1, d2 = _unit(elbow - sh), _unit(target - elbow)
+    perf = {"left_elbow": sh + 0.85 * l1 * d1}
+    perf["left_wrist"] = perf["left_elbow"] + 0.85 * l2 * d2
+    smooth = lambda t: t * t * t * (t * (6 * t - 15) + 10)
+    for i, fr in enumerate(cap["frames"]):
+        w = smooth(min(1.0, max(0.0, (i - (hold[0] - ease)) / ease))) * smooth(min(1.0, max(0.0, ((hold[1] + ease) - i) / ease)))
+        if w <= 0:
+            continue
+        for name in ("left_elbow", "left_wrist", "left_index", "left_pinky", "left_thumb"):
+            key = name if name in perf else "left_wrist"
+            moved = perf[key] + (rp[name] - rp[key] if key != name else 0)
+            mp = _MP_TO_RIG.T @ ((1 - w) * rp[name] + w * moved - hm)
+            fr["world_pose"][LM[name]].update(x=float(mp[0]), y=float(mp[1]), z=float(mp[2]))
+    cap["source"] = "synthetic hand on the belly"
+    return cap
+
 def _rot_between(a, b):
     a, b = _unit(np.asarray(a, float)), _unit(np.asarray(b, float))
     v, c = np.cross(a, b), float(np.dot(a, b))

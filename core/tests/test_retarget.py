@@ -338,33 +338,8 @@ def test_a_clip_that_starts_on_a_heel_strike_is_already_walking(sk):
 
 # ---------- hands off the body ----------
 
-def _hands_on_belly(sk, seconds=5.0, fps=30.0, hold=(60, 95), ease=45):
-    """A still performer (the rest pose) who brings the left hand to the belly and back. Their arm points where it
-    would rest on their own (slimmer) belly; on the rig, along the same directions with the rig's own arm, the wrist
-    lands 4 cm inside its belly. Returns the capture and the rig's rest-pose wrist it was aimed at."""
-    cap, _ = rt.synthetic_capture(sk, "tpose", seconds=seconds, fps=fps)
-    rig = rt._Rig(sk)
-    rp = rig.rest_points()
-    hm = (rp["left_hip"] + rp["right_hip"]) / 2
-    sh, l1, l2 = rp["left_shoulder"], rig.len["L", "upper"], rig.len["L", "fore"]
-    target = np.array([0.04, -0.06, 0.95])                   # in front of the spine, 4 cm under the belly's surface
-    elbow = rt._two_bone(sh, sh + np.array([0.08, 0.06, -0.1]), target, l1, l2)      # the elbow out and back
-    d1, d2 = rt._unit(elbow - sh), rt._unit(target - elbow)
-    perf = {"left_elbow": sh + 0.85 * l1 * d1}
-    perf["left_wrist"] = perf["left_elbow"] + 0.85 * l2 * d2
-    smooth = lambda t: t * t * t * (t * (6 * t - 15) + 10)
-    for i, fr in enumerate(cap["frames"]):
-        w = smooth(min(1.0, max(0.0, (i - (hold[0] - ease)) / ease))) * smooth(min(1.0, max(0.0, ((hold[1] + ease) - i) / ease)))
-        if w <= 0:
-            continue
-        for name in ("left_elbow", "left_wrist", "left_index", "left_pinky", "left_thumb"):
-            key = name if name in perf else "left_wrist"
-            base = rp[name]
-            moved = perf[key] + (rp[name] - rp[key] if key != name else 0)
-            p = (1 - w) * base + w * moved - hm
-            mp = rt._MP_TO_RIG.T @ p
-            fr["world_pose"][rt.LM[name]].update(x=float(mp[0]), y=float(mp[1]), z=float(mp[2]))
-    return cap, target
+def _hands_on_belly(sk):
+    return rt.synthetic_hand_on_belly(sk), None
 
 
 def _torso_share(plan, side="L"):
