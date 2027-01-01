@@ -23,6 +23,40 @@ def test_the_base_walk_is_measured(tmp_path):
     assert r["ik_flips"] == [] and r["hips"]["net_m"] > 2.0 and 0.3 < r["hips"]["speed_m_s"] < 1.0
     assert set(r["joints"]) == {"L knee", "R knee", "L elbow", "R elbow"} and r["summary"]
     assert r["hands_in_body"] == [], r["hands_in_body"]           # the arms swing clear of the body
+    assert r["stiff"] == [], r["stiff"]                           # every joint moves as it walks
+
+
+HOLD_ARM = """
+import bpy
+s = bpy.context.scene
+rig = next(o for o in s.objects if o.type == "ARMATURE" and "C Hips 1" in o.data.bones)
+chest = rig.pose.bones["C Spine 3"]
+target = rig.pose.bones["cont_ik_fk_L UpperArm 1.003"]      # the left hand's IK target (parented to nothing)
+a, b = (int(f) for f in rig.animation_data.action.frame_range)
+s.frame_set(a)
+rel = chest.matrix.inverted() @ target.matrix               # where the hand sits against the chest at the start
+for f in range(a, b + 1):                                   # ... held there all walk: the left arm doesn't swing
+    s.frame_set(f)
+    target.matrix = chest.matrix @ rel
+    bpy.context.view_layer.update()
+    target.keyframe_insert("location", frame=f)
+    target.keyframe_insert("rotation_quaternion" if target.rotation_mode == "QUATERNION" else "rotation_euler", frame=f)
+bpy.ops.wm.save_mainfile()
+print("DOLLY_HELD_ARM", a, b)
+"""
+
+
+@staged
+def test_an_arm_that_doesnt_swing_is_named(tmp_path):
+    blend = tmp_path / "male.blend"
+    blend.write_bytes((ROOT / BASE).read_bytes())
+    (tmp_path / "hold.py").write_text(HOLD_ARM)
+    assert "DOLLY_HELD_ARM" in run(blend, tmp_path / "hold.py")
+    r = motion_check(blend, tmp_path / "m")
+    stiff = [i for i in r["issues"] if i["kind"] == "stiff_joint"]
+    assert [i["joint"] for i in stiff] == ["L shoulder"], (r["issues"], r["stiff"])
+    a, b = stiff[0]["frames"]
+    assert b - a >= 48 and "left arm doesn't swing" in stiff[0]["text"], stiff[0]      # most of the walk
 
 
 @staged

@@ -318,6 +318,41 @@ def test_an_arm_that_doesnt_swing_is_named_with_its_frames():
     assert 15 <= a <= 30 and b == 72 and "while the body travels" in st[0]["text"]
 
 
+def _hold_arm_to_chest(s, side="L"):
+    """The arm held against the chest from the first frame: it turns and tilts with the chest but doesn't swing."""
+    J = s["joints"]
+
+    def frame(f):                                                     # the chest's axes as matrix columns
+        up = np.array(J["neck"][f]) - np.array(J["chest"][f])
+        up /= np.linalg.norm(up)
+        x = np.array(J["R shoulder"][f]) - np.array(J["L shoulder"][f])
+        x -= up * (x @ up)
+        x /= np.linalg.norm(x)
+        return np.stack([x, np.cross(up, x), up], axis=1)
+
+    f0 = frame(0)
+    offs = {k: f0.T @ (np.array(J[f"{side} {k}"][0]) - np.array(J[f"{side} shoulder"][0])) for k in ("elbow", "wrist")}
+    for f in range(len(J["hips"])):
+        for k, off in offs.items():
+            J[f"{side} {k}"][f] = (np.array(J[f"{side} shoulder"][f]) + frame(f) @ off).tolist()
+    return s
+
+
+def test_an_arm_held_against_a_twisting_chest_doesnt_swing():
+    """Against the hips it moves with the chest's twist, but an arm swings from the shoulders (the base walk with its
+    left hand held to the chest, 2027-01-01)."""
+    def swaying():                                                    # the chest twisting and rocking as it walks
+        s = _with_spine(walk(), twist_deg=12.0)
+        for f, n in enumerate(s["joints"]["neck"]):
+            n[1] += 0.05 * math.sin(4 * math.pi * f / s["fps"])
+        return s
+
+    res = mc.check(_hold_arm_to_chest(swaying()))
+    st = [i for i in res["issues"] if i["kind"] == "stiff_joint"]
+    assert [i["joint"] for i in st] == ["L shoulder"] and st[0]["frames"] == [1, 72], st
+    assert mc.check(swaying())["stiff"] == []                          # both arms swinging: clean
+
+
 def test_a_body_standing_still_isnt_judged():
     s = walk()
     J = s["joints"]

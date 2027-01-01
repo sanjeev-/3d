@@ -206,9 +206,21 @@ def _stiff(J: dict, head_yaw, fps: float, o: dict) -> list[dict] | None:
     side = _unit(side - up * np.einsum("ij,ij->i", side, up)[:, None])
     fwd = np.cross(up, side)
 
-    def swing(a, b):                                            # a limb's forward/back angle in the body's frame
+    # the arms hang from the shoulders: their swing is judged in the chest's frame (up the neck, across the shoulders),
+    # so an arm held against a chest that twists as it walks still reads as not swinging
+    chest, neck, ls, rs = J.get("chest"), J.get("neck"), J.get("L shoulder"), J.get("R shoulder")
+    if chest is not None and neck is not None and ls is not None and rs is not None:
+        cup = _unit(neck - chest)
+        cside = rs - ls
+        cside = _unit(cside - cup * np.einsum("ij,ij->i", cside, cup)[:, None])
+        arm_frame = (cup, np.cross(cup, cside))
+    else:
+        arm_frame = (up, fwd)
+
+    def swing(a, b, frame=(up, fwd)):                           # a limb's forward/back angle in the body's frame
         d = b - a
-        return np.degrees(np.arctan2(np.einsum("ij,ij->i", d, fwd), -np.einsum("ij,ij->i", d, up)))
+        u, f = frame
+        return np.degrees(np.arctan2(np.einsum("ij,ij->i", d, f), -np.einsum("ij,ij->i", d, u)))
 
     series = []                                                 # (what, side, joint, degrees per frame, when it's judged)
     for s in SIDES:
@@ -218,11 +230,9 @@ def _stiff(J: dict, head_yaw, fps: float, o: dict) -> list[dict] | None:
             series.append(("leg", s, f"{s} hip", swing(g("hip"), g("knee")), walking))
         if g("shoulder") is not None and g("elbow") is not None and g("wrist") is not None:
             series.append(("elbow", s, f"{s} elbow", _angle(g("shoulder"), g("elbow"), g("wrist")), walking))
-            series.append(("arm", s, f"{s} shoulder", swing(g("shoulder"), g("wrist")), walking))
-    chest, neck = J.get("chest"), J.get("neck")
+            series.append(("arm", s, f"{s} shoulder", swing(g("shoulder"), g("wrist"), arm_frame), walking))
     if chest is not None and neck is not None:
         bend = _angle(hips, chest, neck)
-        ls, rs = J.get("L shoulder"), J.get("R shoulder")
         twist = (_yaw(rs, ls) - yaw) if ls is not None and rs is not None else np.zeros(n)
         # locked when neither the bend nor the twist moves: the larger of the two ranges is what's judged
         series.append(("spine", "", "spine", np.stack([bend, twist]), moving))
