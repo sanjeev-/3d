@@ -26,38 +26,27 @@ this way is invisible to the owner.
 
 ## Ready (top first)
 
-1. **Body capture: keep the hands out of the body.** *(2026-12-31: main merged into the branch; core, backend and frontend checks pass.)* *Built 2026-12-25 on branch `nightly/2026-12-25-hands-off-body`
-   (core, backend and frontend tests pass; Tune before Apply has the option); still needs the Modal check below,
-   then merge.* VISION.md's realism bar and "body mocap must become keyframes on
-   the rig". A performer whose proportions differ from the rig's puts a hand on their belly and the rig's hand goes
-   inside it (the motion check now names this). In `dolly_core.retarget`, when the capture's wrist would end up inside
-   the rig's torso or a thigh (capsules from the skeleton, sized like `motion_check.py`'s), push the hand target out to
-   just above the surface along the capsule's normal, eased in and out like the foot lock; a tuning option ("keep the
-   hands off the body", default on) recorded in the plan. Verify: core tests on a synthetic capture with hands on the
-   belly and a deeper torso than the rig's; on Modal, keyed onto the base male: the motion check shows no
-   `hand_in_body`.
-
-2. **Body capture: the rig's own body from its mesh.** VISION.md's realism bar. After task 2: `perf_retarget` samples
+1. **Body capture: the rig's own body from its mesh.** VISION.md's realism bar. After task 2: `perf_retarget` samples
    the rig file's torso and thigh capsules (`motion_check.py`'s `body_parts`, at the rest pose) and passes them as
    `retarget(body=...)`, so the hands are kept off the real body, not the skeleton's estimate (`body_capsules`);
    recorded in the plan's report. Verify: worker test on Modal that the capsules come back for the base male and a
    keyed hand-on-belly capture shows no `hand_in_body` and no wrist more than 4 cm off the surface.
-3. **Head turn sampled on every rig.** VISION.md's "no stiff joints" and "no dead eyes". After task 1:
+2. **Head turn sampled on every rig.** VISION.md's "no stiff joints" and "no dead eyes". After task 1:
    `motion_check.py` samples the head's yaw even when the character has no ARKit eye keys, so the locked-head check
    (and the stare check's head turn) runs on every rig. Verify on Modal: the base male's turn test gives a yaw track
    of about 180°, the stiff check is clean on it, and a `::script` that keys the head locked to the hips is flagged.
 
-4. **Characters list: stubborn issues on each card.** *(Suggested 2026-12-31; no Modal needed.)* VISION.md's realism
+3. **Characters list: stubborn issues on each card.** *(Suggested 2026-12-31; no Modal needed.)* VISION.md's realism
    gap. Each character card (and Style's base-model cards) says how many of its current review's issues have been
    there three versions or more ("2 issues there since Dec 20"), from `production.review.issue_ages` inside
    `statuses` (still one query for the list), linking to its Review page. Verify: backend test (a chain of three
    reviews, queries not growing with the list), `tsc`, `vite build`, checked in the browser.
-5. **Board: continuity issues new since yesterday on the shot cards.** *(Suggested 2026-12-31; no Modal needed.)*
+4. **Board: continuity issues new since yesterday on the shot cards.** *(Suggested 2026-12-31; no Modal needed.)*
    VISION.md's continuity and review board. A shot card whose continuity issues include one new in the last day
    (`production.continuity.since`, cached) marks it ("1 new continuity warning"), and Needs you counts a new warning
    first. Verify: backend test (a wardrobe change committed inside the day), Node test for the label, `tsc`,
    `vite build`, checked in the browser.
-6. **Budget: say when Modal refuses jobs for its spend limit.** *(Suggested 2026-12-31; no Modal needed.)* VISION.md's
+5. **Budget: say when Modal refuses jobs for its spend limit.** *(Suggested 2026-12-31; no Modal needed.)* VISION.md's
    budget ("show what each job cost and stay inside it"). When a job fails to start because Modal's workspace is over
    its spend limit (the spawn error says so; the routine has seen it five nights running), the top bar and Meta say
    "Modal is refusing jobs: its spend limit is reached" with when it last happened, and starting a GPU or CPU job warns
@@ -81,6 +70,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2027-01-01 · `b3f5116` · **Body capture: keep the hands out of the body** (built 2026-12-25, verified tonight). A wrist or its knuckles the rig's proportions would put inside its torso or a thigh is pushed to just above the surface, eased in and out, the elbow re-solved; "keep the hands off the body" in Tune before Apply (default on), counted in the plan's report. Modal, keyed onto the base male: a hand 4 cm inside the mesh's belly is named without it and clear with it. Found: the skeleton's belly estimate is ~4.5 cm deeper than the base male's mesh, so kept-off hands float in front of the belly until task 1 (the body from the mesh) lands. Needs `modal deploy`.
 - 2027-01-01 · `5031b9c` · **Motion check: stiff joints** (built 2026-12-25, verified tonight). A knee, elbow, arm or leg swing, the spine or the head's turn frozen for more than about a second while the body travels or turns is a `stiff_joint` issue ("left arm doesn't swing, frames 1–109"), shown wherever the check is. The arm's swing is now judged against the chest (held to a twisting chest it used to read as swinging). Modal: the base walk and turn and talk tests on both base models clean; the base walk with its left hand held to the chest named. Needs `modal deploy`.
 - 2026-12-31 · `60c9673` · **What changed: continuity issues new or gone** (added and built the same night). By scene, the issues new over the window and the ones gone, linking to the scene on the Board (`production.continuity.since`: the check on the files at the window's start and end, with today's script and shots; cached five minutes). Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2026-12-31 · `cdd54d7` · **Dialogue panel: lip sync every take that has none** (added and built the same night). "Lip sync N takes" starts one `perf.apply` per transcribed take with no lip sync approved or on its way, after saying what it starts and roughly what it costs (median of the last ten lip syncs) and the budget check; each lands as its own change to approve, the rest skipped with why. Backend and Node tests (Modal mocked); checked in the browser. No deploy needed (restart the backend).
