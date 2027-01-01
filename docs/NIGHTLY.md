@@ -26,13 +26,6 @@ this way is invisible to the owner.
 
 ## Ready (top first)
 
-1. **Budget: say when Modal refuses jobs for its spend limit.** *(Suggested 2026-12-31; no Modal needed.)* VISION.md's
-   budget ("show what each job cost and stay inside it"). When a job fails to start because Modal's workspace is over
-   its spend limit (the spawn error says so; the routine has seen it five nights running), the top bar and Meta say
-   "Modal is refusing jobs: its spend limit is reached" with when it last happened, and starting a GPU or CPU job warns
-   first; it clears once a job starts again. Verify: backend test with `modal_spawn` mocked to raise the limit error,
-   then succeed; `tsc`, `vite build`, checked in the browser.
-
 ## Not overnight (needs the Mac or a decision)
 
 - Content work that should land in the project as proposals (agent fix passes, realism reviews of real renders,
@@ -50,6 +43,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2027-01-01 · `3519750` · **Budget: say when Modal refuses jobs for its spend limit.** A job that couldn't start because the workspace is over its spend limit (the spawn error mentions a spend/spending/billing/budget limit) makes the top bar say "Modal is refusing jobs" and Meta say so with when it last happened; starting a job through `okToSpend` asks first; it clears once a job starts (`jobs.budget.modal_refusing`, derived from the jobs). Backend and Node tests; checked in the browser. No deploy needed (restart the backend). Check the wording against a real refusal in your Jobs list.
 - 2027-01-01 · `893b8b8` · **Board: continuity issues new since yesterday on the shot cards.** `/continuity/` tags each issue `new` when it came in over the last day (`production.continuity.mark_new`, from the cached `since`); each shot card has a "1 new continuity warning" tag, the scene's list marks them new, the header counts them, and Needs you lists a new warning first. Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2027-01-01 · `5b7f0b8` · **Head turn sampled on every rig.** `motion_check.py` samples the head's yaw whether or not the character has ARKit eye keys, so the locked-head check runs everywhere. Modal (base male with its eye keys removed): the turn test's yaw is about 180° with no stiff joints; keyed with the spine, neck and head at rest on the hips, "the head is locked to the body" is named. (The base male does have eye keys today, so this matters for characters without them.) Needs `modal deploy`.
 - 2027-01-01 · `77f2f82` · **Characters list: stubborn issues on each card.** Each character card (and Style's base-model cards) says how many of its shown review's issues have been there three reviews in a row or more and since when ("2 issues there since Dec 20"), linking to that review (`production.review.stubborn` inside `statuses`; the list's queries don't grow). Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
