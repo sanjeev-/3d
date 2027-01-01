@@ -26,6 +26,29 @@ this way is invisible to the owner.
 
 ## Ready (top first)
 
+1. **The base walk's knee pops at each heel strike.** *(Suggested 2027-01-01; needs Modal.)* VISION.md's realism bar
+   ("no popping"). Measured tonight: the base male's own walk (`Zen • forward walk — three cycles`) has a 9–10° knee
+   jump at frames 19, 37, 55, 73 and 91 (`joint_pop`, +10° then −5°, one per heel strike). Find out whether it is in the
+   file's keys (render frames 17–21 from the side with `::render`, sample the knee with a `::script`) or the detector
+   misreading a fast heel-strike flex. If it is the detector, tune `motioncheck`'s pop rule with those numbers and a core
+   test. If it is the keys, build an upgrade that eases the knee through contact (registered in `upgrades.py`, so Dolly
+   proposes it as a Latest version for approval; nothing is applied). Verify on Modal: the walk's check before and
+   after, feet still ≤ 10 mm, and the side renders.
+2. **Lip sync check: a mouth that stays shut while the voice is loud.** *(Suggested 2027-01-01; Modal for the last
+   step.)* VISION.md's voices ("lip sync that looks natural"). In `dolly_core`, from a take's audio loudness (the WAV,
+   about 10 ms windows) and the face's jaw and mouth channels as they evaluate, flag a stretch longer than ~0.25 s
+   where the voice is loud and the jaw stays closed, or the mouth hangs open in silence ("mouth shut on a loud word,
+   frames 40–47"). Report only, on the lip sync change card and in the motion check's face section. Verify: core tests on
+   a synthetic take (a loud word with the jaw held shut is named, a clean take isn't); on Modal, the base male's talk
+   test (its own line and lip sync) is clean.
+3. **Fix rounds stop cleanly when Modal refuses for its spend limit.** *(Suggested 2027-01-01; Modal for the worker
+   test.)* VISION.md's overnight content work "within the budget". The rounds run in one Modal call
+   (`character_rounds`); when a round's review renders (`rounds_renders`) are refused because the workspace is over its
+   spend limit (move `jobs.budget.SPEND_LIMIT` to `dolly_core` so both sides share it), the run stops there instead of
+   failing: "Stopped: Modal's spend limit is reached", the rounds it finished kept for approval, and the Review page's
+   run row says so. Verify: core test on the stop reason, worker test (`tests/test_rounds.py` on Modal) with the
+   render call mocked to raise the limit error, backend test for the row, `tsc`, `vite build`, checked in the browser.
+
 ## Not overnight (needs the Mac or a decision)
 
 - Content work that should land in the project as proposals (agent fix passes, realism reviews of real renders,
