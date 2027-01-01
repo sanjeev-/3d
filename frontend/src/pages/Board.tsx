@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { blobUrl, api } from "../api";
 import { TakeCircle } from "../doodles";
 import { useJobStream } from "../useJobStream";
-import { boardCharacters, continuityByShot, continuityLabel, dialogueTag, forCharacter, inShot, needsYou, type ContinuityIssue, type ShotContinuity, type ShotDialogue } from "../board";
+import { boardCharacters, continuityByShot, continuityLabel, dialogueTag, forCharacter, inShot, needsYou, newContinuityLabel, type ContinuityIssue, type ShotContinuity, type ShotDialogue } from "../board";
 
 type Status = "no_file" | "needs_review" | "ready" | "rendered";
 type BoardShot = {
@@ -15,7 +15,7 @@ type BoardShot = {
   render: { id: number; quality: "preview" | "final"; poster: string | null; mp4: string | null; stale: boolean; created: string } | null;
 };
 type Issue = ContinuityIssue;
-type Continuity = { scenes: { id: string; issues: Issue[]; unchecked: { shot: string; why: string }[] }[]; issues: number };
+type Continuity = { scenes: { id: string; issues: Issue[]; unchecked: { shot: string; why: string }[] }[]; issues: number; new?: number; new_warnings?: number };
 type BoardData = { script_imported: boolean; scenes: { id: string; order: number; heading: string; shots: number }[]; shots: BoardShot[];
   counts: Record<Status, number> & { notes_open?: number; signed_off?: number; motion_issues?: number; lines?: number; lines_recorded?: number; lines_lip_synced?: number } };
 type Filter = Status | "all" | "needs_you";
@@ -56,7 +56,8 @@ export default function Board() {
         <h2>Review board</h2>
         <span className="mono">{d.shots.length} shots · {d.counts.rendered} rendered · {d.counts.needs_review} need review
           {d.counts.signed_off ? ` · ${d.counts.signed_off} approved` : ""}{d.counts.lines ? ` · ${d.counts.lines_recorded ?? 0} of ${d.counts.lines} lines recorded` : ""}{d.counts.lines_recorded ? ` · ${d.counts.lines_lip_synced ?? 0} lip synced` : ""}{d.counts.notes_open ? ` · ${d.counts.notes_open} open note${d.counts.notes_open === 1 ? "" : "s"}` : ""}
-          {cont.data ? ` · ${cont.data.issues} continuity note${cont.data.issues === 1 ? "" : "s"}` : ""}</span>
+          {cont.data ? ` · ${cont.data.issues} continuity note${cont.data.issues === 1 ? "" : "s"}` : ""}
+          {cont.data?.new_warnings ? ` (${cont.data.new_warnings} new warning${cont.data.new_warnings === 1 ? "" : "s"} since yesterday)` : ""}</span>
       </div>
       {!d.script_imported ? <p className="muted">Import the screenplay (Script → Import from Scrivener) and split its scenes into shots to see them here.</p> : <>
         <div className="board-filters">
@@ -96,7 +97,9 @@ export default function Board() {
 function ShotCard({ slug, s, c, needs }: { slug: string; s: BoardShot; c?: ShotContinuity; needs: boolean }) {
   const img = s.render?.poster ?? s.thumb;
   const why = needsYou(s, c);
-  const cl = continuityLabel(c);
+  const fresh = newContinuityLabel(c);
+  const older = c && { ...c, warnings: c.warnings - (c.fresh ?? 0) };      // the new ones have their own tag
+  const cl = continuityLabel(older);
   const dl = dialogueTag(s.dialogue);
   const to = s.has_file ? `../scenes/${s.slug}` : `../scenes/script/${s.scene}`;
   return (
@@ -110,15 +113,16 @@ function ShotCard({ slug, s, c, needs }: { slug: string; s: BoardShot; c?: ShotC
         <span className={`chip${s.status === "rendered" ? "" : " mist"}`}>{s.status === "needs_review" && <span className="dot" />}
           {s.status === "rendered" && <span className="dot ink" />}{LABEL[s.status]}{s.pending > 1 ? ` · ${s.pending}` : ""}</span>
       </div>
-      {(s.signed_off || s.notes_open > 0 || !!s.motion_issues || !!cl || !!dl.text) && <span className="board-flags">
+      {(s.signed_off || s.notes_open > 0 || !!s.motion_issues || !!fresh.text || !!cl || !!dl.text) && <span className="board-flags">
         {s.signed_off && <span className="issue-tag still" title={`Approved by ${s.signed_off.by ?? "someone"}, ${new Date(s.signed_off.at).toLocaleString()}`}>approved</span>}
         {s.notes_open > 0 && <span className="issue-tag">{s.notes_open} open note{s.notes_open === 1 ? "" : "s"}</span>}
         {!!s.motion_issues && <span className="issue-tag" title="Motion check of the shot's characters (foot slide, pops, flipped knees, a dead stare): marked on their timeline lanes">
           {s.motion_issues} motion issue{s.motion_issues === 1 ? "" : "s"}</span>}
         {dl.text && <span className={`issue-tag${dl.done ? " still" : ""}`} title="Lines in the shot with a recorded take (the character's Dialogue panel has each line)">
           {dl.text}</span>}
-        {cl && <span className="issue-tag" title={c!.issues.map((i) => `${i.severity === "warning" ? "Warning" : "Note"}: ${i.message}`).join("\n")}>
-          {c!.warnings > 0 && <span className="dot" aria-label="warning" />}{cl}</span>}</span>}
+        {fresh.text && <span className="issue-tag fresh" title={fresh.title}><span className="dot" aria-label="new warning" />{fresh.text}</span>}
+        {cl && <span className="issue-tag" title={c!.issues.filter((i) => !(i.new && i.severity === "warning")).map((i) => `${i.severity === "warning" ? "Warning" : "Note"}: ${i.message}`).join("\n")}>
+          {older!.warnings > 0 && <span className="dot" aria-label="warning" />}{cl}</span>}</span>}
       {needs && why.length > 0 && <span className="board-needs">Needs you: {why.join(" · ")}</span>}
       {s.title && <span className="board-title">{s.title}</span>}
       <span className="muted" style={{ fontSize: 13 }}>
@@ -139,7 +143,8 @@ function ContinuityNotes({ issues }: { issues: Issue[] }) {
     <ul className="continuity">
       {issues.map((i, n) => (
         <li key={n} className={i.severity}>{i.severity === "warning" && <span className="dot" aria-label="warning" />}
-          <span className="label" style={{ margin: 0 }}>{i.kind.replace(/_/g, " ").toUpperCase()}</span><span>{i.message}</span></li>
+          <span className="label" style={{ margin: 0 }}>{i.kind.replace(/_/g, " ").toUpperCase()}</span>
+          <span>{i.message}{i.new && <> <span className="issue-tag fresh" title="Came in since yesterday">new</span></>}</span></li>
       ))}
     </ul>
   );

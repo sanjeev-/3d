@@ -2,16 +2,19 @@
 export type ContinuityIssue = {
   kind: "wardrobe" | "missing" | "gap" | "time_of_day" | "screen_direction" | "eyeline" | "position" | "prop" | "dialogue_timing";
   severity: "warning" | "note"; character: string | null; shots: string[]; message: string;
+  /** Came in over the last day (backend production.continuity.mark_new). */
+  new?: boolean;
 };
-export type ShotContinuity = { warnings: number; notes: number; issues: ContinuityIssue[] };
+/** ``fresh``: how many of the warnings are new in the last day. */
+export type ShotContinuity = { warnings: number; notes: number; fresh?: number; issues: ContinuityIssue[] };
 
 /** Each shot's continuity warnings and notes, by slug: an issue counts for every shot it names (a cut names both). */
 export function continuityByShot(issues: ContinuityIssue[]): Record<string, ShotContinuity> {
   const out: Record<string, ShotContinuity> = {};
   for (const i of issues) {
     for (const s of new Set(i.shots)) {
-      const c = (out[s] ??= { warnings: 0, notes: 0, issues: [] });
-      if (i.severity === "warning") c.warnings += 1; else c.notes += 1;
+      const c = (out[s] ??= { warnings: 0, notes: 0, fresh: 0, issues: [] });
+      if (i.severity === "warning") { c.warnings += 1; if (i.new) c.fresh! += 1; } else c.notes += 1;
       c.issues.push(i);
     }
   }
@@ -24,6 +27,14 @@ export function continuityLabel(c: ShotContinuity | undefined): string {
   const w = c.warnings ? `${c.warnings} continuity warning${c.warnings === 1 ? "" : "s"}` : "";
   const n = c.notes ? `${c.notes} ${w ? "" : "continuity "}note${c.notes === 1 ? "" : "s"}` : "";
   return [w, n].filter(Boolean).join(" · ");
+}
+
+/** "1 new continuity warning" when warnings came in over the last day, with them in ``title``; "" otherwise. */
+export function newContinuityLabel(c: ShotContinuity | undefined): { text: string; title: string } {
+  const n = c?.fresh ?? 0;
+  if (!n) return { text: "", title: "" };
+  return { text: `${n} new continuity warning${n === 1 ? "" : "s"}`,
+           title: "New since yesterday:\n" + c!.issues.filter((i) => i.new && i.severity === "warning").map((i) => i.message).join("\n") };
 }
 
 /** What a shot is waiting on the filmmaker for. */
@@ -53,6 +64,7 @@ export function forCharacter(s: { dialogue?: ShotDialogue | null }, c: ShotConti
   const issues = (c?.issues ?? []).filter((i) => same(i.character, name));
   return { dialogue: mine && mine.lines ? { ...mine } : null,
            continuity: c && { warnings: issues.filter((i) => i.severity === "warning").length,
+                              fresh: issues.filter((i) => i.severity === "warning" && i.new).length,
                               notes: issues.filter((i) => i.severity !== "warning").length, issues } };
 }
 
@@ -76,15 +88,18 @@ export function dialogueTag(d: ShotDialogue | null | undefined): { text: string;
   return { text: `${rec} · ${synced ? (d.recorded === 1 ? "lip synced" : "all lip synced") : `${d.lip_synced} lip synced`}`, done: all && synced };
 }
 
-/** Why a shot needs the filmmaker, most pressing first: changes to review, open notes, continuity warnings, lines
+/** Why a shot needs the filmmaker, most pressing first: continuity warnings new since yesterday, changes to review,
+ *  open notes, the older continuity warnings, lines
  *  still to record (once the shot has a file), recorded lines with no lip sync approved or on its way, a proposed shot not yet approved, a rendered shot not yet signed off. Empty when nothing waits on them. Continuity
  *  notes and motion issues are reports, not decisions: they don't count. */
 export function needsYou(s: NeedsShot, c?: ShotContinuity): string[] {
   const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
+  const fresh = c?.fresh ?? 0, older = (c?.warnings ?? 0) - fresh;
   return [
+    fresh > 0 && n(fresh, "new continuity warning"),
     s.pending > 0 && `${n(s.pending, "change")} to review`,
     s.notes_open > 0 && n(s.notes_open, "open note"),
-    (c?.warnings ?? 0) > 0 && n(c!.warnings, "continuity warning"),
+    older > 0 && n(older, fresh ? "older continuity warning" : "continuity warning"),
     s.has_file && s.dialogue && s.dialogue.recorded < s.dialogue.lines && `${n(s.dialogue.lines - s.dialogue.recorded, "line")} to record`,
     s.has_file && (s.dialogue?.to_lip_sync ?? 0) > 0 && `${n(s.dialogue!.to_lip_sync!, "line")} to lip sync`,
     !s.approved && "the shot is proposed, not approved",

@@ -1439,9 +1439,10 @@ def waiting_for_you(request, slug):
 @api_view(["GET"])
 def continuity(request, slug):
     """Continuity issues across each scene's shots (?scene=<id> for one): wardrobe, presence, time of day, screen direction,
-    positions, props, dialogue timing. Report only."""
-    from .continuity import check
-    return Response(check(project_for(request, slug), store_from_env(), request.query_params.get("scene") or None))
+    positions, props, dialogue timing; each tagged ``new`` when it came in over the last day. Report only."""
+    from .continuity import check, mark_new
+    p, store = project_for(request, slug), store_from_env()
+    return Response(mark_new(p, store, check(p, store, request.query_params.get("scene") or None)))
 
 
 # ---------- golden-image style checks (dolly_core.stylecheck) ----------

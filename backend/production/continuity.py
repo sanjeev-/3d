@@ -432,3 +432,24 @@ def _since(p, store, then: dict, now: dict) -> dict:
             out.append({"id": sc["id"], "order": sc["order"], "heading": sc["heading"], "new": new, "gone": gone})
             n_new, n_gone = n_new + len(new), n_gone + len(gone)
     return {"scenes": out, "new": n_new, "gone": n_gone}
+
+
+NEW_HOURS = 24                      # the Board marks a continuity issue that is new in this long
+
+
+def mark_new(p, store, result: dict, hours: int = NEW_HOURS) -> dict:
+    """For the Board: tag each issue of a ``check`` result ``new`` when it came in over the last ``hours`` (``since``,
+    cached), and count them (``result["new"]``, warnings in ``result["new_warnings"]``). Report only."""
+    from django.utils import timezone
+    import datetime as dt
+    end = timezone.now()
+    fresh = {sc["id"]: {_issue_key(i) for i in sc["new"]} for sc in since(p, store, end - dt.timedelta(hours=hours), end)["scenes"]}
+    n = w = 0
+    for sc in result.get("scenes", []):
+        keys = fresh.get(sc["id"], set())
+        for i in sc["issues"]:
+            i["new"] = _issue_key(i) in keys
+            n += i["new"]
+            w += i["new"] and i["severity"] == "warning"
+    result["new"], result["new_warnings"], result["new_hours"] = n, w, hours
+    return result

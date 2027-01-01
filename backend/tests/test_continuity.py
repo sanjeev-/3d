@@ -195,7 +195,7 @@ def test_positions_across_a_scenes_shots(scene1, store):
         DerivedFile.objects.create(project=p, source_hash=scene_source(scene_inputs(files, slug)), kind="sheet",
                                    blob=store.put_bytes(json.dumps(sheet).encode()))
     sc = next(s for s in c.get("/api/projects/poc/continuity/").json()["scenes"] if s["id"] == sid)
-    pos = [i for i in sc["issues"] if i["kind"] == "position"]
+    pos = [{k: v for k, v in i.items() if k != "new"} for i in sc["issues"] if i["kind"] == "position"]   # (new: the Board's tag)
     assert pos == [{"kind": "position", "severity": "note", "character": "Viktor", "shots": ["sc01_sh010", "sc01_sh020"],
                     "message": "Viktor's mark moves 1.2 m between sc01_sh010 and sc01_sh020."}], sc["issues"]
 
@@ -377,3 +377,46 @@ def test_what_changed_lists_continuity_issues_new_and_gone(scene1, store):
     assert not any(i["first_check"] for i in sc["new"])
     assert [(i["kind"], i["shots"]) for i in sc["gone"]] == [("time_of_day", ["sc01_sh040"])]
     assert d["counts"]["continuity"] == d["continuity"]["new"] + d["continuity"]["gone"] >= 3
+
+
+def test_the_board_marks_continuity_issues_new_in_the_last_day(scene1, store):
+    """/continuity/ tags each issue new when it came in over the last day: a wardrobe change committed today is new,
+    the day set that has been in a night scene for three days isn't."""
+    import datetime as dt
+    from django.utils import timezone
+    from projects.models import Revision
+    c, p, sid = scene1
+    lounge, day = "//../../settings/lounge/lounge.blend", "//../../settings/lounge/lounge_day.blend"
+
+    def sheets(files, by_slug):
+        for slug, (chars, lib) in by_slug.items():
+            DerivedFile.objects.get_or_create(project=p, source_hash=scene_source(scene_inputs(files, slug)), kind="sheet",
+                                              defaults={"blob": store.put_bytes(json.dumps({"characters": chars, "libraries": [lib]}).encode())})
+
+    p.refresh_from_db()
+    files = files_at(p)
+    slugs = ["sc01_sh010", "sc01_sh020", "sc01_sh030"]
+    for i, slug in enumerate(slugs):
+        Shot.objects.create(project=p, scene_id=sid, order=i, slug=slug, start=i * 2, end=i * 2 + 1, text_hash="x", status="approved")
+        files[f"scenes/{slug}/{slug}.blend"] = store.put_bytes(slug.encode())
+    commit(p, files, "shots", "t", expected_parent=p.head_revision, store=store)
+    p.refresh_from_db()
+    sheets(files_at(p), {"sc01_sh010": ([LINKED], lounge), "sc01_sh020": ([LINKED], lounge), "sc01_sh030": ([LINKED], day)})
+    Revision.objects.filter(project=p).update(created=timezone.now() - dt.timedelta(days=3))
+    d = c.get("/api/projects/poc/continuity/").json()
+    sc = next(s for s in d["scenes"] if s["id"] == sid)
+    assert sc["issues"] and not any(i["new"] for i in sc["issues"]) and d["new"] == d["new_warnings"] == 0 and d["new_hours"] == 24
+
+    files = files_at(p)
+    files["scenes/sc01_sh020/sc01_sh020.blend"] = store.put_bytes(b"sh020 v2")
+    commit(p, files, "a local Viktor in sh020", "t", expected_parent=p.head_revision, store=store)
+    p.refresh_from_db()
+    sheets(files_at(p), {"sc01_sh020": ([LOCAL], lounge)})
+    d = c.get("/api/projects/poc/continuity/").json()
+    sc = next(s for s in d["scenes"] if s["id"] == sid)
+    new = {(i["kind"], tuple(i["shots"])) for i in sc["issues"] if i["new"]}
+    assert new == {("wardrobe", ("sc01_sh010", "sc01_sh020")), ("wardrobe", ("sc01_sh020", "sc01_sh030"))}
+    assert [i["new"] for i in sc["issues"] if i["kind"] == "time_of_day"] == [False]           # there for three days
+    assert d["new"] == 2 and d["new_warnings"] == sum(1 for i in sc["issues"] if i["new"] and i["severity"] == "warning")
+    one = c.get(f"/api/projects/poc/continuity/?scene={sid}").json()                          # one scene: tagged the same
+    assert sum(i["new"] for i in one["scenes"][0]["issues"]) == 2

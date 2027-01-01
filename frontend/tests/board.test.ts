@@ -1,7 +1,8 @@
 // The review board's per-shot rollups (src/board.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boardCharacters, continuityByShot, continuityLabel, continuitySinceLine, dialogueTag, forCharacter, inShot, needsYou, type ContinuityIssue } from "../src/board.ts";
+import { boardCharacters, continuityByShot, continuityLabel, continuitySinceLine, dialogueTag, forCharacter, inShot, needsYou,
+         newContinuityLabel, type ContinuityIssue } from "../src/board.ts";
 
 const issue = (severity: "warning" | "note", shots: string[], kind: ContinuityIssue["kind"] = "position"): ContinuityIssue =>
   ({ kind, severity, character: "Viktor", shots, message: `${kind} in ${shots.join(", ")}` });
@@ -91,4 +92,18 @@ test("What changed: a scene's continuity issues new and gone in a line", () => {
     { main: "3. Untitled scene", sub: "1 gone", worse: false });
   assert.equal(continuitySinceLine({ id: "s", order: 0, heading: "X", new: [i("prop", "note", true)], gone: [] }).sub,
     "1 new · 1 in shots checked for the first time");
+});
+
+test("continuity warnings new since yesterday: counted per shot, labelled, and first in Needs you", () => {
+  const fresh = { ...issue("warning", ["sh010", "sh020"], "wardrobe"), new: true };
+  const by = continuityByShot([fresh, issue("warning", ["sh020"], "time_of_day"), { ...issue("note", ["sh020"]), new: true }]);
+  assert.equal(by.sh010.fresh, 1); assert.equal(by.sh020.fresh, 1); assert.equal(by.sh020.warnings, 2);   // a new note isn't a warning
+  assert.deepEqual(newContinuityLabel(by.sh010), { text: "1 new continuity warning", title: "New since yesterday:\nwardrobe in sh010, sh020" });
+  assert.equal(newContinuityLabel({ warnings: 3, notes: 0, fresh: 2, issues: [] }).text, "2 new continuity warnings");
+  assert.deepEqual(newContinuityLabel({ warnings: 2, notes: 0, issues: [] }), { text: "", title: "" });
+  const shot = { approved: true, has_file: true, pending: 1, notes_open: 0, status: "needs_review", signed_off: null };
+  assert.deepEqual(needsYou(shot, by.sh020), ["1 new continuity warning", "1 change to review", "1 older continuity warning"]);
+  assert.deepEqual(needsYou(shot, by.sh010), ["1 new continuity warning", "1 change to review"]);
+  assert.deepEqual(needsYou(shot, { warnings: 2, notes: 0, fresh: 0, issues: [] }), ["1 change to review", "2 continuity warnings"]);
+  assert.equal(forCharacter({}, by.sh020, "Viktor").continuity!.fresh, 1);
 });
