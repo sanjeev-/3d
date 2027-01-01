@@ -351,6 +351,9 @@ a.changes-body:hover .changes-main { text-decoration: underline; text-decoration
 .budget-over { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; color: var(--marigold-700); font-size: 14px; }
 .budget-pace { margin: 4px 0 0; font-size: 14px; color: var(--graphite); }
 .budget-pace.over { display: flex; align-items: center; gap: 6px; color: var(--marigold-700); }
+.budget-refusing { margin: 6px 0 0; font-size: 14px; color: var(--graphite); }
+.budget-refusing strong { color: var(--marigold-700); font-weight: 500; }
+.budget-refusing .dot { display: inline-block; margin-right: 6px; vertical-align: 1px; }
 
 /* continuity notes on the board */
 .continuity { list-style: none; margin: -6px 0 18px; padding: 0; display: grid; gap: 4px; font-size: 14px; }

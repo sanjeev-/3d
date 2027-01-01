@@ -1,7 +1,7 @@
 // A job's estimated Modal spend on the Jobs page (src/cost.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { jobCost, jobMachine, paceLine } from "../src/cost.ts";
+import { jobCost, jobMachine, paceLine, refusingLine } from "../src/cost.ts";
 
 test("a job's cost, short, and what it ran on", () => {
   assert.equal(jobCost({ usd: 0.08, minutes: 6 }), "~$0.08");
@@ -24,4 +24,12 @@ test("paceLine says where the month's spend is heading", () => {
                "Too early in the month to say where it's heading (by Jan 31)");
   assert.equal(paceLine({ projected_usd: 34.21, days_gone: 29.3, days: 31, month_end: "2026-12-31", over: true }, 33.5),
                "At this pace about $34.21 by Dec 31, over the $33.50 budget");             // cents when dollars would hide the gap
+});
+
+test("refusingLine says Modal is refusing jobs for its spend limit, and since when", () => {
+  assert.deepEqual(refusingLine(null), { text: "", detail: "" });
+  const r = refusingLine({ since: "2027-01-01T02:10:00", last: "2027-01-01T06:45:00", jobs: 3, error: "could not start: spend limit" });
+  assert.equal(r.text, "Modal is refusing jobs: its spend limit is reached");
+  assert.equal(r.detail, "Last at Jan 1, 06:45; 3 jobs refused since Jan 1, 02:10. Raise the limit in Modal's settings; this clears once a job starts.");
+  assert.match(refusingLine({ since: "2027-01-01T02:10:00", last: "2027-01-01T02:10:00", jobs: 1, error: "" }).detail, /; 1 job refused since/);
 });

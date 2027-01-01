@@ -75,3 +75,39 @@ def test_the_meter_carries_the_pace(setup):
     m = c.get("/api/projects/poc/budget/").json()["pace"]
     assert m["days"] >= 28 and m["month_end"].startswith(timezone.localtime().strftime("%Y-%m"))
     assert m["projected_usd"] is None or m["projected_usd"] >= 1.20
+
+
+def test_the_meter_says_when_modal_refuses_jobs_for_its_spend_limit(setup, monkeypatch):
+    """A job that Modal won't start because the workspace is over its spend limit: the budget says Modal is refusing
+    jobs, since when and how many; another failure to start counts too; it clears once a job starts again."""
+    from jobs.services import start_job
+    c, p, _ = setup
+    limit = "Workspace user-x has reached its spend limit for this billing cycle. Raise the limit in Settings."
+
+    def refuse(app, fn, **kw):
+        raise RuntimeError(limit)
+    monkeypatch.setattr("jobs.services.modal_spawn", refuse)
+    assert c.get("/api/projects/poc/budget/").json()["modal_refusing"] is None
+    a = start_job(p, "demo.sleep")
+    assert a.status == "failed" and a.error.startswith("could not start:")
+    r = c.get("/api/projects/poc/budget/").json()["modal_refusing"]
+    assert r["jobs"] == 1 and "spend limit" in r["error"] and r["last"] == r["since"]
+    monkeypatch.setattr("jobs.services.modal_spawn", lambda app, fn, **kw: (_ for _ in ()).throw(RuntimeError("connection reset")))
+    start_job(p, "demo.sleep")                                          # some other failure: not a refusal, not counted
+    monkeypatch.setattr("jobs.services.modal_spawn", refuse)
+    b = start_job(p, "demo.sleep")
+    r = c.get("/api/projects/poc/budget/").json()["modal_refusing"]
+    assert r["jobs"] == 2 and r["last"] > r["since"]
+    assert r["last"].startswith(Job.objects.get(pk=b.pk).created.isoformat().replace("+00:00", "Z")[:19])
+    monkeypatch.setattr("jobs.services.modal_spawn", lambda app, fn, **kw: "fc-ok")
+    assert start_job(p, "demo.sleep").modal_call_id == "fc-ok"             # Modal starts jobs again: cleared
+    assert c.get("/api/projects/poc/budget/").json()["modal_refusing"] is None
+
+
+def test_spend_limit_wording():
+    from jobs.budget import SPEND_LIMIT
+    for text in ("could not start: spend limit reached", "could not start: Workspace spending limit exceeded",
+                 "could not start: billing-limit reached for workspace", "could not start: budget cap hit"):
+        assert SPEND_LIMIT.search(text), text
+    for text in ("could not start: rate limit exceeded", "could not start: App 'dolly-workers' not found", "spendable limits"):
+        assert not SPEND_LIMIT.search(text), text

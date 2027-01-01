@@ -5,7 +5,7 @@ import { api, aspectLabel, type ProjectSettings, type Revision } from "../api";
 import { stamp } from "../time";
 import { useProject } from "./ProjectShell";
 import { usd, useBudget } from "../budget";
-import { paceLine } from "../cost";
+import { paceLine, refusingLine } from "../cost";
 
 export default function Meta() {
   const { slug = "" } = useParams();
@@ -128,6 +128,8 @@ function BudgetSettings({ slug, s, saving, onSave }: { slug: string; s: ProjectS
           <span style={{ color: "var(--ink)", fontWeight: 600 }}>{usd(b.compute_usd)}</span> of {usd(b.budget_usd)} estimated Modal spend
           {b.over && <span className="budget-over"><span className="dot" />over budget: Dolly asks before starting renders, reviews and agent jobs</span>}
         </p>
+        {b.modal_refusing && (() => { const r = refusingLine(b.modal_refusing);
+          return <p className="budget-refusing" role="status"><span className="dot" /><strong>{r.text}.</strong> {r.detail}</p>; })()}
         {b.pace && <p className={b.pace.over && !b.over ? "budget-pace over" : "budget-pace"}>
           {b.pace.over && !b.over && <span className="dot" />}{paceLine(b.pace, b.budget_usd)}{b.pace.projected_usd != null ? ` (${b.pace.days_gone} of ${b.pace.days} days gone)` : ""}</p>}
         <p className="muted" style={{ fontSize: 14, margin: "4px 0 0" }}>

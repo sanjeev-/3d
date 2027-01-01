@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import re
 from decimal import Decimal
 
 from django.utils import timezone
@@ -93,6 +94,26 @@ def pace(compute: float, start: dt.datetime, now: dt.datetime, budget: float) ->
             "over": bool(budget) and projected is not None and projected > budget}
 
 
+# Modal's refusal when the workspace has reached its spend limit, as start_job records it ("could not start: ...").
+# The wording isn't documented, so any mention of a spend, spending, billing or budget limit counts.
+SPEND_LIMIT = re.compile(r"\b(spend|spending|billing|budget)\W+(limit|cap)", re.I)
+
+
+def modal_refusing(project) -> dict | None:
+    """Whether Modal is refusing to start jobs because its workspace's spend limit is reached: the jobs (of any project
+    in the organisation, since they share the workspace) that failed to start with that error since the last job that
+    did start, or None once one starts again. {"since", "last", "jobs", "error"}."""
+    jobs = Job.objects.filter(project__org_id=project.org_id)
+    started = jobs.exclude(modal_call_id="").order_by("-created").values_list("created", flat=True).first()
+    refused = jobs.filter(status=Job.Status.FAILED, error__startswith="could not start:")
+    if started is not None:
+        refused = refused.filter(created__gt=started)
+    hits = [j for j in refused.order_by("-created")[:50] if SPEND_LIMIT.search(j.error)]
+    if not hits:
+        return None
+    return {"since": hits[-1].created, "last": hits[0].created, "jobs": len(hits), "error": hits[0].error[:300]}
+
+
 def month(project, now=None) -> dict:
     from projects import settings as ps
     now = now or timezone.now()
@@ -123,4 +144,5 @@ def month(project, now=None) -> dict:
             "gpu_hours": round(gpu_hours, 2), "plan_usd": float(round(plan, 2)), "jobs": len(jobs),
             "used": round(compute / budget, 3) if budget else 0.0, "over": bool(budget) and compute >= budget,
             "rates": rates, "by_type": rows, "estimate": True,
-            "pace": pace(round(compute, 2), start, timezone.localtime(now), budget)}
+            "pace": pace(round(compute, 2), start, timezone.localtime(now), budget),
+            "modal_refusing": modal_refusing(project)}

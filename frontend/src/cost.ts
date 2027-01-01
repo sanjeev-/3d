@@ -28,3 +28,20 @@ export function paceLine(p: Pace | undefined, budget: number): string {
   const $ = (n: number) => `$${close ? n.toFixed(2) : Math.round(n)}`;
   return `At this pace about ${$(p.projected_usd)} by ${by}${p.over ? `, over the ${$(budget)} budget` : ""}`;
 }
+
+/** Modal refusing to start jobs because its workspace's spend limit is reached (backend jobs.budget.modal_refusing). */
+export type Refusing = { since: string; last: string; jobs: number; error: string };
+
+const when = (iso: string) => {
+  const d = new Date(iso);
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
+/** "Modal is refusing jobs: its spend limit is reached" and, in ``detail``, when it last happened and how many jobs it
+ *  refused since the last one that started. Empty when Modal is starting jobs. */
+export function refusingLine(r: Refusing | null | undefined): { text: string; detail: string } {
+  if (!r) return { text: "", detail: "" };
+  const n = r.jobs === 1 ? "1 job" : `${r.jobs} jobs`;
+  return { text: "Modal is refusing jobs: its spend limit is reached",
+           detail: `Last at ${when(r.last)}; ${n} refused since ${when(r.since)}. Raise the limit in Modal's settings; this clears once a job starts.` };
+}
