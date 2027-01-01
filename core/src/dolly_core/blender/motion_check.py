@@ -14,8 +14,8 @@ first/last: the frames to sample (0 = the rig's action's range, else the scene's
 cap). With no action on the rig, the file's first body action is used, as the review renders do for the walk.
 action: one of the file's actions to measure instead (a motion test), played on the rig over its own range, with its
 " (face)" action on the face's shape keys if it has one.
-The face too, when the character has ARKit eye shape keys: the eye channels as they evaluate (the take and any layer
-on top) and the head's yaw in degrees, for the stare check.
+The head's yaw in degrees on every rig (for the stiff-joint check's locked head, and the stare check), and the face
+too, when the character has ARKit eye shape keys: the eye channels as they evaluate (the take and any layer on top).
 Writes {"fps", "first", "joints": {name: [[x, y, z], ...]}, "body": [{part, from, to, across, span, center,
 half_width, half_depth}], "face": {channel: [...]}, "head_yaw": [...], "rig", "action"} to out.json and prints
 DOLLY_MOTION_CHECK {rig, action, frames} (or {skipped: reason}).
@@ -222,7 +222,7 @@ def main():
             joints[k].append([round(c, 5) for c in rig.matrix_world @ rig.pose.bones[bone].matrix @ local])
         for k in face:
             face[k].append(round(kb[k].value, 4))
-        if head and face:
+        if head:
             turn = (rig.matrix_world @ head.matrix).to_3x3() @ rest_inv      # the head's turn from rest, in the world
             fwd = turn @ Vector((0, -1, 0))                                  # the character faces -Y at rest
             y = math.degrees(math.atan2(fwd.x, -fwd.y))
@@ -231,9 +231,10 @@ def main():
             head_yaw.append(round(y, 2))
             prev = y
     fps = s.render.fps / (s.render.fps_base or 1.0)
-    data = {"fps": fps, "first": a, "joints": joints, "body": body, "rig": rig.name, "action": action.name if action else ""}
+    data = {"fps": fps, "first": a, "joints": joints, "body": body, "rig": rig.name, "action": action.name if action else "",
+            "head_yaw": head_yaw or None}
     if face:
-        data.update(face=face, head_yaw=head_yaw or None, face_mesh=face_mesh.name)
+        data.update(face=face, face_mesh=face_mesh.name)
     json.dump(data, open(out, "w"))
     return {"rig": rig.name, "action": action.name if action else "", "frames": [a, b], "joints": sorted(joints)}
 
