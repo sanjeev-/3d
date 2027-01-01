@@ -91,7 +91,8 @@ def test_on_the_board_and_the_dialogue_panel(setup, store):
     sc = next(s for s in d["scenes"] if s["id"] == str(sc1.dolly_id))
     timing = [i for i in sc["issues"] if i["kind"] == "dialogue_timing"]
     assert timing == [{"kind": "dialogue_timing", "severity": "warning", "character": "Viktor", "shots": ["sh010"],
-                       "take": "take.wav", "message": "Viktor's take runs 4.2 s; sh010 is 3.0 s."}]      # Mira's fits
+                       "take": "take.wav", "message": "Viktor's take runs 4.2 s; sh010 is 3.0 s.",
+                       "new": True}]      # Mira's fits; new: the files came in today
     dl = c.get("/api/projects/poc/characters/viktor/dialogue/").json()
     first = dl["lines"][0]
     assert first["takes"][0]["fit"] == {"state": "too_long", "message": "Viktor's take runs 4.2 s; sh010 is 3.0 s."}
