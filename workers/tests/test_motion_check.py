@@ -1,12 +1,16 @@
 """Motion check on the real rig: the base walk and a synthetic walk keyed by apply_body (planted feet that don't slide)."""
 import json
 
+import numpy as np
 import pytest
 
+from dolly_core import motioncheck as mc
 from dolly_core import retarget as rt
 from dolly_worker.blender import SCRIPTS, run, run_empty
-from dolly_worker.motion import motion_check
+from dolly_worker.motion import motion_check, rig_body, sample_motion
+from dolly_worker.performance import run_retarget
 
+from .test_agent import LocalStore, Recorder
 from .test_body import BASE, ROOT, staged
 
 
@@ -196,6 +200,67 @@ def test_a_hand_on_the_belly_is_kept_out_of_the_rigs_body(tmp_path, hands_off_bo
     else:
         assert "L wrist" in [i["joint"] for i in inside] and r["hands_in_body"][0]["part"] == "torso", r["issues"]
         assert all(h["hand"] == "L" for h in r["hands_in_body"]) and max(i["value"] for i in inside) > 30   # mm deep
+
+
+@staged
+def test_the_rigs_body_is_measured_at_rest_in_armature_space(tmp_path):
+    """The base male's torso and thighs, for the retarget: in its armature space (the skeleton's units), slimmer than
+    the skeleton's estimate; and Viktor's, linked into sh010, by his collection."""
+    parts, why = rig_body(ROOT / BASE, tmp_path / "b")
+    assert not why and [(p["part"], p["from"]) for p in parts] == [("torso", "hips"), ("torso", "chest"),
+                                                                   ("L thigh", "L hip"), ("R thigh", "R hip")]
+    est = rt.body_capsules(rt._Rig(rt.rig_skeleton()))
+    belly, guess = parts[0], est[0]
+    assert 0.04 < belly["half_depth"] < guess["half_depth"] - 0.015, (belly, guess)      # the mesh is slimmer
+    assert 0.08 < belly["half_width"] < 0.16 and abs(belly["center"][0]) < 0.02
+    viktor, why = rig_body(ROOT / "scenes/sh010/sh010.blend", tmp_path / "v", "CHAR • Viktor")
+    assert not why and len(viktor) == 4
+
+
+def _above(p, J, part):
+    """Per frame, how far (m) point p is above a body part's surface (negative: inside), as motioncheck sizes it."""
+    a, b = J[part["from"]], J[part["to"]]
+    u = b - a
+    L = np.linalg.norm(u, axis=1)
+    u = u / L[:, None]
+    t = np.einsum("ij,ij->i", p - a, u)
+    d = p - (a + u * t[:, None])
+    x = J[part["across"][1]] - J[part["across"][0]]
+    x = x - u * np.einsum("ij,ij->i", x, u)[:, None]
+    x /= np.linalg.norm(x, axis=1, keepdims=True)
+    y = np.cross(u, x)
+    dx, dy = np.einsum("ij,ij->i", d, x) - part["center"][0], np.einsum("ij,ij->i", d, y) - part["center"][1]
+    r = np.hypot(dx, dy)
+    return r - r / np.sqrt((dx / part["half_width"]) ** 2 + (dy / part["half_depth"]) ** 2)
+
+
+@staged
+@pytest.mark.parametrize("from_mesh", [True, False], ids=["the mesh's body", "the skeleton's estimate"])
+def test_a_hand_on_the_belly_rests_on_the_real_body(tmp_path, from_mesh):
+    """Make keyframes (run_retarget) with the base male's file: the hand is kept off the body its mesh has, so it rests
+    on the belly (above it, less than 4 cm off); from the skeleton's estimate it hovers in front of it."""
+    store = LocalStore(tmp_path / "blobs")
+    cap_path = "scenes/x/performance/reference/a1/capture.json"
+    inputs = {cap_path: store.put_bytes(json.dumps(rt.synthetic_hand_on_belly(rt.rig_skeleton(), inside=0.08)).encode()),
+              BASE: store.put_file(ROOT / BASE)[0]}
+    out = run_retarget(reporter=Recorder(), store=store, capture=cap_path, inputs=inputs, fps=24, rig=rt.rig_skeleton(),
+                       blend=BASE if from_mesh else "")
+    assert out["report"]["body_from"] == ("mesh" if from_mesh else "skeleton") and out["report"]["hands_kept_off_body_frames"]["L"] > 20
+    blend = tmp_path / "male.blend"
+    blend.write_bytes((ROOT / BASE).read_bytes())
+    (tmp_path / "hold.py").write_text(HOLD_OBJECT)
+    run(blend, tmp_path / "hold.py")
+    (tmp_path / "plan.json").write_bytes(store.get_bytes(out["plan"]))
+    run(blend, SCRIPTS / "apply_body.py", str(tmp_path / "plan.json"), "", "1")
+    info, samples = sample_motion(blend, tmp_path / "m", first=1, last=out["frames"])
+    res = mc.check(samples)
+    J = {k: np.array(v) for k, v in samples["joints"].items()}
+    gap = _above(J["L wrist"], J, samples["body"][0])[50:74]            # held on the belly (captured frames 60-95)
+    if from_mesh:
+        assert not [i for i in res["issues"] if i["kind"] == "hand_in_body"], res["issues"]
+        assert gap.min() > 0 and gap.max() < 0.04, gap.round(3).tolist()
+    else:
+        assert gap.min() > 0.05, gap.round(3).tolist()                  # floating in front of the belly
 
 
 @staged

@@ -389,4 +389,7 @@ def test_the_body_can_be_given_as_measured_from_the_mesh(sk):
     thin = [dict(b, half_width=b["half_width"] * 0.15, half_depth=b["half_depth"] * 0.15)
             for b in rt.body_capsules(rt._Rig(sk))]
     plan = rt.retarget(cap, sk, fps=30, body=thin)                   # a slim body: the hand is already clear of it
-    assert plan["report"]["hands_kept_off_body_frames"]["L"] == 0
+    assert plan["report"]["hands_kept_off_body_frames"]["L"] == 0 and plan["report"]["body_from"] == "mesh"
+    est = rt.retarget(cap, sk, fps=30)
+    assert est["report"]["body_from"] == "skeleton" and "(the body estimated from the skeleton)" in rt.summary(est)
+    assert rt.retarget(cap, sk, fps=30, hands_off_body=False)["report"]["body_from"] is None

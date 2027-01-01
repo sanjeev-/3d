@@ -278,15 +278,17 @@ def shot_camera(job_id: str, target: str, inputs: dict, mark: dict, resolution: 
 
 
 @app.function(image=blender, secrets=[AWS], cpu=2.0, memory=4096, timeout=1800)
-def perf_retarget(job_id: str, capture: str, inputs: dict, fps: float, rig: dict, options: dict | None = None):
-    """Make keyframes: a body capture -> the rig controls' values per frame (keys.json), no Blender. ``options``: the
-    filmmaker's tuning (trim, smoothing, foot_lock; dolly_core.retarget.tuning)."""
+def perf_retarget(job_id: str, capture: str, inputs: dict, fps: float, rig: dict, options: dict | None = None,
+                  blend: str = "", character: str = ""):
+    """Make keyframes: a body capture -> the rig controls' values per frame (keys.json). ``options``: the filmmaker's
+    tuning (trim, smoothing, foot_lock, hands_off_body; dolly_core.retarget.tuning). ``blend`` and ``character``: the
+    shot file and the character's collection, whose mesh Blender measures (CPU) to keep the hands off the body."""
     from dolly_core.config import store_from_env
     from dolly_worker.events import job
     from dolly_worker.performance import run_retarget
     with job(job_id, target=capture) as r:
         r.result = run_retarget(reporter=r, store=store_from_env(), capture=capture, inputs=inputs, fps=fps, rig=rig,
-                                options=options)
+                                options=options, blend=blend, character=character)
 
 
 @app.function(image=vision, secrets=[AWS], cpu=4.0, memory=8192, timeout=3600)

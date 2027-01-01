@@ -85,21 +85,31 @@ def run_capture(*, reporter, store, video: str, inputs: dict, models: str) -> di
                 "frames": len(getattr(clip, "frames", []) or []), "report": rep if isinstance(rep, dict) else {}}
 
 
-def run_retarget(*, reporter, store, capture: str, inputs: dict, fps: float, rig: dict, options: dict | None = None) -> dict:
+def run_retarget(*, reporter, store, capture: str, inputs: dict, fps: float, rig: dict, options: dict | None = None,
+                 blend: str = "", character: str = "") -> dict:
     """Make keyframes: the capture's landmarks -> the rig controls' values per frame (dolly_core.retarget), stored as
-    a blob (keys.json), tuned by ``options`` (trim, smoothing, foot_lock). Nothing touches the shot until those keys
-    are applied (run_apply kind="body")."""
+    a blob (keys.json), tuned by ``options`` (trim, smoothing, foot_lock, hands_off_body). ``blend`` (with the files it
+    links in ``inputs``) and ``character`` (its CHAR collection): where the character's mesh is, so the hands are kept
+    off its real body (measured at the rest pose) rather than the skeleton's estimate. Nothing touches the shot until
+    those keys are applied (run_apply kind="body")."""
     from dolly_core import retarget
+    from .motion import rig_body
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         store.materialize(inputs, root)
         reporter.heartbeat("Reading the capture", progress=0.1)
         cap = json.loads((root / capture).read_text())
+        body, why = [], "no character file given"
+        if blend and (retarget.tuning(options).get("hands_off_body")):
+            reporter.heartbeat("Measuring the character's body", progress=0.2)
+            body, why = rig_body(root / blend, root / "_body", character)
         reporter.heartbeat("Fitting the capture to the rig", progress=0.3)
         try:
-            plan = retarget.retarget(cap, rig, fps=float(fps), **(options or {}))
+            plan = retarget.retarget(cap, rig, fps=float(fps), body=body or None, **(options or {}))
         except ValueError as err:
             raise BlenderError(str(err)) from None
+        if not body and why and plan["report"].get("body_from") == "skeleton":
+            plan["report"]["body_note"] = why
         out = root / "keys.json"
         out.write_text(json.dumps(plan, separators=(",", ":")))
         return {"plan": store.put_file(out)[0], "report": plan["report"], "summary": retarget.summary(plan),

@@ -591,7 +591,8 @@ def retarget(capture: dict, skeleton: dict, fps: float = 24.0, body: list | None
     """capture.json (as a dict) + rig_skeleton() -> the plan apply_body.py keys (see the module docstring).
     ``trim``, ``smoothing``, ``foot_lock`` and ``hands_off_body`` (see ``tuning``) tune the transfer; they're recorded
     in plan["options"]. ``body``: the rig's torso and thighs as capsules (motioncheck's format, measured from the mesh
-    by motion_check.py), for keeping the hands out of them; by default they're sized from the skeleton."""
+    at the rest pose in armature space by motion_check.py's "body" mode), for keeping the hands out of them; by default
+    they're sized from the skeleton (report["body_from"] says which)."""
     tune = tuning({k: options.pop(k) for k in list(options) if k in TUNING})
     o = dict(DEFAULTS, **{k: v for k, v in options.items() if v is not None})
     o["smooth_slow"] *= tune["smoothing"]
@@ -977,6 +978,8 @@ def retarget(capture: dict, skeleton: dict, fps: float = 24.0, body: list | None
         "airborne_frames": int((~any_c).sum()), "hips_lowered_frames": clamped,
         "travel_m": round(float(np.linalg.norm(travel)), 3), "max_planted_slide_m": round(slide, 5),
         "hands_kept_off_body_frames": pushed,
+        # what the hands were kept off: the character's mesh (measured in Blender) or the skeleton's estimate
+        "body_from": ("mesh" if body else "skeleton") if tune["hands_off_body"] else None,
     }
     # only what the capture covers is keyed: an unseen limb keeps the file's own animation
     skip = {}
@@ -1086,7 +1089,8 @@ def summary(plan: dict) -> str:
     kept = {s_: c_ for s_, c_ in (r.get("hands_kept_off_body_frames") or {}).items() if c_}
     if kept:
         out += "; " + " and ".join(f"{_SIDE[s_]} hand" for s_ in sorted(kept)) + " kept off the body (" \
-            + ", ".join(f"{c_} frames" for _, c_ in sorted(kept.items())) + ")"
+            + ", ".join(f"{c_} frames" for _, c_ in sorted(kept.items())) + ")" \
+            + (" (the body estimated from the skeleton)" if r.get("body_from") == "skeleton" else "")
     t = plan.get("options") or {}
     tuned = ([f"captured frames {t['trim'][0]}–{t['trim'][1]}"] if t.get("trim") else []) \
         + ([f"smoothing ×{t['smoothing']:g}"] if t.get("smoothing", 1.0) != 1.0 else []) \

@@ -125,7 +125,9 @@ def test_body_reference_makes_keyframes_then_applies_them_as_a_reviewed_change(s
     call = spawned[-1]
     assert call["fn"] == "perf_retarget" and call["fps"] == 24 and call["capture"].endswith("/capture.json")
     assert call["options"] == {"trim": None, "smoothing": 1.0, "foot_lock": True, "hands_off_body": True}
-    assert set(call["inputs"]) == {call["capture"]}
+    # the shot file and what it links go too, so the worker can measure the character's body from its mesh
+    assert call["blend"] == "scenes/sh010/sh010.blend" and call["blend"] in call["inputs"] and call["capture"] in call["inputs"]
+    assert call["character"] == CHAR
     assert "cont_ik_fk_L Thigh 1.003" in call["rig"]["bones"]              # the rig travels with the job
     assert c.post(f"/api/projects/poc/shots/sh010/performance/{ref['id']}/apply/", {}, format="json").status_code == 400
     job = Job.objects.get(type="perf.retarget")

@@ -7,7 +7,7 @@ fingertips (thumb, index, pinky), the chest and the neck too, and the body as ca
 check: the torso (hips to chest across the hips, chest to neck across the shoulders) and each thigh, sized from the
 mesh at the first sampled frame (the vertices each part's bones deform most). Reads only; nothing is changed or saved.
 
-    blender -b file.blend --python motion_check.py -- out.json [character] [first] [last] [max_frames] [action]
+    blender -b file.blend --python motion_check.py -- out.json [character] [first] [last] [max_frames] [action] [mode]
 
 character: the CHAR collection in a shot (e.g. "CHAR • Viktor"); empty in a character or base-model file.
 first/last: the frames to sample (0 = the rig's action's range, else the scene's); max_frames caps the count (0 = no
@@ -19,6 +19,9 @@ on top) and the head's yaw in degrees, for the stare check.
 Writes {"fps", "first", "joints": {name: [[x, y, z], ...]}, "body": [{part, from, to, across, span, center,
 half_width, half_depth}], "face": {channel: [...]}, "head_yaw": [...], "rig", "action"} to out.json and prints
 DOLLY_MOTION_CHECK {rig, action, frames} (or {skipped: reason}).
+mode "body": only the body parts, at the rest pose and in the rig's armature space (the retarget's space, so a body
+capture keeps the hands off the real body): writes {"body", "rig", "space": "armature"} and prints
+DOLLY_MOTION_CHECK {rig, body: count}.
 """
 import json
 import math
@@ -37,6 +40,7 @@ first = int(args[2]) if len(args) > 2 and args[2] else 0
 last = int(args[3]) if len(args) > 3 and args[3] else 0
 cap = int(args[4]) if len(args) > 4 and args[4] else 0
 pick = args[5] if len(args) > 5 else ""
+mode = args[6] if len(args) > 6 else ""
 s = bpy.context.scene
 
 BONES = {"hips": "C Hips 1", "chest": "C Spine 3", "neck": "C Neck 1"}
@@ -57,12 +61,13 @@ def _meshes(rig, objs):
             and any(m.type == "ARMATURE" and m.object == rig for m in o.modifiers)]
 
 
-def body_parts(rig, objs, have):
+def body_parts(rig, objs, have, space=None):
     """The torso and thighs as capsules between sampled joints, sized from the mesh as it is posed now (the first
     sampled frame: the mesh and the bones agree there, even on a rig whose object travels): for each part, the
     vertices whose strongest bone is one of its bones and that lie between its joints; its cross-section (across
     ``across``, and front to back) from their spread between the 10th and 90th percentiles, centred there (a bone
-    isn't in the middle of its flesh, and a stray vertex shouldn't make the body fat)."""
+    isn't in the middle of its flesh, and a stray vertex shouldn't make the body fat). ``space``: a matrix from the world
+    to measure in instead (the rig's armature space: its inverted world matrix)."""
     import numpy as np
     meshes = _meshes(rig, objs)
     if not meshes:
@@ -74,7 +79,7 @@ def body_parts(rig, objs, have):
         names = {g.index: g.name for g in o.vertex_groups if g.name in bones}     # bones only (not helper groups)
         e = o.evaluated_get(dg)
         m = e.to_mesh()
-        mw = e.matrix_world
+        mw = space @ e.matrix_world if space is not None else e.matrix_world
         for v_eval, v in zip(m.vertices, o.data.vertices):                 # (an armature keeps the vertex count)
             gs = [g for g in v.groups if g.group in names]
             if not gs:
@@ -83,7 +88,8 @@ def body_parts(rig, objs, have):
             pts.append(tuple(mw @ v_eval.co))
             groups.append(names.get(g.group, ""))
         e.to_mesh_clear()
-    at = {k: np.array(rig.matrix_world @ rig.pose.bones[b].head) for k, b in have.items()}
+    to = space @ rig.matrix_world if space is not None else rig.matrix_world
+    at = {k: np.array(to @ rig.pose.bones[b].head) for k, b in have.items()}
     if not pts:
         return []
     P, G = np.array(pts), np.array(groups)
@@ -143,6 +149,22 @@ def sole_points(rig, objs, have):
     return out
 
 
+def rest_body(rig, objs, have):
+    """The body parts at the rest pose, in armature space (mode "body")."""
+    keep = rig.data.pose_position
+    rig.data.pose_position = "REST"
+    bpy.context.view_layer.update()
+    try:
+        body = body_parts(rig, objs, have, space=rig.matrix_world.inverted())
+    finally:
+        rig.data.pose_position = keep
+        bpy.context.view_layer.update()
+    if not body:
+        return {"skipped": "no meshes deformed by the rig to measure the body from"}
+    json.dump({"body": body, "rig": rig.name, "space": "armature"}, open(out, "w"))
+    return {"rig": rig.name, "body": len(body)}
+
+
 def main():
     if character:
         coll = bpy.data.collections.get(character)
@@ -155,6 +177,8 @@ def main():
     if rig is None:
         return {"skipped": "no rig with the base models' bones (C Hips 1) to measure"}
     have = {k: b for k, b in BONES.items() if b in rig.pose.bones}
+    if mode == "body":
+        return rest_body(rig, objs, have)
     soles = sole_points(rig, objs, have)
 
     if pick:

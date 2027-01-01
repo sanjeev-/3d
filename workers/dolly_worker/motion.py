@@ -95,6 +95,22 @@ def sample_motion(blend: Path, workdir: Path, character: str = "", first: int = 
     return info, json.loads(samples.read_text())
 
 
+def rig_body(blend: Path, workdir: Path, character: str = "") -> tuple[list, str]:
+    """The character's torso and thighs as capsules, measured from its mesh at the rest pose in the rig's armature
+    space (motion_check.py, mode "body"): (parts, "") or ([], why not)."""
+    workdir.mkdir(parents=True, exist_ok=True)
+    dest = workdir / "rig_body.json"
+    try:
+        log = run(blend, SCRIPTS / "motion_check.py", str(dest), character, "", "", "", "", "body", timeout=600)
+    except (BlenderError, OSError) as err:
+        return [], f"the body couldn't be measured: {str(err)[-300:]}"
+    line = next((l for l in log.splitlines() if l.startswith("DOLLY_MOTION_CHECK ")), None)
+    info = json.loads(line.split(" ", 1)[1]) if line else {"skipped": "the body measure printed nothing"}
+    if info.get("skipped") or not dest.exists():
+        return [], info.get("skipped") or "no body parts"
+    return json.loads(dest.read_text())["body"], ""
+
+
 def run_eyes(*, reporter, store, target: str, inputs: dict, character: str = "", character_name: str = "", seed: int = 7) -> dict:
     """Blinks and eye movement (dolly_core.eyes) on a character in a shot (``character``: its CHAR collection) or in a
     character / base-model file, as an additive NLA layer over its face; measured (the stare check) before and after;
