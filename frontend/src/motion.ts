@@ -1,6 +1,7 @@
 /** The motion check (dolly_core.motioncheck): foot slide, pops and flipped knees measured on the rig. Report only. */
 export type MotionIssue = {
-  kind: "foot_slide" | "joint_pop" | "ik_flip" | "position_pop" | "dead_stare" | "fixed_eyes" | "hand_in_body";
+  kind: "foot_slide" | "joint_pop" | "ik_flip" | "position_pop" | "dead_stare" | "fixed_eyes" | "hand_in_body"
+    | "stiff_joint";
   joint: string; frame: number; value: number; frames?: [number, number];
   unit: "mm" | "deg" | "s";
   severity: "high" | "medium" | "low"; text: string;
@@ -17,6 +18,10 @@ export type MotionCheck = {
   eyes?: { blinks: number; seconds: number; closes_fully: boolean } | null;
   /** A hand (wrist or fingertip) inside the torso or a thigh for more than a frame; absent when the body wasn't measured. */
   hands_in_body?: { hand: string; part: string; frames: [number, number]; depth_mm: number }[];
+  /** A knee, elbow, arm or leg swing, the spine or the head's turn frozen while the body travels or turns; absent
+   * when it wasn't measured (no hip joints). */
+  stiff?: { what: "knee" | "elbow" | "arm" | "leg" | "spine" | "head"; side: string; joint: string; frames: [number, number];
+            range_deg: number; while: "travels" | "turns"; seconds: number }[];
 };
 
 const SIDE: Record<string, string> = { L: "Left", R: "Right" };
@@ -34,6 +39,7 @@ export function motionHeadline(m: MotionCheck): string {
   const n = m.issue_count ?? m.issues?.length ?? 0;
   if (!n) {
     const checked = ["foot slide", "pops", "flipped knees", ...(m.hands_in_body ? ["hands through the body"] : []),
+                     ...(m.stiff ? ["stiff joints"] : []),
                      ...(m.eyes ? ["dead stare"] : [])];
     return `Clean: no ${checked.slice(0, -1).join(", ")} or ${checked[checked.length - 1]}`;
   }

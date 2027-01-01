@@ -179,7 +179,7 @@ def _hand_at(samples, side, frames, where):
 
 
 def test_hands_swinging_at_the_sides_are_clear_of_the_body():
-    r = mc.check(_with_body(walk()))
+    r = mc.check(_with_body(walk()), stiff_deg=dict(mc.DEFAULTS["stiff_deg"], spine=0.0))   # its spine is rigid
     assert r["issues"] == [] and r["hands_in_body"] == []
     assert "hands clear of the body" in r["summary"]
     assert "hands_in_body" not in mc.check(walk())                  # no body parts measured: not checked
@@ -274,3 +274,92 @@ def test_as_text_of_a_clean_skipped_or_missing_check():
     res = mc.compact(mc.check(walk()), limit=0)
     res["issue_count"] = 3
     assert "and 3 more" in mc.as_text(res)
+
+
+# ---------- stiff joints ----------
+
+def _freeze_arm(s, side="L", start=0, end=None):
+    """The arm carried along rigidly with the shoulder from frame `start`: no swing, no elbow bend."""
+    J = s["joints"]
+    end = len(J["hips"]) if end is None else end
+    for k in ("elbow", "wrist"):
+        off = np.array(J[f"{side} {k}"][start]) - np.array(J[f"{side} shoulder"][start])
+        for f in range(start, end):
+            J[f"{side} {k}"][f] = (np.array(J[f"{side} shoulder"][f]) + off).tolist()
+    return s
+
+
+def _with_spine(s, twist_deg=0.0, cycle=1.0):
+    """Chest and neck over the hips; the shoulders counter-rotating by ±twist_deg each step (0 = a locked spine)."""
+    J, fps = s["joints"], s["fps"]
+    J["chest"], J["neck"] = [], []
+    for f, h in enumerate(J["hips"]):
+        a = math.radians(twist_deg) * math.sin(2 * math.pi * f / fps / cycle)
+        J["chest"].append((np.array(h) + [0, 0, 0.35]).tolist())
+        J["neck"].append((np.array(h) + [0, 0.01 * math.sin(2 * math.pi * f / fps / cycle) if twist_deg else 0, 0.55]).tolist())
+        for side, x in (("L", 0.18), ("R", -0.18)):
+            c = np.array(h) + [0, 0, 0.5]
+            J[f"{side} shoulder"][f] = (c + [x * math.cos(a), x * math.sin(a), 0]).tolist()
+    return s
+
+
+def test_a_clean_walk_has_no_stiff_joints():
+    res = mc.check(walk())
+    assert res["stiff"] == [] and "no stiff joints" in res["summary"]
+    assert "stiff" in mc.compact(res)
+
+
+def test_an_arm_that_doesnt_swing_is_named_with_its_frames():
+    res = mc.check(_freeze_arm(walk(), "L", start=20))
+    st = [i for i in res["issues"] if i["kind"] == "stiff_joint"]
+    assert [i["joint"] for i in st] == ["L shoulder"]                 # the arm, not its elbow as well
+    assert st[0]["text"].startswith("left arm doesn't swing, frames ") and st[0]["severity"] == "medium"
+    a, b = st[0]["frames"]
+    assert 15 <= a <= 30 and b == 72 and "while the body travels" in st[0]["text"]
+
+
+def test_a_body_standing_still_isnt_judged():
+    s = walk()
+    J = s["joints"]
+    for k in J:                                                       # every joint frozen at its first frame
+        J[k] = [J[k][0]] * len(J[k])
+    res = mc.check(s)
+    assert res["stiff"] == []
+
+
+def test_a_locked_spine_is_named_and_a_twisting_one_isnt():
+    locked = mc.check(_with_spine(walk(), twist_deg=0.0))
+    assert [x["joint"] for x in locked["stiff"]] == ["spine"]
+    i = next(i for i in locked["issues"] if i["kind"] == "stiff_joint")
+    assert i["severity"] == "low" and "the spine is locked" in i["text"]
+    assert mc.check(_with_spine(walk(), twist_deg=6.0))["stiff"] == []
+
+
+def turn_in_place(seconds=3.0, fps=24.0, degrees=180.0, head_lead=0.0):
+    """Standing, the hips turning by `degrees` over the middle second; the head's yaw `head_lead` degrees ahead while it
+    turns (0 = locked to the hips)."""
+    n = int(seconds * fps)
+    J = {"hips": [], "L hip": [], "R hip": []}
+    head = []
+    for f in range(n):
+        u = min(max((f / fps - 1.0), 0.0), 1.0)
+        e = 0.5 - 0.5 * math.cos(math.pi * u)
+        yaw = math.radians(degrees * e)
+        J["hips"].append([0.0, 0.0, 0.9])
+        for s, x in (("L", 0.1), ("R", -0.1)):
+            J[f"{s} hip"].append([x * math.cos(yaw), x * math.sin(yaw), 0.9])
+        head.append(math.degrees(yaw) + head_lead * math.sin(math.pi * u))
+    return {"fps": fps, "first": 1, "joints": J, "head_yaw": head}
+
+
+def test_a_head_locked_through_a_turn_is_named_and_one_that_leads_isnt():
+    locked = mc.check(turn_in_place())
+    st = [i for i in locked["issues"] if i["kind"] == "stiff_joint"]
+    assert [i["joint"] for i in st] == ["head"] and "while the body turns" in st[0]["text"]
+    assert mc.check(turn_in_place(head_lead=20.0))["stiff"] == []
+
+
+def test_without_the_hip_joints_stiffness_isnt_measured():
+    s = walk()
+    del s["joints"]["L hip"]
+    assert "stiff" not in mc.check(s)
