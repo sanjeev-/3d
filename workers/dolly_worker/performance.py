@@ -262,6 +262,13 @@ def run_apply(*, reporter, store, target: str, inputs: dict, kind: str, characte
                     "preview_before": store.put_file(before)[0], "preview_after": store.put_file(after)[0]}
             if kind == "lipsync":
                 item["checks"] = {"lipsync": lr}
+            elif kind == "face" and audio and "jawOpen" in plan["face"]["channels"]:
+                # the take's jaw against the take's own audio: a take applied off its sound, or drifting, is named
+                reporter.heartbeat("Checking the mouth against the take's audio", progress=0.9)
+                v = voice_check(root / audio, [], fps, plan["face"]["channels"]["jawOpen"], start_frame)
+                if v["from"] == "audio":
+                    item["checks"] = {"lipsync": {"voice": v}}
+                    item["steps"].append(f"against the take's audio: {v['summary']}")
             reporter.emit("proposal", items=[item], summary=summary, message="Ready for review")
             return {"summary": summary, "frames": frames, **rep}
         finally:

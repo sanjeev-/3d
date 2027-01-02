@@ -136,3 +136,41 @@ def test_the_shots_motion_check_judges_the_mouth_against_its_dialogue(shot, tmp_
     # no voice: the mouth isn't judged
     m = motion_by_character(Recorder(), root / TARGET, tmp_path / "m_none", sheet)["CHAR • Viktor"]
     assert not m.get("mouth")
+
+
+def test_a_face_take_is_checked_against_its_own_audio(shot, tmp_path):
+    """The take's keyed jaw against the take's audio: an audio loud where the jaw opens is in step; the same audio
+    0.6 s late is named."""
+    import wave
+
+    import numpy as np
+    from dolly_core import performance as perf
+    store, inputs = shot
+    jaw = np.asarray(perf.face_take_channels(ROOT / CSV, fps=24, gains=perf.DEFAULT_FACE_GAINS)["channels"]["jawOpen"])
+    assert (jaw >= 0.15).mean() > 0.05 and (jaw <= 0.05).mean() > 0.05, "the take should talk: open and shut stretches"
+    rate = 16000
+
+    def take(path, shift_s):
+        loud = np.repeat(jaw >= 0.15, rate // 24)
+        k = int(shift_s * rate)
+        loud = np.r_[np.zeros(k, bool), loud][:len(loud)]
+        t = np.arange(len(loud)) / rate
+        x = np.random.default_rng(2).normal(0, 0.002, len(t)) + np.where(loud, 0.5 * np.sin(2 * np.pi * 170 * t), 0.0)
+        with wave.open(str(path), "wb") as f:
+            f.setnchannels(1)
+            f.setsampwidth(2)
+            f.setframerate(rate)
+            f.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
+
+    for shift, clean in ((0.0, True), (0.6, False)):
+        wav = tmp_path / f"take_{shift}.wav"
+        take(wav, shift)
+        audio = f"scenes/sh010/performance/face/t/audio_{shift}.wav"
+        ins = dict(inputs, **{audio: store.put_file(wav)[0]})
+        rec = Recorder()
+        run_apply(reporter=rec, store=store, target=TARGET, inputs=ins, kind="face", character="CHAR • Viktor",
+                  character_name="Viktor", start_frame=1, fps=24, csv=CSV, audio=audio, label="take 3")
+        item = [d for k, d in rec.events if k == "proposal"][0]["items"][0]
+        v = item["checks"]["lipsync"]["voice"]
+        assert v["from"] == "audio" and v["ok"] == clean, (shift, v["summary"])
+        assert any(s.startswith("against the take's audio") for s in item["steps"])
