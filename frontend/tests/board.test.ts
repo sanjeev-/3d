@@ -107,3 +107,13 @@ test("continuity warnings new since yesterday: counted per shot, labelled, and f
   assert.deepEqual(needsYou(shot, { warnings: 2, notes: 0, fresh: 0, issues: [] }), ["1 change to review", "2 continuity warnings"]);
   assert.equal(forCharacter({}, by.sh020, "Viktor").continuity!.fresh, 1);
 });
+
+test("lip syncs off the voice show on the card and in Needs you", () => {
+  const d = { lines: 2, recorded: 2, lip_synced: 2, to_lip_sync: 0, off_voice: 1 };
+  assert.deepEqual(dialogueTag(d), { text: "all 2 lines recorded · all lip synced · 1 off the voice", done: false });
+  assert.deepEqual(dialogueTag({ ...d, off_voice: 0 }), { text: "all 2 lines recorded · all lip synced", done: true });
+  const shot = { approved: true, has_file: true, pending: 0, notes_open: 0, status: "ready", signed_off: null };
+  assert.deepEqual(needsYou({ ...shot, dialogue: d }), ["1 lip sync off the voice"]);
+  assert.deepEqual(needsYou({ ...shot, dialogue: { ...d, off_voice: 2 } }), ["2 lip syncs off the voice"]);
+  assert.deepEqual(needsYou({ ...shot, has_file: false, approved: true, dialogue: d }), []);
+});

@@ -83,24 +83,28 @@ def scene_dialogue(project, sc) -> dict:
 
 def dialogue_by_shot(project, store, files: dict) -> dict[str, dict[str, dict]]:
     """For the Board: each shot's lines by character, how many have a recorded take, and of those how many are lip
-    synced (a take heard on the line has its lip sync approved) or still to lip sync (none approved or on its way):
-    {shot: {name: {"lines", "recorded", "lip_synced", "to_lip_sync"}}}, from the same pass as the Dialogue panel
+    synced (a take heard on the line has its lip sync approved) or still to lip sync (none approved or on its way), and
+    how many have a lip sync (approved or waiting) whose mouth doesn't follow the take's voice:
+    {shot: {name: {"lines", "recorded", "lip_synced", "to_lip_sync", "off_voice"}}}, from the same pass as the Dialogue panel
     (every character at once; no Scene sheets read: only whether a take was heard on the line). Only characters in the
     project: a cue with no character can't be recorded."""
     entries = catalog(project, "character", store, files)
     out: dict[str, dict[str, dict]] = {}
     for d in _dialogue(project, entries, store, files, proposals=False, sheets=False).values():
         sync = {(t["shot"], t["item"]): t["lip_sync"]["state"] for t in d["takes"]}
+        off = {(t["shot"], t["item"]) for t in d["takes"] if t["lip_sync"]["state"] in ("pending", "approved")
+               and (t["lip_sync"].get("voice") or {}).get("ok") is False}
         for line in d["lines"]:
             if line["shot"]:
                 c = out.setdefault(line["shot"]["slug"], {}).setdefault(
-                    d["character"]["name"], {"lines": 0, "recorded": 0, "lip_synced": 0, "to_lip_sync": 0})
+                    d["character"]["name"], {"lines": 0, "recorded": 0, "lip_synced": 0, "to_lip_sync": 0, "off_voice": 0})
                 c["lines"] += 1
                 heard = [sync.get((line["shot"]["slug"], t["item"]), "none") for t in line["takes"] if t["heard"] > 0]
                 if heard:
                     c["recorded"] += 1
                     c["lip_synced"] += "approved" in heard
                     c["to_lip_sync"] += all(x in LIP_SYNC_TODO for x in heard)
+                    c["off_voice"] += any((line["shot"]["slug"], t["item"]) in off for t in line["takes"] if t["heard"] > 0)
     return out
 
 

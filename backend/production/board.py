@@ -80,7 +80,7 @@ def board(p) -> dict:
                 # still to lip sync (None: the shot has no dialogue)
                 "dialogue": {"lines": lines, "by_character": spoken.get(sh.slug, {}),
                              **{k: min(sum(c[k] for c in spoken.get(sh.slug, {}).values()), lines)
-                                for k in ("recorded", "lip_synced", "to_lip_sync")}} if lines else None,
+                                for k in ("recorded", "lip_synced", "to_lip_sync", "off_voice")}} if lines else None,
                 "signed_off": ({"by": a.approved_by.username if a.approved_by else None, "at": a.approved_at}
                                if (a := approvals.get(sh.slug)) else None),
             })
@@ -91,4 +91,5 @@ def board(p) -> dict:
     counts["lines"] = sum(r["dialogue"]["lines"] for r in rows if r["dialogue"])
     counts["lines_recorded"] = sum(r["dialogue"]["recorded"] for r in rows if r["dialogue"])
     counts["lines_lip_synced"] = sum(r["dialogue"]["lip_synced"] for r in rows if r["dialogue"])
+    counts["lines_off_voice"] = sum(r["dialogue"]["off_voice"] for r in rows if r["dialogue"])
     return {"script_imported": True, "scenes": scenes, "shots": rows, "counts": counts}

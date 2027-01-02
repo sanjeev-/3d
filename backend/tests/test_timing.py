@@ -265,12 +265,20 @@ def test_the_board_says_how_many_of_each_shots_lines_are_recorded(setup, store, 
     b = c.get("/api/projects/poc/board/").json()
     shots = {s["slug"]: s for s in b["shots"]}
     # Viktor's and Mira's lines, both heard; only Viktor's lip synced
-    assert shots["sh010"]["dialogue"] == {"lines": 2, "recorded": 2, "lip_synced": 1, "to_lip_sync": 1, "by_character": {
-        "Viktor": {"lines": 1, "recorded": 1, "lip_synced": 1, "to_lip_sync": 0},
-        "Mira": {"lines": 1, "recorded": 1, "lip_synced": 0, "to_lip_sync": 1}}}
-    assert shots["sc01_sh020"]["dialogue"] == {"lines": 2, "recorded": 1, "lip_synced": 0, "to_lip_sync": 1,   # "The red one." but not "Please."
-                                               "by_character": {"Viktor": {"lines": 2, "recorded": 1, "lip_synced": 0, "to_lip_sync": 1}}}
+    assert shots["sh010"]["dialogue"] == {"lines": 2, "recorded": 2, "lip_synced": 1, "to_lip_sync": 1, "off_voice": 0, "by_character": {
+        "Viktor": {"lines": 1, "recorded": 1, "lip_synced": 1, "to_lip_sync": 0, "off_voice": 0},
+        "Mira": {"lines": 1, "recorded": 1, "lip_synced": 0, "to_lip_sync": 1, "off_voice": 0}}}
+    assert shots["sc01_sh020"]["dialogue"] == {"lines": 2, "recorded": 1, "lip_synced": 0, "to_lip_sync": 1, "off_voice": 0,   # "The red one." but not "Please."
+                                               "by_character": {"Viktor": {"lines": 2, "recorded": 1, "lip_synced": 0, "to_lip_sync": 1, "off_voice": 0}}}
     assert b["counts"]["lines"] == 4 and b["counts"]["lines_recorded"] == 3 and b["counts"]["lines_lip_synced"] == 1
+    assert b["counts"]["lines_off_voice"] == 0
+    # Viktor's lip sync checked against his take's voice: its mouth doesn't follow it
+    ChangesetItem.objects.filter(changeset__job=j).update(checks={"lipsync": {"voice": {
+        "from": "audio", "ok": False, "issues": [{"kind": "mouth_shut_loud", "text": "mouth shut on a loud sound, frames 12–20 (0.38 s)"}]}}})
+    b = c.get("/api/projects/poc/board/").json()
+    sh = {s["slug"]: s for s in b["shots"]}["sh010"]["dialogue"]
+    assert sh["off_voice"] == 1 and sh["by_character"]["Viktor"]["off_voice"] == 1 and sh["by_character"]["Mira"]["off_voice"] == 0
+    assert b["counts"]["lines_off_voice"] == 1
     # a shot with no dialogue says nothing
     Shot.objects.filter(slug="sh010").update(start=0, end=1)
     assert {s["slug"]: s for s in c.get("/api/projects/poc/board/").json()["shots"]}["sh010"]["dialogue"] is None

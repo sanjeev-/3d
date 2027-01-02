@@ -46,7 +46,9 @@ export type NeedsShot = {
 };
 /** ``lip_synced``: recorded lines whose take has its lip sync approved; ``to_lip_sync``: recorded lines with no lip
  *  sync approved or on its way (backend production.dialogue.dialogue_by_shot). */
-export type LineCounts = { lines: number; recorded: number; lip_synced?: number; to_lip_sync?: number };
+export type LineCounts = { lines: number; recorded: number; lip_synced?: number; to_lip_sync?: number;
+  /** Recorded lines whose lip sync (approved or waiting) doesn't follow the take's voice (dolly_core.lipcheck). */
+  off_voice?: number };
 export type ShotDialogue = LineCounts & { by_character?: Record<string, LineCounts> };
 
 const same = (a: string | null | undefined, b: string) => !!a && a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -85,12 +87,15 @@ export function dialogueTag(d: ShotDialogue | null | undefined): { text: string;
   const rec = all ? `${d.lines === 1 ? "1 line" : `all ${d.lines} ${lines}`} recorded` : `${d.recorded} of ${d.lines} ${lines} recorded`;
   if (d.lip_synced == null || !d.recorded) return { text: rec, done: all };
   const synced = d.lip_synced >= d.recorded;
-  return { text: `${rec} · ${synced ? (d.recorded === 1 ? "lip synced" : "all lip synced") : `${d.lip_synced} lip synced`}`, done: all && synced };
+  const off = d.off_voice ? ` · ${d.off_voice} off the voice` : "";
+  return { text: `${rec} · ${synced ? (d.recorded === 1 ? "lip synced" : "all lip synced") : `${d.lip_synced} lip synced`}${off}`,
+           done: all && synced && !d.off_voice };
 }
 
 /** Why a shot needs the filmmaker, most pressing first: continuity warnings new since yesterday, changes to review,
  *  open notes, the older continuity warnings, lines
- *  still to record (once the shot has a file), recorded lines with no lip sync approved or on its way, a proposed shot not yet approved, a rendered shot not yet signed off. Empty when nothing waits on them. Continuity
+ *  still to record (once the shot has a file), recorded lines with no lip sync approved or on its way, lip syncs
+ *  whose mouth doesn't follow the voice, a proposed shot not yet approved, a rendered shot not yet signed off. Empty when nothing waits on them. Continuity
  *  notes and motion issues are reports, not decisions: they don't count. */
 export function needsYou(s: NeedsShot, c?: ShotContinuity): string[] {
   const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
@@ -102,6 +107,7 @@ export function needsYou(s: NeedsShot, c?: ShotContinuity): string[] {
     older > 0 && n(older, fresh ? "older continuity warning" : "continuity warning"),
     s.has_file && s.dialogue && s.dialogue.recorded < s.dialogue.lines && `${n(s.dialogue.lines - s.dialogue.recorded, "line")} to record`,
     s.has_file && (s.dialogue?.to_lip_sync ?? 0) > 0 && `${n(s.dialogue!.to_lip_sync!, "line")} to lip sync`,
+    s.has_file && (s.dialogue?.off_voice ?? 0) > 0 && `${n(s.dialogue!.off_voice!, "lip sync", "lip syncs")} off the voice`,
     !s.approved && "the shot is proposed, not approved",
     s.approved && s.has_file && s.status === "rendered" && !s.signed_off && "rendered, not signed off",
   ].filter((x): x is string => !!x);
