@@ -1,0 +1,131 @@
+"""Lip sync against the voice: a loud word with the jaw held shut is named, as is a mouth hanging open in silence; a
+lip sync made from the same words is clean."""
+import io
+import wave
+
+import numpy as np
+import pytest
+
+from dolly_core import lipcheck as lc
+from dolly_core.performance import lipsync_channels
+
+FPS = 24
+WORDS = [{"text": "Every", "start": 0.30, "end": 0.62}, {"text": "minute", "start": 0.66, "end": 1.05},
+         {"text": "counts,", "start": 1.10, "end": 1.55}, {"text": "Bob.", "start": 2.20, "end": 2.70}]
+
+
+def wav(spans, seconds=3.2, rate=16000, width=2, chans=1, level=0.5, noise=0.002) -> bytes:
+    """A take: a voiced buzz through each (start, end), faint room noise elsewhere."""
+    t = np.arange(int(seconds * rate)) / rate
+    rng = np.random.default_rng(3)
+    x = rng.normal(0, noise, len(t))
+    for a, b in spans:
+        on = (t >= a) & (t < b)
+        x[on] += level * np.sin(2 * np.pi * 180 * t[on]) * (0.6 + 0.4 * np.sin(2 * np.pi * 4 * t[on]) ** 2)
+    x = np.clip(x, -1, 1)
+    if chans > 1:
+        x = np.repeat(x[:, None], chans, axis=1).ravel()
+    if width == 2:
+        raw = (x * 32767).astype("<i2").tobytes()
+    elif width == 3:
+        v = (x * (2**23 - 1)).astype(np.int32)
+        raw = np.stack([v & 255, (v >> 8) & 255, (v >> 16) & 255], axis=1).astype(np.uint8).tobytes()
+    else:
+        raw = (x * (2**31 - 1)).astype("<i4").tobytes()
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(chans)
+        w.setsampwidth(width)
+        w.setframerate(rate)
+        w.writeframes(raw)
+    return buf.getvalue()
+
+
+SPANS = [(w["start"], w["end"]) for w in WORDS]
+
+
+@pytest.mark.parametrize("width,chans", [(2, 1), (3, 2), (4, 1)])
+def test_loudness_reads_the_take(width, chans):
+    v = lc.wav_loudness(wav(SPANS, width=width, chans=chans))
+    assert v["hop"] == pytest.approx(0.01) and len(v["db"]) == 320
+    db = np.asarray(v["db"])
+    assert db[40:60].min() > -20 and db[180:215].max() < -40          # loud in "minute", quiet in the pause
+
+
+def test_a_lip_sync_from_the_words_is_clean():
+    n, ch = lipsync_channels(WORDS, FPS)
+    for voice in (lc.wav_loudness(wav(SPANS)), lc.from_words(WORDS)):
+        db = lc.per_frame(voice, FPS, n)
+        r = lc.check(db, ch["jawOpen"], FPS, first=101)
+        assert r["ok"], r["issues"]
+        assert r["frames"] == [101, 100 + n] and r["loud_frames"] > 20
+        assert lc.summary(r).startswith("the mouth moves with the voice")
+
+
+def test_a_loud_word_with_the_jaw_shut_is_named():
+    n, ch = lipsync_channels(WORDS, FPS)
+    jaw = np.asarray(ch["jawOpen"])
+    a, b = int(0.66 * FPS), int(1.05 * FPS)          # "minute" mimed with the mouth shut
+    jaw[a:b + 1] = 0.0
+    r = lc.check(lc.per_frame(lc.wav_loudness(wav(SPANS)), FPS, n), jaw.tolist(), FPS, first=1)
+    shut = [i for i in r["issues"] if i["kind"] == "mouth_shut_loud"]
+    assert len(shut) == 1 and not r["ok"]
+    f0, f1 = shut[0]["frames"]
+    assert a + 1 <= f0 <= a + 3 and b - 1 <= f1 <= b + 2 and shut[0]["value"] >= 0.25
+    assert shut[0]["text"].startswith(f"mouth shut on a loud sound, frames {f0}–{f1}")
+
+
+def test_a_mouth_open_in_silence_is_named():
+    n, ch = lipsync_channels(WORDS, FPS)
+    jaw = np.asarray(ch["jawOpen"])
+    a, b = int(1.7 * FPS), int(2.1 * FPS)            # agape through the pause before "Bob"
+    jaw[a:b + 1] = 0.4
+    r = lc.check(lc.per_frame(lc.wav_loudness(wav(SPANS)), FPS, n), jaw.tolist(), FPS, first=1)
+    hang = [i for i in r["issues"] if i["kind"] == "mouth_open_silent"]
+    assert len(hang) == 1 and hang[0]["frames"][0] <= a + 2 and hang[0]["frames"][1] >= b - 1
+
+
+def test_a_take_out_of_sync_is_named():
+    n, ch = lipsync_channels(WORDS, FPS)
+    late = [0.0] * 12 + ch["jawOpen"][:-12]             # the keys half a second behind the audio
+    r = lc.check(lc.per_frame(lc.wav_loudness(wav(SPANS)), FPS, n), late, FPS)
+    assert not r["ok"] and {i["kind"] for i in r["issues"]} >= {"mouth_shut_loud"}
+
+
+def test_short_closures_and_relaxing_arent_named():
+    n, ch = lipsync_channels(WORDS, FPS)
+    jaw = np.asarray(ch["jawOpen"])
+    k = int(0.8 * FPS)
+    jaw[k:k + 3] = 0.0                                   # an M held for three frames inside a loud word
+    r = lc.check(lc.per_frame(lc.wav_loudness(wav(SPANS)), FPS, n), jaw.tolist(), FPS)
+    assert r["ok"], r["issues"]
+
+
+def test_the_voice_lines_up_with_its_start_frame():
+    voice = lc.from_words(WORDS)
+    db = lc.per_frame(voice, FPS, 80, offset=10)
+    assert db[:10] == [lc.SILENT_DB] * 10               # before the take starts
+    assert db[10 + int(0.4 * FPS)] == -20.0 and db[10 + int(1.9 * FPS)] == lc.SILENT_DB
+
+
+def test_a_take_with_no_range_isnt_judged():
+    flat = [-30.0] * 60
+    r = lc.check(flat, [0.0] * 60, FPS)
+    assert r["ok"] and r["skipped"] and lc.summary(r).startswith("not judged")
+
+
+def test_the_motion_check_judges_the_mouth_against_the_voice():
+    from dolly_core import motioncheck as mc
+    n, ch = lipsync_channels(WORDS, FPS)
+    hips = [[0.0, 0.0, 1.0]] * (n + 20)
+    jaw = [0.0] * 20 + ch["jawOpen"]                      # the line starts at frame 21 of a clip from frame 1
+    voice = dict(lc.from_words(WORDS), start=21)
+    r = mc.check({"fps": FPS, "first": 1, "joints": {"hips": hips}, "mouth": {"jawOpen": jaw}, "voice": voice})
+    assert r["mouth"]["ok"] and r["mouth"]["from"] == "words" and r["ok"], r["issues"]
+    shut = list(jaw)
+    shut[20 + int(0.66 * FPS):20 + int(1.05 * FPS) + 1] = [0.0] * (int(1.05 * FPS) - int(0.66 * FPS) + 1)
+    r = mc.check({"fps": FPS, "first": 1, "joints": {"hips": hips}, "mouth": {"jawOpen": shut}, "voice": voice})
+    i = next(x for x in r["issues"] if x["kind"] == "mouth_shut_loud")
+    assert 36 <= i["frame"] <= 38 and "mouth shut on a loud sound" in r["summary"]
+    assert "mouth against the voice (its words)" in mc.as_text(mc.compact(r))
+    assert "mouth" not in mc.check({"fps": FPS, "first": 1, "joints": {"hips": hips}, "mouth": {"jawOpen": jaw}})

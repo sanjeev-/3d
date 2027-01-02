@@ -9,7 +9,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from dolly_core import contactease, eyes, motioncheck, motiontests, retarget
+from dolly_core import contactease, eyes, lipcheck, motioncheck, motiontests, retarget
 
 from .blender import SCRIPTS, BlenderError, Workspace, run
 from .performance import _ffmpeg
@@ -64,14 +64,25 @@ def run_change_motion(*, reporter, store, target: str, inputs: dict, old: str, n
     return res
 
 
+def test_voice(key: str) -> dict | None:
+    """The voice a motion test speaks, for the lip sync check: the talk's line from its words (it has no audio),
+    from the test's first frame."""
+    if key != "talk":
+        return None
+    return dict(lipcheck.from_words(motiontests.talk_words()), start=1)
+
+
 def motion_check(blend: Path, workdir: Path, character: str = "", first: int = 0, last: int = 0, max_frames: int = 0,
-                 action: str = "") -> dict:
+                 action: str = "", voice: dict | None = None) -> dict:
     """Measure the rig's animation in ``blend`` (a CHAR collection in a shot, or the file's own rig; ``action``: one
-    of its actions instead, e.g. a motion test). Report only: a file with nothing to measure, or a Blender error, comes
-    back as {"skipped": reason}, never as a failure."""
+    of its actions instead, e.g. a motion test). ``voice`` (dolly_core.lipcheck loudness with ``start``, the frame of
+    its t=0): the mouth is judged against it too. Report only: a file with nothing to measure, or a Blender error,
+    comes back as {"skipped": reason}, never as a failure."""
     info, samples = sample_motion(blend, workdir, character, first, last, max_frames, action)
     if info.get("skipped"):
         return {"skipped": info["skipped"]}
+    if voice:
+        samples["voice"] = voice
     res = motioncheck.compact(motioncheck.check(samples))
     res.update(rig=info.get("rig"), action=info.get("action"))
     return res
@@ -208,7 +219,7 @@ def run_motion_tests(*, reporter, store, target: str, inputs: dict, fps: float =
             checks, steps = {}, []
             for i, (key, info) in enumerate(rep["tests"].items()):
                 reporter.heartbeat(f"Measuring the {key} (foot slide, pops, knees)", progress=0.5 + 0.15 * i)
-                m = motion_check(ws.blend, Path(td) / f"motion_{key}", action=info["action"])
+                m = motion_check(ws.blend, Path(td) / f"motion_{key}", action=info["action"], voice=test_voice(key))
                 checks[key] = {"action": info["action"], "label": tests[key]["label"], "about": tests[key]["about"],
                                "frames": info["frames"], "motion": m}
                 face = f", face keys on {len(info['face_meshes'])} meshes" if info["face_meshes"] else ""

@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from dolly_core import lipcheck
 from dolly_core import performance as perf
 
 from .blender import SCRIPTS, BlenderError, Workspace, run
@@ -162,6 +163,34 @@ def _apply_body(*, reporter, store, root: Path, target: str, inputs: dict, chara
         ws.cleanup()
 
 
+def voice_loudness(path: Path) -> dict:
+    """A take's loudness (dolly_core.lipcheck): read as a WAV, else decoded to one with ffmpeg (m4a, mp3, ...)."""
+    import wave
+    try:
+        return lipcheck.wav_loudness(path.read_bytes())
+    except (wave.Error, EOFError, ValueError):
+        with tempfile.TemporaryDirectory() as td:
+            wav = Path(td) / "voice.wav"
+            _ffmpeg("-i", str(path), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav))
+            return lipcheck.wav_loudness(wav.read_bytes())
+
+
+def voice_check(audio: Path | None, words: list, fps: float, jaw: list, start_frame: int) -> dict:
+    """The keyed jaw against the take's voice (its audio, else its words' timings), from ``start_frame`` (the take's
+    t=0): a mouth shut on a loud sound or open in silence, named with its frames. Report only."""
+    voice = None
+    if audio is not None and audio.exists():
+        try:
+            voice = dict(voice_loudness(audio), **{"from": "audio"})
+        except (RuntimeError, OSError, ValueError):
+            voice = None
+    if voice is None:
+        voice = lipcheck.from_words(words)
+    r = lipcheck.check(lipcheck.per_frame(voice, fps, len(jaw)), jaw, fps, first=start_frame)
+    return {"from": voice.get("from", "audio"), "ok": r["ok"], "issues": r["issues"], "levels": r["levels"],
+            "skipped": r.get("skipped"), "summary": lipcheck.summary(r)}
+
+
 def run_apply(*, reporter, store, target: str, inputs: dict, kind: str, character: str, character_name: str, start_frame: int,
               fps: float, words: list | None = None, audio: str | None = None, csv: str | None = None,
               take_fps: float = 60.0, gains: dict | None = None, head: bool = True, label: str = "",
@@ -222,6 +251,11 @@ def run_apply(*, reporter, store, target: str, inputs: dict, kind: str, characte
                 lr = perf.lipsync_report(words or [], fps, plan["face"]["channels"])
                 lips = [f"lips close on {lr['closed']} of {len(lr['closures'])} M/B/P sounds; the most any mouth shape moves "
                         f"in a frame is {lr['max_step']:.2f} (shapes blend into each other, the jaw leads the lips)"]
+                reporter.heartbeat("Checking the mouth against the voice", progress=0.9)
+                lr["voice"] = voice_check(root / audio if audio else None, words or [], fps,
+                                          plan["face"]["channels"]["jawOpen"], start_frame)
+                lips.append(f"against the voice ({'its audio' if lr['voice']['from'] == 'audio' else 'the words, no audio'}): "
+                            f"{lr['voice']['summary']}")
             item = {"path": target, "old": inputs[target], "new": new, "summary": summary,
                     "steps": [f"keyed {len(rep['meshes'])} face mesh(es)", *(["keyed the head"] if rep["head"] else []),
                               *([f"added sound strip {rep['sound']}"] if rep["sound"] else []), *lips],

@@ -44,6 +44,8 @@ export default function MotionCheckPanel({ m, compact = false, of, range, onFram
       {m.eyes && <p className="muted" style={{ fontSize: 13, margin: "6px 0 0" }}>
         Eyes: {m.eyes.blinks} full blink{m.eyes.blinks === 1 ? "" : "s"} in {m.eyes.seconds.toFixed(0)} s
         {m.eyes.closes_fully ? "" : " · the lids never close fully"}</p>}
+      {m.mouth && <p className="muted" style={{ fontSize: 13, margin: "6px 0 0" }}>
+        Mouth against {m.mouth.from === "audio" ? "the audio" : "the line's words"}: {m.mouth.summary}</p>}
     </div>
   );
   return (

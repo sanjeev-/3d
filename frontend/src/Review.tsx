@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { Link } from "react-router-dom";
 import { api, blobUrl, issueCounts, reviewPage, VERDICT, type Changeset, type ChangeItem, type ProposalReview } from "./api";
 import MotionCheckPanel, { IssueStrip } from "./MotionCheck";
-import { checkRange, CHANGE_VIDEO_FRAMES, frameTime, timeFrame, type MotionCheck, type VideoRange } from "./motion";
+import { checkRange, CHANGE_VIDEO_FRAMES, frameTime, timeFrame, voiceHeadline, type MotionCheck, type VideoRange, type VoiceCheck } from "./motion";
 import { TakeCircle } from "./doodles";
 import { ago } from "./time";
 
@@ -57,6 +57,7 @@ export default function Review({ slug, target, job, compact = false }: { slug: s
               {it.checks.sightlines.blocked.map((b, i) => <li key={i}><span className="dot hollow" aria-hidden />
                 <span>In the way: {b}. The camera wasn't moved for it.</span></li>)}
             </ul>)}
+          {it.checks?.lipsync?.voice && <VoicePanel v={it.checks.lipsync.voice} />}
           {it.checks?.motion_tests && it.motion_state !== "ready" && Object.values(it.checks.motion_tests).map((t) => (
             <div key={t.action}><span className="label">{t.label.toUpperCase()} · MOTION CHECK</span><MotionCheckPanel m={t.motion} compact /></div>))}
           {it.steps.length > 0 && (
@@ -75,6 +76,24 @@ export default function Review({ slug, target, job, compact = false }: { slug: s
           {it.state === "conflict" && <p className="muted" style={{ fontSize: 14, marginBottom: 0 }}>The file changed in the project after this job started, so applying it would overwrite newer work. Run the update again.</p>}
         </section>
       )))}
+    </div>
+  );
+}
+
+/** A lip sync's mouth against its take's voice: a mouth shut on a loud sound, or open in silence, with the frames. */
+function VoicePanel({ v }: { v: VoiceCheck }) {
+  return (
+    <div className="motion-check compact">
+      <div style={{ display: "flex", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
+        <span className="label" style={{ margin: 0 }}>LIP SYNC · VOICE</span>
+        <span style={{ color: v.skipped ? "var(--graphite)" : "var(--ink)", fontWeight: v.ok || v.skipped ? 400 : 600, fontSize: 14 }}>{voiceHeadline(v)}</span>
+        <span className="muted" style={{ fontSize: 12, marginLeft: "auto" }}>measured on the keys · report only</span>
+      </div>
+      {v.issues.length > 0 && (
+        <ul className="motion-issues">
+          {v.issues.map((x, i) => <li key={i}>{x.severity === "high" ? <span className="dot" aria-label="high" /> : <span className="dot hollow" aria-hidden />}
+            <span>{x.text.charAt(0).toUpperCase() + x.text.slice(1)}</span></li>)}
+        </ul>)}
     </div>
   );
 }

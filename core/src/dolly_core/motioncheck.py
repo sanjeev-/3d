@@ -25,7 +25,10 @@ World units are metres, Z up. ``check(samples)`` measures:
   about a second ("left arm doesn't swing, frames 20–68"); a body standing still isn't judged;
 - hips travel: path, net distance, speed, and the vertical bob;
 - dead eyes (with ``"face"``: the ARKit eye channels per frame, and ``"head_yaw"`` in degrees): no blink for more than
-  8 s, or the eyes fixed while the head turns (``dolly_core.eyes.stare_check``).
+  8 s, or the eyes fixed while the head turns (``dolly_core.eyes.stare_check``);
+- the mouth against the voice (with ``"mouth"``: {"jawOpen": per frame}, and ``"voice"``: a take's loudness,
+  ``dolly_core.lipcheck``, with ``"start"``, the frame of its t=0): a mouth shut on a loud sound, or open in silence,
+  for more than about a quarter of a second.
 
 and lists the issues in plain words ("left foot slides 14 mm at frame 40").
 """
@@ -421,6 +424,18 @@ def check(samples: dict, **options) -> dict:
             i["text"] += f" (frames {i['frames'][0]}–{i['frames'][1]})"
             issues.append(i)
 
+    # --- the mouth against the voice: shut on a loud sound, open in silence (with "mouth" and "voice") ---
+    jaw = (samples.get("mouth") or {}).get("jawOpen")
+    voice = samples.get("voice")
+    if jaw and voice:
+        from . import lipcheck
+        start = int(voice.get("start", first))                      # the file's frame at the voice's t=0
+        db = lipcheck.per_frame(voice, fps, n, offset=start - first)
+        lr = lipcheck.check(db, list(jaw)[:n], fps, first=first)
+        res["mouth"] = {"from": voice.get("from", "audio"), "ok": lr["ok"], "loud_frames": lr["loud_frames"],
+                        "skipped": lr.get("skipped"), "summary": lipcheck.summary(lr)}
+        issues.extend(lr["issues"])
+
     # --- stiff joints: frozen while the body travels or turns ---
     stiff = _stiff(J, samples.get("head_yaw"), fps, o)
     if stiff is not None:
@@ -463,15 +478,16 @@ def summary(res: dict) -> str:
         kinds[i["kind"]] = kinds.get(i["kind"], 0) + 1
     words = {"foot_slide": "foot slide", "joint_pop": "joint pop", "ik_flip": "flipped knee", "position_pop": "position pop",
              "dead_stare": "dead stare", "fixed_eyes": "fixed gaze", "hand_in_body": "hand inside the body",
-             "stiff_joint": "stiff joint"}
+             "stiff_joint": "stiff joint", "mouth_shut_loud": "mouth shut on a loud sound",
+             "mouth_open_silent": "mouth open in silence"}
     parts = [f"{c} {words[k]}{'s' if c > 1 else ''}" for k, c in kinds.items()]
     return f"{', '.join(parts)}: {res['issues'][0]['text']}."
 
 
 def compact(res: dict, limit: int = 8) -> dict:
     """The parts worth storing with a review or a change card (contacts and per-joint numbers, the top issues)."""
-    keep = {k: res.get(k) for k in ("fps", "frames", "feet", "joints", "ik_flips", "hips", "eyes", "hands_in_body", "stiff", "ok",
-                                    "summary", "skipped")}
+    keep = {k: res.get(k) for k in ("fps", "frames", "feet", "joints", "ik_flips", "hips", "eyes", "mouth", "hands_in_body", "stiff",
+                                    "ok", "summary", "skipped")}
     keep["issues"] = res.get("issues", [])[:limit]
     keep["issue_count"] = len(res.get("issues", []))
     return keep
@@ -509,6 +525,9 @@ def as_text(res: dict | None, label: str = "the motion") -> str:
     e = res.get("eyes")
     if e:
         lines.append(f"- eyes: {e['blinks']} blinks in {e['seconds']} s" + ("" if e.get("closes_fully") else ", lids never close fully"))
+    mo = res.get("mouth")
+    if mo:
+        lines.append(f"- mouth against the voice ({'its words' if mo.get('from') == 'words' else 'its audio'}): {mo['summary']}")
     if res.get("hands_in_body") is not None and not res["hands_in_body"]:
         lines.append("- hands: clear of the torso and thighs")
     return "\n".join(lines)

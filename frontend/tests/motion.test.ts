@@ -1,7 +1,7 @@
 // The motion check's labels and rows (src/motion.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkRange, footRows, frameTime, issueMarkers, jointLabel, jointRows, motionChanges, motionHeadline, motionSeries, motionSince, roundsBriefLine, runMotionSummary, timeFrame, type MotionCheck, type MotionIssue, type RoundsBrief } from "../src/motion.ts";
+import { checkRange, footRows, frameTime, issueMarkers, jointLabel, jointRows, motionChanges, motionHeadline, motionSeries, motionSince, roundsBriefLine, runMotionSummary, timeFrame, voiceHeadline, type MotionCheck, type MotionIssue, type RoundsBrief, type VoiceCheck } from "../src/motion.ts";
 
 const m: MotionCheck = {
   frames: [1, 109], ok: false, summary: "",
@@ -173,4 +173,14 @@ test("roundsBriefLine puts a fix-round run in one line for What changed", () => 
     motion: [{ key: "walk", label: "Walk", before: 1, after: 2, round: 1 }] };
   assert.deepEqual(roundsBriefLine(failed, "failed", "the agent crashed"), { worse: true,
     text: "Failed after 1 round: the agent crashed · best round 1: focus 3.0 (from 3.5, −0.5) · Motion worse: walk 1 → 2 issues · 1 waiting for you" });
+});
+
+test("the lip sync's voice check reads in one line", () => {
+  const shut: MotionIssue = { kind: "mouth_shut_loud", joint: "mouth", frame: 40, frames: [40, 47], value: 0.33, unit: "s",
+                              severity: "low", text: "mouth shut on a loud sound, frames 40–47 (0.33 s)" };
+  const v: VoiceCheck = { from: "audio", ok: false, issues: [shut], summary: shut.text };
+  assert.equal(voiceHeadline(v), "Against its audio: 1 to look at");
+  assert.equal(voiceHeadline({ ...v, ok: true, issues: [] }), "Against its audio: the mouth moves with the voice");
+  assert.equal(voiceHeadline({ ...v, from: "words", ok: true, issues: [], skipped: "the take has too little range" }),
+               "Against the words (no audio): not judged (the take has too little range)");
 });

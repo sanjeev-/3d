@@ -41,6 +41,9 @@ def test_turn_and_talk_are_proposed_next_to_the_walk(tmp_path, kind):
         assert m["ok"], (key, m["issues"])                           # no slide, pops or flipped knees
         assert all(f["max_slide_mm"] < 3 for f in m["feet"].values())
     assert tests["turn"]["frames"] == 72 and tests["turn"]["motion"]["hips"]["net_m"] < 0.05     # it turns in place
+    mouth = tests["talk"]["motion"]["mouth"]                   # the talk's mouth against its line's words: in sync
+    assert mouth["from"] == "words" and mouth["ok"] and mouth["loud_frames"] > 24 and not mouth.get("skipped"), mouth
+    assert "mouth" not in tests["turn"]["motion"] or tests["turn"]["motion"]["mouth"] is None
     assert any("is unchanged" in s for s in item["steps"])
     # in the proposed file: the walk is still the rig's action; the tests sit beside it, kept, with the talk's face
     new = tmp_path / "new.blend"

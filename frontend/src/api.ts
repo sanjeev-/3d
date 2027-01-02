@@ -1,5 +1,5 @@
 // Thin client for the Django API (same origin; Vite proxies /api in dev). Session cookie + CSRF header.
-import type { MotionCheck, MotionRow } from "./motion";
+import type { MotionCheck, MotionRow, VoiceCheck } from "./motion";
 import type { DialogueCounts } from "./recording";
 
 export type Org = { slug: string; name: string };
@@ -100,7 +100,9 @@ export type ChangeItem = {
   /** Measurements of the proposed version, report only: the motion check of a body take, and of each motion test. */
   checks?: { motion?: MotionCheck; motion_tests?: Record<string, MotionTest>;
     /** A proposed camera: what's between the lens and the subjects (report only; the camera isn't moved for it). */
-    sightlines?: { blocked: string[] } };
+    sightlines?: { blocked: string[] };
+    /** A lip sync: its M/B/P closures, and the keyed jaw against the take's voice (report only). */
+    lipsync?: { closed: number; closures: { frame: number; closed: boolean }[]; max_step: number; voice?: VoiceCheck } };
   /** Motion tests the proposed version adds (a turn, a talk), each filmed: {key: video}. */
   motion_tests?: Record<string, string>;
 };

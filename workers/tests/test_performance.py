@@ -58,6 +58,45 @@ def test_lipsync_keys_the_mouth_and_adds_the_audio(shot, tmp_path):
     assert item["old"] == inputs[TARGET] and item["new"] != item["old"] and out["meshes"]
     got = probe(store, inputs, item["new"], tmp_path)
     assert any(v and v > 0.3 for v in got["jaw"].values()) and "Dialogue • viktor_dialogue.wav" in got["sounds"]
+    voice = item["checks"]["lipsync"]["voice"]              # judged against the take's own audio
+    assert voice["from"] == "audio" and voice["levels"] and voice["summary"]
+    assert any(s.startswith("against the voice (its audio)") for s in item["steps"])
+
+
+def _take(path, words, seconds=3.0, rate=16000):
+    """A voiced buzz through each word, faint noise between: a take whose loudness follows ``words``."""
+    import wave
+
+    import numpy as np
+    t = np.arange(int(seconds * rate)) / rate
+    x = np.random.default_rng(1).normal(0, 0.002, len(t))
+    for w in words:
+        on = (t >= w["start"]) & (t < w["end"])
+        x[on] += 0.5 * np.sin(2 * np.pi * 170 * t[on])
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(rate)
+        f.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
+
+
+def test_lipsync_is_checked_against_the_voice(shot, tmp_path):
+    store, inputs = shot
+    words = [{"text": w, "start": 0.3 + i * 0.5, "end": 0.75 + i * 0.5} for i, w in enumerate("leave it on the table".split())]
+    take = tmp_path / "take.wav"
+    _take(take, words)
+    audio = "scenes/sh010/dialogue/test_take.wav"
+    inputs = dict(inputs, **{audio: store.put_file(take)[0]})
+    for shift, clean in ((0.0, True), (0.6, False)):         # the words as heard, then the keys 0.6 s late
+        late = [dict(w, start=w["start"] + shift, end=w["end"] + shift) for w in words]
+        rec = Recorder()
+        run_apply(reporter=rec, store=store, target=TARGET, inputs=inputs, kind="lipsync", character="CHAR • Viktor",
+                  character_name="Viktor", start_frame=40, fps=24, words=late, audio=audio, label="test_take.wav")
+        voice = [d for k, d in rec.events if k == "proposal"][0]["items"][0]["checks"]["lipsync"]["voice"]
+        assert voice["from"] == "audio" and voice["ok"] == clean, (shift, voice)
+        if not clean:
+            shut = [i for i in voice["issues"] if i["kind"] == "mouth_shut_loud"]
+            assert shut and 45 <= shut[0]["frames"][0] <= 60, voice["issues"]     # the first word, from frame 40
 
 
 def test_face_take_keys_all_channels_and_the_head(shot, tmp_path):

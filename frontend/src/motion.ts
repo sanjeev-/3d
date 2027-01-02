@@ -1,7 +1,7 @@
 /** The motion check (dolly_core.motioncheck): foot slide, pops and flipped knees measured on the rig. Report only. */
 export type MotionIssue = {
   kind: "foot_slide" | "joint_pop" | "ik_flip" | "position_pop" | "dead_stare" | "fixed_eyes" | "hand_in_body"
-    | "stiff_joint";
+    | "stiff_joint" | "mouth_shut_loud" | "mouth_open_silent";
   joint: string; frame: number; value: number; frames?: [number, number];
   unit: "mm" | "deg" | "s";
   severity: "high" | "medium" | "low"; text: string;
@@ -16,6 +16,8 @@ export type MotionCheck = {
   issues?: MotionIssue[]; issue_count?: number; rig?: string; action?: string;
   /** The face's blinks (when it has ARKit eye keys): full blinks, over how long, and whether the lids ever shut. */
   eyes?: { blinks: number; seconds: number; closes_fully: boolean } | null;
+  /** The jaw against the voice (a take's audio, or a motion test's words): absent or null when there was no voice. */
+  mouth?: { from: "audio" | "words"; ok: boolean; loud_frames: number; skipped?: string | null; summary: string } | null;
   /** A hand (wrist or fingertip) inside the torso or a thigh for more than a frame; absent when the body wasn't measured. */
   hands_in_body?: { hand: string; part: string; frames: [number, number]; depth_mm: number }[];
   /** A knee, elbow, arm or leg swing, the spine or the head's turn frozen while the body travels or turns; absent
@@ -223,4 +225,18 @@ export function roundsBriefLine(b: RoundsBrief, status: string, error = ""): { t
   if (b.pending) parts.push(`${b.pending} waiting for you`);
   return { text: parts.join(" · "),
            worse: motion.trend === "worse" || (b.best != null && b.start_score != null && b.best.score < b.start_score) };
+}
+
+/** A lip sync's jaw against the take's voice (dolly_core.lipcheck), on the lip sync change card. Report only. */
+export type VoiceCheck = {
+  from: "audio" | "words"; ok: boolean; issues: MotionIssue[]; summary: string; skipped?: string | null;
+  levels?: { loud: number; floor: number; loud_at: number; quiet_at: number } | null;
+};
+
+/** "Against its audio: the mouth moves with the voice" / "Against the words (no audio): 2 to look at". */
+export function voiceHeadline(v: VoiceCheck): string {
+  const src = v.from === "audio" ? "Against its audio" : "Against the words (no audio)";
+  if (v.skipped) return `${src}: not judged (${v.skipped})`;
+  if (v.ok) return `${src}: the mouth moves with the voice`;
+  return `${src}: ${v.issues.length} to look at`;
 }

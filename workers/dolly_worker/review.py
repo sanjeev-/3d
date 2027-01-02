@@ -20,7 +20,7 @@ from dolly_core.motiontests import TALK_LINE, TESTS, talk_words      # the same 
 from dolly_core.performance import lipsync_channels
 
 from .blender import SCRIPTS, BlenderError, run
-from .motion import motion_check
+from .motion import motion_check, test_voice
 from .performance import _ffmpeg
 
 
@@ -73,7 +73,8 @@ def run_review_renders(*, reporter, store, target: str, inputs: dict, turntable_
             reporter.heartbeat(f"Measuring the {TESTS.get(key, {}).get('label', key).lower()} test", progress=0.96)
             res["tests"][key] = {"action": t["action"], "label": TESTS.get(key, {}).get("label", key.title()),
                                  "about": TESTS.get(key, {}).get("about", ""), "frames": t["frames"][1] - t["frames"][0] + 1,
-                                 "motion": motion_check(root / target, td / f"motion_{key}", action=t["action"])}
+                                 "motion": motion_check(root / target, td / f"motion_{key}", action=t["action"],
+                                                        voice=test_voice(key))}
         return res
 
 
