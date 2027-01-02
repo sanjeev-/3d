@@ -14,6 +14,8 @@ World units are metres, Z up. ``check(samples)`` measures:
 
 - foot contacts: frames where the heel or the ball of the foot is down and not landing or lifting off, per foot;
 - foot slide: how far a planted point moves along the ground while it's planted (mm);
+- foot slaps: a forefoot (the ball) that lands still dropping fast, not slowing into the floor (it slaps down
+  instead of being lowered after the heel strikes);
 - joint pops: a knee or elbow angle, or a joint's position, that jumps between frames far more than the frames
   around it (a spike in acceleration);
 - IK flips: a knee bending backwards (behind the hip-ankle line against the way the foot points);
@@ -46,6 +48,8 @@ DEFAULTS = {
     "min_contact": 3,             # frames
     "slide_warn_mm": 10.0,        # a planted point moving more than this is a slide
     "slide_high_mm": 30.0,
+    "slap_speed": 0.3,            # m/s: the forefoot still dropping this fast on the frame it lands ...
+    "slap_share": 0.7,            # ... and at this share or more of its fastest drop on the way down: it slaps
     "angle_pop_deg": 30.0,        # |fourth difference| of a knee or elbow angle: a one-frame spike of 5°, a 10° step
     "position_pop_m": 0.06,       # |fourth difference| of a joint's position: a one-frame spike of 1 cm, a 2 cm step
     "flip_m": 0.01,               # a knee this far behind the hip-ankle line (and bent) is flipped
@@ -259,6 +263,30 @@ def _stiff(J: dict, head_yaw, fps: float, o: dict) -> list[dict] | None:
                                       and x["frames"][0] <= y["frames"][1] and y["frames"][0] <= x["frames"][1] for y in out)]
 
 
+def slaps(point: np.ndarray, fps: float, o: dict) -> list[dict]:
+    """Landings of a foot point (the ball) that don't slow down: the point is still dropping at ``slap_speed`` or
+    more into the frame it stops on the floor (its touchdown), and at ``slap_share`` or more of its fastest drop over
+    the frames before, so the forefoot slaps flat instead of being lowered. [{"index" (the landing frame), "mm" (its last
+    frame's drop), "peak_mm"}]."""
+    if len(point) < 4:
+        return []
+    z = point[:, 2]
+    floor = float(np.percentile(z, 5))
+    out = []
+    for a, b in _runs(z < floor + o["contact_height"]):
+        if b - a + 1 < o["min_contact"]:
+            continue
+        while a < b and z[a] - z[a + 1] > 0.001:                      # touchdown: where it stops dropping
+            a += 1
+        if a < 2:
+            continue
+        drops = z[max(0, a - 4):a] - z[max(1, a - 3):a + 1]             # how far it fell into each frame, up to a
+        last, peak = float(drops[-1]), float(drops.max())
+        if last * fps >= o["slap_speed"] and last >= o["slap_share"] * peak:
+            out.append({"index": a, "mm": round(last * 1000, 1), "peak_mm": round(peak * 1000, 1)})
+    return out
+
+
 def _slide(point: np.ndarray, run: list[int]) -> tuple[float, int]:
     """The furthest a planted point gets from where it was planted (m, along the ground) and the frame (index)."""
     seg = point[run[0]:run[1] + 1, :2]
@@ -312,6 +340,16 @@ def check(samples: dict, **options) -> dict:
             k = next(i for i, (a, b) in enumerate(runs) if frame(a) <= sl["frames"][0] <= frame(b))
             if k not in worst or sl["mm"] > worst[k]["mm"]:
                 worst[k] = sl
+        ball = J.get(f"{s} ball", J.get(f"{s} toe"))
+        if ball is not None:
+            foot["slaps"] = []
+            for sp in slaps(ball, fps, o):
+                foot["slaps"].append(frame(sp["index"]))
+                if len(foot["slaps"]) <= 3:
+                    issues.append({"kind": "foot_slap", "joint": f"{s} foot", "frame": frame(sp["index"]), "value": sp["mm"],
+                                   "unit": "mm", "severity": "low",
+                                   "text": f"{SIDE_WORD[s]} foot slaps down at frame {frame(sp['index'])} (the forefoot drops "
+                                           f"{sp['mm']:.0f} mm into its landing, not slowing)"})
         for sl in sorted(worst.values(), key=lambda x: -x["mm"])[:3]:
             issues.append({"kind": "foot_slide", "joint": f"{s} foot", "frame": sl["frame"], "value": sl["mm"], "unit": "mm",
                            "severity": "high" if sl["mm"] > o["slide_high_mm"] else "medium",
@@ -478,7 +516,7 @@ def summary(res: dict) -> str:
         kinds[i["kind"]] = kinds.get(i["kind"], 0) + 1
     words = {"foot_slide": "foot slide", "joint_pop": "joint pop", "ik_flip": "flipped knee", "position_pop": "position pop",
              "dead_stare": "dead stare", "fixed_eyes": "fixed gaze", "hand_in_body": "hand inside the body",
-             "stiff_joint": "stiff joint", "mouth_shut_loud": "mouth shut on a loud sound",
+             "stiff_joint": "stiff joint", "foot_slap": "foot slap", "mouth_shut_loud": "mouth shut on a loud sound",
              "mouth_open_silent": "mouth open in silence"}
     parts = [f"{c} {words[k]}{'s' if c > 1 else ''}" for k, c in kinds.items()]
     return f"{', '.join(parts)}: {res['issues'][0]['text']}."

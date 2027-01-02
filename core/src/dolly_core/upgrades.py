@@ -37,7 +37,7 @@ UPGRADES: tuple[Upgrade, ...] = (
             "Turn and talk motion tests next to the walk, with eyes that blink and move",
             ("motiontests.py", "eyes.py", "retarget.py", "performance.py", "blender/motion_tests.py")),
     Upgrade("contact_ease", "character.contact_ease",
-            "The walk's knees eased through each heel strike, so they don't pop at contact",
+            "The walk's feet eased into each contact: the knees don't pop at the heel strike, the forefoot doesn't slap down",
             ("contactease.py", "blender/contact_ease.py")),
 )
 

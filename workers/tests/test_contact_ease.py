@@ -1,5 +1,5 @@
-"""The walk's knees eased through each heel strike, proposed on the real base models: the knee pops at contact gone,
-the feet still planted, nothing proposed twice."""
+"""The walk's feet eased into their contacts, proposed on the real base models: the knee pops at the heel strike and
+the forefoot slaps gone, the feet still planted, nothing proposed twice."""
 import json
 
 import pytest
@@ -27,7 +27,7 @@ def test_the_walk_is_eased_into_each_heel_strike(tmp_path, kind):
     target = f"style/base/{kind}.blend"
     h = store.put_file(BASES[kind])[0]
     before_info, before = sample_motion(BASES[kind], tmp_path / "before")
-    found = contactease.strikes(before)
+    found = contactease.strikes(before) + contactease.flats(before)
     rec = Recorder()
     out = run_contact_ease(reporter=rec, store=store, target=target, inputs={target: h})
     print(kind, json.dumps(out))
@@ -43,6 +43,9 @@ def test_the_walk_is_eased_into_each_heel_strike(tmp_path, kind):
     assert not m["ik_flips"]
     for s in item["checks"]["contact_ease"]["strikes"]:
         assert s["jolt_after"] is not None and s["jolt_after"] < 0.75 * s["jolt"], s
+    for f in item["checks"]["contact_ease"]["flats"]:                        # the forefoot lowered, not slapped
+        assert f["mm_after"] is not None and f["mm_after"] < 0.6 * f["mm"], f
+    assert not [i for i in m["issues"] if i["kind"] == "foot_slap"], m["issues"]
     # the proposed file: the walk is still the rig's action, under its own name, and nothing was added
     new = tmp_path / "new.blend"
     new.write_bytes(store.get_bytes(item["new"]))

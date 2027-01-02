@@ -148,3 +148,36 @@ def test_summary_names_the_strikes(slam):
     p = ce.plan(walk(slam), controls(slam))
     text = ce.summary(p)
     assert text.startswith("eased ") and "left heel at frames" in text and "right heel at frames" in text
+
+
+def slapping_foot(n: int = 60) -> dict:
+    """A walk whose forefoot drops faster and faster onto the floor (it slaps), the controller being the ball."""
+    ball = np.zeros((n, 3))
+    for f in range(n):
+        k, t = divmod(f, 24)
+        drop = [0.12, 0.11, 0.095, 0.07, 0.04, 0.0]             # frames 0-5 of each cycle: falling, faster each frame
+        ball[f] = [k * 0.7 + 0.03 * min(t, 5), 0.1, 0.02 + (drop[t] if t < 6 else (0.0 if t < 16 else 0.12))]
+    hips = np.stack([np.arange(n) * 0.7 / 24, np.zeros(n), np.full(n, 0.9)], axis=1)
+    return {"fps": FPS, "first": 1, "joints": {"hips": hips.tolist(), "L ball": ball.tolist()}}, ball
+
+
+def test_a_slapping_forefoot_is_lowered_into_its_landing():
+    s, ball = slapping_foot()
+    found = ce.flats(s)
+    assert [x["frame"] for x in found] == [6, 30, 54] and all(x["mm"] >= 30 for x in found)   # 40 mm in its last frame
+    assert mc.check(s)["feet"]["L"]["slaps"] == [6, 30, 54]
+    c = {"L": {"bone": "foot_L", "first": 1, "location": ball.tolist()}}
+    p = ce.plan(s, c)
+    done = [x for x in p["flats"] if not x.get("skipped")]
+    assert [x["frame"] for x in done] == [6, 30, 54]            # the first from the clip's first frame
+    assert done[0]["frames"] == [2, 5] and all(x["frames"] == [x["frame"] - 5, x["frame"] - 1] for x in done[1:])
+    new = ball.copy()
+    for f, v in zip(p["bones"]["foot_L"]["frames"], p["bones"]["foot_L"]["location"]):
+        new[f - 1] = v
+    after = {**s, "joints": {**s["joints"], "L ball": new.tolist()}}
+    assert ce.flats(after) == [] and mc.check(after)["feet"]["L"]["slaps"] == []
+    for x in done:                                               # it lands on the same frame, slower
+        assert ce.drop_at(after, "L", x["frame"]) < 0.5 * ce.drop_at(s, "L", x["frame"])
+        assert np.allclose(new[x["index"]], ball[x["index"]])
+    assert new[:, 2].min() >= ball[:, 2].min() - 1e-9           # never through the floor
+    assert "lowered 3 forefoot landings" in ce.summary(p)

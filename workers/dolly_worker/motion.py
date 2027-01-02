@@ -244,9 +244,9 @@ def run_motion_tests(*, reporter, store, target: str, inputs: dict, fps: float =
 
 
 def run_contact_ease(*, reporter, store, target: str, inputs: dict) -> dict:
-    """The walk's knees eased through each heel strike (dolly_core.contactease) on a base model or a character: the
-    foot controllers re-keyed in the few frames before each strike where the knee jolts, measured by the motion check
-    before and after; a change to review (the videos follow, from change.motion). A walk with nothing to ease
+    """The walk's feet eased into their contacts (dolly_core.contactease) on a base model or a character: the foot
+    controllers re-keyed in the few frames before each heel strike where the knee jolts, and between the strike and
+    each forefoot landing that slaps, measured by the motion check before and after; a change to review (the videos follow, from change.motion). A walk with nothing to ease
     proposes nothing."""
     with tempfile.TemporaryDirectory() as td:
         root = Path(td) / "project"
@@ -269,10 +269,13 @@ def run_contact_ease(*, reporter, store, target: str, inputs: dict) -> dict:
                 return {"summary": "Nothing to ease: the motion check and the feet read different actions", "eased": 0}
             p = contactease.plan(samples, controls["controls"])
             eased = [s for s in p["strikes"] if not s.get("skipped")]
-            if not eased:
-                return {"summary": f"Nothing to ease: {contactease.summary(p)}", "eased": 0, "strikes": p["strikes"]}
+            lowered = [f for f in p["flats"] if not f.get("skipped")]
+            if not eased and not lowered:
+                return {"summary": f"Nothing to ease: {contactease.summary(p)}", "eased": 0, "strikes": p["strikes"],
+                        "flats": p["flats"]}
             reporter.heartbeat("Rendering the before frame", progress=0.25)
-            frame = eased[0]["frame"] - p["window"] // 2     # mid-approach: the strike frame itself keeps its keys
+            first = (eased or lowered)[0]                     # mid-approach: the contact itself keeps its keys
+            frame = (first["frames"][0] + first["frames"][1] + 1) // 2
             before_png = ws.preview("before", view="side", size=(640, 800), frame=frame)
             pj = Path(td) / "plan.json"
             pj.write_text(json.dumps({"action": controls["action"], "bones": p["bones"]}))
@@ -287,25 +290,37 @@ def run_contact_ease(*, reporter, store, target: str, inputs: dict) -> dict:
             after.update(rig=info.get("rig"), action=info.get("action"))
             for s in eased:
                 s["jolt_after"] = contactease.jolt_near(after_samples, s["side"], s["frame"])
+            for f in lowered:
+                f["mm_after"] = contactease.drop_at(after_samples, f["side"], f["frame"])
             reporter.heartbeat("Rendering the after frame", progress=0.8)
             after_png = ws.preview("after", view="side", size=(640, 800), frame=frame)
             new, _ = store.put_file(ws.blend)
             pops = lambda m: [i["text"] for i in m.get("issues", []) if i["kind"] == "joint_pop" and "knee" in i["joint"]]
             slide = lambda m: max((f.get("max_slide_mm", 0) for f in m.get("feet", {}).values()), default=0)
-            summary = f"The walk's knees eased through {len(eased)} heel strike{'s' if len(eased) != 1 else ''}, for review."
-            steps = [contactease.summary(p),
-                     "the knee's jolt at each strike (°/frame, frame to frame): "
-                     + ", ".join(f"{motioncheck.SIDE_WORD[s['side']]} {s['frame']}: {s['jolt']:.0f} → "
-                                 f"{s['jolt_after']:.0f}" if s.get("jolt_after") is not None else
-                                 f"{motioncheck.SIDE_WORD[s['side']]} {s['frame']}: {s['jolt']:.0f}" for s in eased),
-                     f"knee pops before: {'; '.join(pops(before)) or 'none'}; after: {'; '.join(pops(after)) or 'none'}",
+            slaps = lambda m: [i["text"] for i in m.get("issues", []) if i["kind"] == "foot_slap"]
+            what = [f"the knees through {len(eased)} heel strike{'s' if len(eased) != 1 else ''}"] if eased else []
+            what += [f"the forefoot into {len(lowered)} landing{'s' if len(lowered) != 1 else ''}"] if lowered else []
+            summary = f"The walk's feet eased into their contacts ({' and '.join(what)}), for review."
+            side = lambda x: motioncheck.SIDE_WORD[x["side"]]
+            steps = [contactease.summary(p)]
+            if eased:
+                steps.append("the knee's jolt at each strike (°/frame, frame to frame): " + ", ".join(
+                    f"{side(s)} {s['frame']}: {s['jolt']:.0f} → {s['jolt_after']:.0f}" if s.get("jolt_after") is not None
+                    else f"{side(s)} {s['frame']}: {s['jolt']:.0f}" for s in eased))
+            if lowered:
+                steps.append("the forefoot's drop into its landing (mm in the last frame): " + ", ".join(
+                    f"{side(f)} {f['frame']}: {f['mm']:.0f} → {f['mm_after']:.0f}" if f.get("mm_after") is not None
+                    else f"{side(f)} {f['frame']}: {f['mm']:.0f}" for f in lowered))
+            steps += [f"knee pops before: {'; '.join(pops(before)) or 'none'}; after: {'; '.join(pops(after)) or 'none'}",
+                      f"foot slaps before: {len(slaps(before))}; after: {'; '.join(slaps(after)) or 'none'}",
                      f"feet: the most a planted heel or ball moves is {slide(before):.0f} mm before, {slide(after):.0f} mm after"]
             item = {"path": target, "old": inputs[target], "new": new, "summary": summary, "steps": steps,
                     "preview_before": store.put_file(before_png)[0], "preview_after": store.put_file(after_png)[0],
-                    "checks": {"motion": after, "contact_ease": {"strikes": eased, "window": p["window"],
+                    "checks": {"motion": after, "contact_ease": {"strikes": eased, "flats": lowered, "window": p["window"],
                                                                  "before": before.get("summary", "")}}}
             reporter.emit("proposal", items=[item], summary=summary, message="Ready for review")
-            return {"summary": summary, "eased": len(eased), "strikes": eased, "ok": after.get("ok")}
+            return {"summary": summary, "eased": len(eased) + len(lowered), "strikes": eased, "flats": lowered,
+                    "ok": after.get("ok")}
         finally:
             ws.cleanup()
 
