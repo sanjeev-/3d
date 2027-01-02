@@ -97,3 +97,6 @@ scratch/
 *.tfstate
 *.tfstate.*
 *.tfvars
+
+# Scrivener scripts (writing/): private, local only, never in this public repo
+/writing/
