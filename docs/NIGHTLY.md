@@ -33,21 +33,19 @@ this way is invisible to the owner.
    and show the Latest version there. Verify: backend tests for the refresh over a character, and on Modal
    `run_contact_ease` on Viktor (`characters/viktor`): his walk's strikes and slaps found (or "nothing to ease", said
    plainly), no knee pops or slaps after, feet ≤ 10 mm, side renders of a strike looked at.
-2. **Body capture: keep the swinging foot off the floor.** *(Suggested 2027-01-02; needs Modal.)* VISION.md's
-   realism bar and "body mocap must become keyframes on the rig", gap 1. Tonight the motion check names a toe that
-   drags along the floor mid-swing (`toe_drag`: the ball within 6 mm while moving faster than 0.4 m/s, outside its
-   plants). A capture retargeted onto a rig with other proportions can scuff like that. In the body-capture plan
-   (`dolly_core.retarget`, as "keep the hands off the body" does), lift a swinging foot's controller just enough to
-   clear the floor, eased in and out, with a Tune-before-Apply switch (default on) and its count in the plan's report.
-   Verify: core test (a synthetic capture that scuffs is cleared, a clean one unchanged); on Modal, a capture keyed
-   onto the base male with a dragging toe is named without it and clear with it, feet still planted ≤ 10 mm.
-3. **Lip sync: open the jaw where the voice is loud and the mouth shut.** *(Suggested 2027-01-02; needs Modal.)*
+2. **Lip sync: open the jaw where the voice is loud and the mouth shut.** *(Suggested 2027-01-02; needs Modal.)*
    VISION.md's voices ("lip sync that looks natural"), gap 3. Tonight the lip sync card and the shot's motion check name
    "mouth shut on a loud sound, frames …" but nothing offers a fix. On such a stretch, propose a correction on the lip
    sync's own keys: the jaw opened in proportion to the loudness (no wider than the take's own widest), eased in and out,
    the lips' closures on M/B/P kept; a change to approve like any other, the card showing the check before and after.
    Verify: core test (a mimed-shut loud word opens, a clean take is left alone); on Modal, sh010 with a synthetic take
    whose middle word was keyed shut: named before, clean after, the closures still closed.
+3. **What changed: motion issues new or gone, by shot.** *(Suggested 2027-01-02; no Modal.)* VISION.md's feature
+   scale ("what changed since yesterday"), gap 5, and the realism bar. Each shot's Scene sheet carries its characters'
+   motion check (now with foot slaps, toe drags and the mouth against the voice); What changed says, by shot, the
+   motion issues new over the window and the ones gone (matched by kind, character and joint, as `issue_changes`
+   does for reviews), linking to the shot, from the sheets of its versions at the window's start and end. Backend and
+   Node tests; checked in the browser.
 
 ## Not overnight (needs the Mac or a decision)
 
@@ -66,6 +64,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2027-01-02 · `cd13a3e` · **Body capture: keep the swinging feet off the floor** (suggested and built the same night). Where the rig's proportions would make a swinging foot's ball or heel drag (under 6 mm above its floor, faster than 0.4 m/s, two frames or more, away from its plants), the foot target is lifted to 12 mm, spread over a few frames and faded out before the two frames next to each plant; "Keep the swinging feet off the floor" in Tune before Apply (default on), counted in the plan's report and summary. The toe-drag check leaves the two frames next to a plant alone too (landing or lifting off, not a drag). Core tests (a shuffle cleared, a clean walk untouched, planted frames untouched, the lift smooth); Modal: a shuffle keyed onto the base male drags without it and is clear with it, feet ≤ 10 mm (23 passed). Not checked in the browser (one more checkbox in the existing panel; Node test for its body and label). Needs `modal deploy`.
 - 2027-01-02 · `b771346` · **A shot's motion check judges each character's mouth against its dialogue** (suggested and built the same night). `derive.scene` and `scene.apply_edits` get the shot's approved lip-synced takes (`production.builders.shot_voices`: audio items in `performance.json` whose last lip sync was approved, at the frame it was applied); each character's takes are combined into one voice, so the Scene sheet's motion lists "mouth shut on a loud sound, frames …". Only a take's own span is judged now (before or after it nothing is known; this also applies to the lip sync card and the talk test). Core and backend tests; Modal: sh010 with a synthetic take lip synced onto Viktor is clean in sync and named 0.6 s late, and not judged without a voice (8 passed with the talk tests). Needs `modal deploy` **before** restarting the backend (`derive_scene` and `apply_scene` take a new `voices` argument, passed only when a shot has an approved lip sync).
 - 2027-01-02 · `f75537d` · **Motion check: toe drags** (added and built the same night; VISION.md's realism bar, for body captures). A swinging foot's ball within 6 mm of its floor while moving faster than 0.4 m/s along the ground, outside its plants, for two frames or more, is a `toe_drag` issue ("left toe drags along the floor, frames 41–43"); 6 mm because real gait's lowest toe clearance is about 1.5 cm. Core tests (a scuffing swing named, clean swings at two speeds not); the base male's walk clears by ≥ 46 mm; the whole worker suite on Modal passes (84). Needs `modal deploy`.
 - 2027-01-02 · `deccab5` · **Board: lip syncs off the voice** (added and built the same night). Each shot card's dialogue tag says how many recorded lines have a lip sync (approved or waiting) whose mouth doesn't follow the take's voice ("· 1 off the voice"), the header totals them and Needs you lists "1 lip sync off the voice" (`dialogue_by_shot` → `off_voice`, `counts.lines_off_voice`). Backend and Node tests; checked in the browser (a harness with the real Board). No deploy needed (restart the backend).
