@@ -20,4 +20,5 @@ class ProductionConfig(AppConfig):
                          "review.render": builders.review_render, "review.ai": builders.review_ai,
                          "change.motion": builders.change_motion, "character.rounds": builders.character_rounds,
                          "shot.camera": builders.shot_camera, "character.motion_tests": builders.motion_tests,
+                         "character.contact_ease": builders.contact_ease,
                          "perf.eyes": builders.perf_eyes})

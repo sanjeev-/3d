@@ -396,6 +396,12 @@ def motion_tests(project, target, params):
     return {"target": path, "inputs": inputs_for_target(files, target)}
 
 
+def contact_ease(project, target, params):
+    """character.contact_ease: the walk's knees eased through each heel strike, proposed on a base model or a
+    character (the same inputs as its motion tests)."""
+    return motion_tests(project, target, params)
+
+
 def character_rounds(project, target, params):
     """character.rounds: fix rounds on a base model or a character, from a finished review of its current version.
     params: review (its id), focus (aspects; empty = all), rounds (default 3), cap {gpu_minutes, usage_usd}."""

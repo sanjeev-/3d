@@ -9,7 +9,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from dolly_core import eyes, motioncheck, motiontests, retarget
+from dolly_core import contactease, eyes, motioncheck, motiontests, retarget
 
 from .blender import SCRIPTS, BlenderError, Workspace, run
 from .performance import _ffmpeg
@@ -230,3 +230,77 @@ def run_motion_tests(*, reporter, store, target: str, inputs: dict, fps: float =
                                                        "ok": c["motion"].get("ok")} for k, c in checks.items()}}
         finally:
             ws.cleanup()
+
+
+def run_contact_ease(*, reporter, store, target: str, inputs: dict) -> dict:
+    """The walk's knees eased through each heel strike (dolly_core.contactease) on a base model or a character: the
+    foot controllers re-keyed in the few frames before each strike where the knee jolts, measured by the motion check
+    before and after; a change to review (the videos follow, from change.motion). A walk with nothing to ease
+    proposes nothing."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td) / "project"
+        store.materialize(inputs, root)
+        ws = Workspace(root, target, remote_render=_remote(store, inputs, target))
+        try:
+            reporter.heartbeat("Measuring the walk", progress=0.1)
+            info, samples = sample_motion(ws.blend, Path(td) / "before", "")
+            if info.get("skipped"):
+                return {"summary": f"Nothing to ease: {info['skipped']}", "eased": 0}
+            before = motioncheck.compact(motioncheck.check(samples))
+            cj = Path(td) / "controls.json"
+            out = run(ws.blend, SCRIPTS / "contact_ease.py", "read", str(cj), timeout=600)
+            line = next((l for l in out.splitlines() if l.startswith("DOLLY_CONTACT_EASE ")), None)
+            read = json.loads(line.split(" ", 1)[1]) if line else {"skipped": "the walk's feet couldn't be read"}
+            if read.get("skipped"):
+                return {"summary": f"Nothing to ease: {read['skipped']}", "eased": 0}
+            controls = json.loads(cj.read_text())
+            if controls["action"] != info.get("action"):
+                return {"summary": "Nothing to ease: the motion check and the feet read different actions", "eased": 0}
+            p = contactease.plan(samples, controls["controls"])
+            eased = [s for s in p["strikes"] if not s.get("skipped")]
+            if not eased:
+                return {"summary": f"Nothing to ease: {contactease.summary(p)}", "eased": 0, "strikes": p["strikes"]}
+            reporter.heartbeat("Rendering the before frame", progress=0.25)
+            frame = eased[0]["frame"] - p["window"] // 2     # mid-approach: the strike frame itself keeps its keys
+            before_png = ws.preview("before", view="side", size=(640, 800), frame=frame)
+            pj = Path(td) / "plan.json"
+            pj.write_text(json.dumps({"action": controls["action"], "bones": p["bones"]}))
+            reporter.heartbeat("Easing the feet into each heel strike", progress=0.4)
+            out = run(ws.blend, SCRIPTS / "contact_ease.py", "apply", str(pj), timeout=600)
+            line = next((l for l in out.splitlines() if l.startswith("DOLLY_CONTACT_EASE ")), None)
+            if not line or json.loads(line.split(" ", 1)[1]).get("skipped"):
+                raise BlenderError(out[-3000:])
+            reporter.heartbeat("Measuring the walk again", progress=0.6)
+            _, after_samples = sample_motion(ws.blend, Path(td) / "after", "")
+            after = motioncheck.compact(motioncheck.check(after_samples))
+            after.update(rig=info.get("rig"), action=info.get("action"))
+            for s in eased:
+                s["jolt_after"] = contactease.jolt_near(after_samples, s["side"], s["frame"])
+            reporter.heartbeat("Rendering the after frame", progress=0.8)
+            after_png = ws.preview("after", view="side", size=(640, 800), frame=frame)
+            new, _ = store.put_file(ws.blend)
+            pops = lambda m: [i["text"] for i in m.get("issues", []) if i["kind"] == "joint_pop" and "knee" in i["joint"]]
+            slide = lambda m: max((f.get("max_slide_mm", 0) for f in m.get("feet", {}).values()), default=0)
+            summary = f"The walk's knees eased through {len(eased)} heel strike{'s' if len(eased) != 1 else ''}, for review."
+            steps = [contactease.summary(p),
+                     "the knee's jolt at each strike (°/frame, frame to frame): "
+                     + ", ".join(f"{motioncheck.SIDE_WORD[s['side']]} {s['frame']}: {s['jolt']:.0f} → "
+                                 f"{s['jolt_after']:.0f}" if s.get("jolt_after") is not None else
+                                 f"{motioncheck.SIDE_WORD[s['side']]} {s['frame']}: {s['jolt']:.0f}" for s in eased),
+                     f"knee pops before: {'; '.join(pops(before)) or 'none'}; after: {'; '.join(pops(after)) or 'none'}",
+                     f"feet: the most a planted heel or ball moves is {slide(before):.0f} mm before, {slide(after):.0f} mm after"]
+            item = {"path": target, "old": inputs[target], "new": new, "summary": summary, "steps": steps,
+                    "preview_before": store.put_file(before_png)[0], "preview_after": store.put_file(after_png)[0],
+                    "checks": {"motion": after, "contact_ease": {"strikes": eased, "window": p["window"],
+                                                                 "before": before.get("summary", "")}}}
+            reporter.emit("proposal", items=[item], summary=summary, message="Ready for review")
+            return {"summary": summary, "eased": len(eased), "strikes": eased, "ok": after.get("ok")}
+        finally:
+            ws.cleanup()
+
+
+def _remote(store, inputs, target):
+    if not os.environ.get("DOLLY_REMOTE_RENDER"):
+        return None
+    from .remote_render import make_remote_renderer
+    return make_remote_renderer(store, inputs, target)

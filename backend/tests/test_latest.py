@@ -88,3 +88,40 @@ def test_refresh_command_reports_each_base(setup, spawned, store, capsys):
 
 def test_upgrade_versions_follow_their_code():
     assert len(UP.version) == 12 and UP.version == UPGRADES[0].version
+
+
+def test_upgrades_are_proposed_one_at_a_time_each_on_the_last(setup, spawned, store):
+    c, p, _ = setup
+    c.post("/api/projects/poc/style/base/", {"type": "adult", "file": SimpleUploadedFile("b.blend", b"BLENDER base v1")})
+    nxt = UPGRADES[1]
+    assert nxt.job_type == "character.contact_ease" and nxt.id == "contact_ease"
+    rows = c.post("/api/projects/poc/latest/refresh/", {}, format="json").json()["results"]
+    first, second = (next(x for x in rows if x["upgrade"] == u.id) for u in (UP, nxt))
+    assert first["started"] and not second["started"] and second["reason"] == "another upgrade is waiting for approval"
+    job = Job.objects.get(pk=first["job"])
+    p.refresh_from_db()
+    old, new = files_at(p)["style/base/adult.blend"], store.put_bytes(b"BLENDER base v1 + tests")
+    apply_event(ev(job, 1, "proposal", summary="Motion tests", items=[{"path": "style/base/adult.blend", "old": old, "new": new,
+                                                                      "summary": UP.title}]))
+    apply_event(ev(job, 2, "done", summary="Motion tests"))
+    rows = c.post("/api/projects/poc/latest/refresh/", {}, format="json").json()["results"]
+    assert next(x for x in rows if x["upgrade"] == nxt.id)["reason"] == "another upgrade is waiting for approval"
+    item = c.get("/api/projects/poc/latest/?target=style/base/adult").json()["latest"]["item"]
+    assert c.post("/api/projects/poc/latest/approve/", {"target": "style/base/adult", "item": item}, format="json").status_code == 200
+    # the motion tests are approved: the next upgrade starts, from the version they made
+    rows = c.post("/api/projects/poc/latest/refresh/", {}, format="json").json()["results"]
+    row = next(x for x in rows if x["upgrade"] == nxt.id)
+    assert row["started"] and row["version"] == nxt.version
+    call = next(x for x in reversed(spawned) if x["fn"] == "contact_ease")
+    assert call["inputs"]["style/base/adult.blend"] == new
+
+
+def test_an_upgrade_that_conflicted_is_proposed_again(setup, spawned, store):
+    from changes.models import ChangesetItem
+    c, p, _ = setup
+    c.post("/api/projects/poc/style/base/", {"type": "adult", "file": SimpleUploadedFile("b.blend", b"BLENDER base v1")})
+    job, _, _ = _latest_from_refresh(c, p, store, spawned)
+    apply_event(ev(job, 2, "done", summary="Motion tests"))
+    ChangesetItem.objects.filter(changeset__job=job).update(state=ChangesetItem.State.CONFLICT)   # the file changed under it
+    rows = c.post("/api/projects/poc/latest/refresh/", {}, format="json").json()["results"]
+    assert next(x for x in rows if x["upgrade"] == UP.id)["started"]

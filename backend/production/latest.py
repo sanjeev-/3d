@@ -91,12 +91,29 @@ def versions(project, target: str) -> dict:
 
 def _already(project, target: str, upgrade) -> bool:
     """This upgrade version was proposed for the target before: running, waiting, approved or rejected. A failed job
-    doesn't count, so it's tried again."""
+    doesn't count, so it's tried again, nor does a proposal that couldn't apply because the file changed under it
+    (another upgrade approved first): it's proposed again on the new version."""
     for j in Job.objects.filter(project=project, target=target, type=upgrade.job_type,
                                 params__upgrade=upgrade.id, params__version=upgrade.version):
-        if j.status != Job.Status.FAILED:
-            return True
+        if j.status == Job.Status.FAILED:
+            continue
+        states = set(ChangesetItem.objects.filter(changeset__job=j, path=blend_of(target)).values_list("state", flat=True))
+        if states and states <= {ChangesetItem.State.CONFLICT}:
+            continue
+        return True
     return False
+
+
+def _waiting(project, target: str) -> bool:
+    """An upgrade for the target is running or waiting for approval: the next one waits for it, so each builds on the
+    version before it instead of two proposals racing for the same file."""
+    from dolly_core.upgrades import UPGRADES
+    jobs = Job.objects.filter(project=project, target=target, type__in={u.job_type for u in UPGRADES},
+                              params__upgrade__isnull=False)
+    if jobs.filter(status__in=[Job.Status.QUEUED, Job.Status.RUNNING]).exists():
+        return True
+    return ChangesetItem.objects.filter(changeset__job__in=jobs, path=blend_of(target),
+                                        state=ChangesetItem.State.PENDING).exists()
 
 
 def refresh(project, user=None, targets=None, spawn=None) -> list[dict]:
@@ -117,6 +134,8 @@ def refresh(project, user=None, targets=None, spawn=None) -> list[dict]:
                 out.append(dict(row, started=False, reason="no file"))
             elif _already(project, target, u):
                 out.append(dict(row, started=False, reason="already proposed"))
+            elif _waiting(project, target):
+                out.append(dict(row, started=False, reason="another upgrade is waiting for approval"))
             elif over:
                 out.append(dict(row, started=False, reason="over this month's budget"))
             else:

@@ -82,7 +82,8 @@ def start_proposal_review(item, job):
     from projects import settings as ps
     params = job.params or {}
     fix = job.type == "agent.character" and params.get("review")
-    upgrade = job.type == "character.motion_tests" and params.get("upgrade")      # a Latest version from the refresh
+    from dolly_core.upgrades import UPGRADES
+    upgrade = params.get("upgrade") and job.type in {u.job_type for u in UPGRADES}   # a Latest version from the refresh
     if not (fix or upgrade) or not item.path.endswith(".blend"):
         return None
     if item.path != blend_of(job.target) or not ps.get(job.project, "review_proposals"):

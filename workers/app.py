@@ -192,6 +192,16 @@ def motion_tests(job_id: str, target: str, inputs: dict):
         r.result = run_motion_tests(reporter=r, store=store_from_env(), target=target, inputs=inputs)
 
 
+@app.function(image=blender, secrets=[AWS], cpu=4.0, memory=8192, timeout=2400, env={"DOLLY_REMOTE_RENDER": "1"})
+def contact_ease(job_id: str, target: str, inputs: dict):
+    """The walk's knees eased through each heel strike on a base model or a character; a change to review."""
+    from dolly_core.config import store_from_env
+    from dolly_worker.events import job
+    from dolly_worker.motion import run_contact_ease
+    with job(job_id, target=target) as r:
+        r.result = run_contact_ease(reporter=r, store=store_from_env(), target=target, inputs=inputs)
+
+
 @app.function(image=blender, secrets=[AWS], gpu="L4", timeout=900, scaledown_window=600)
 def look_frame(job_id: str, target: str, inputs: dict, edits: list, base_sheet: str, camera: str, frame: int):
     """The Look view: an EEVEE frame at the playhead through a camera, with pending edits on a throwaway copy."""
