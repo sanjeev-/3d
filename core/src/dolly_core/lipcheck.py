@@ -75,16 +75,39 @@ def from_words(words: list[dict], seconds: float | None = None, hop_s: float = D
     return {"hop": hop_s, "db": [float(v) for v in db], "from": "words"}
 
 
-def per_frame(voice: dict, fps: float, frames: int, offset: int = 0) -> list[float]:
-    """The voice's loudest window within each of ``frames`` frames; frame ``offset`` is the voice's t=0 (frames
-    before it, or past its end, are silent)."""
+def combine(voices: list[dict], fps: float) -> dict | None:
+    """Several takes (each a loudness with ``start``, the frame of its t=0) as one voice from the earliest start: the
+    loudest of them at each moment. None when there are none."""
+    voices = [v for v in voices if v and v.get("db")]
+    if not voices:
+        return None
+    hop = float(voices[0].get("hop") or DEFAULTS["hop_s"])
+    s0 = min(int(v.get("start", 1)) for v in voices)
+    parts = []
+    for v in voices:
+        db = np.asarray(v["db"], float)
+        h = float(v.get("hop") or hop)
+        if abs(h - hop) > 1e-9:                    # resample onto the first take's windows
+            db = np.interp(np.arange(int(len(db) * h / hop)) * hop, np.arange(len(db)) * h, db)
+        parts.append((int(round((int(v.get("start", 1)) - s0) / fps / hop)), db))
+    out = np.full(max(o + len(d) for o, d in parts), SILENT_DB)
+    for o, d in parts:
+        out[o:o + len(d)] = np.maximum(out[o:o + len(d)], d)
+    return {"hop": hop, "db": [round(float(x), 1) for x in out], "start": s0,
+            "from": "words" if all(v.get("from") == "words" for v in voices) else "audio"}
+
+
+def per_frame(voice: dict, fps: float, frames: int, offset: int = 0) -> list[float | None]:
+    """The voice's loudest window within each of ``frames`` frames; frame ``offset`` is the voice's t=0. Frames
+    before it or past its end are None: nothing is known there (another take, a line not recorded yet), so they
+    aren't judged."""
     db = np.asarray(voice.get("db") or [], float)
     hop = float(voice.get("hop") or DEFAULTS["hop_s"])
     out = []
     for f in range(frames):
         a, b = (f - offset) / fps, (f - offset + 1) / fps
         i, j = max(0, int(a / hop)), min(len(db), int(np.ceil(b / hop)))
-        out.append(round(float(db[i:j].max()), 1) if j > i and b > 0 else SILENT_DB)
+        out.append(round(float(db[i:j].max()), 1) if j > i and a >= 0 else None)
     return out
 
 
@@ -103,7 +126,7 @@ def levels(db: list[float], **options) -> dict | None:
     """The take's loud level and noise floor (dB), and the thresholds for loud and silent; None when it has too
     little range to judge (all noise, or one steady tone)."""
     o = {**DEFAULTS, **options}
-    x = np.asarray(db, float)
+    x = np.asarray([v for v in db if v is not None], float)
     if not len(x):
         return None
     loud, floor = float(np.percentile(x, 95)), float(np.percentile(x, 10))
@@ -122,13 +145,15 @@ def check(db: list[float], jaw: list[float], fps: float, first: int = 1, **optio
     res = {"issues": [], "ok": True, "frames": [first, first + n - 1] if n else [], "levels": None, "loud_frames": 0}
     if n < 2:
         return res
-    v, j = np.asarray(db[:n], float), np.asarray(jaw[:n], float)
-    lv = levels(v, **options)
+    known = np.asarray([x is not None for x in db[:n]])
+    v = np.asarray([SILENT_DB if x is None else x for x in db[:n]], float)
+    j = np.asarray(jaw[:n], float)
+    lv = levels(db[:n], **options)
     res["levels"] = lv
     if lv is None:
         res["skipped"] = "the take has too little range between its loud words and its silence to judge"
         return res
-    loud, quiet = v >= lv["loud_at"], v <= lv["quiet_at"]
+    loud, quiet = known & (v >= lv["loud_at"]), known & (v <= lv["quiet_at"])
     res["loud_frames"] = int(loud.sum())
     need = max(2, int(np.ceil(o["min_s"] * fps)))
     for kind, mask, words in (("mouth_shut_loud", loud & (j <= o["shut"]), "mouth shut on a loud sound"),

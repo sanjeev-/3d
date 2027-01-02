@@ -139,24 +139,25 @@ def render_png(target: str, inputs: dict, view: str = "three_quarter", engine: s
 
 
 @app.function(image=blender, secrets=[AWS], cpu=4.0, memory=8192, timeout=2400, env={"DOLLY_REMOTE_RENDER": "1"})
-def derive_scene(job_id: str, target: str, inputs: dict, source: str):
+def derive_scene(job_id: str, target: str, inputs: dict, source: str, voices: dict | None = None):
     """Scene sheet + Draft GLB (CPU, ~1 min and ~2.5 GB for sh010) and a thumbnail through the scene camera (GPU)."""
     from dolly_core.config import store_from_env
     from dolly_worker.events import job
     from dolly_worker.scene import run_scene_job
     with job(job_id, target=target) as r:
-        r.result = run_scene_job(reporter=r, store=store_from_env(), target=target, inputs=inputs, source=source)
+        r.result = run_scene_job(reporter=r, store=store_from_env(), target=target, inputs=inputs, source=source,
+                                 voices=voices)
 
 
 @app.function(image=blender, secrets=[AWS], cpu=4.0, memory=8192, timeout=2400, env={"DOLLY_REMOTE_RENDER": "1"})
-def apply_scene(job_id: str, target: str, inputs: dict, edits: list, base_sheet: str):
+def apply_scene(job_id: str, target: str, inputs: dict, edits: list, base_sheet: str, voices: dict | None = None):
     """Apply Scene-workspace edits and re-prepare the scene (sheet, Draft, thumbnail); Django commits the revision."""
     from dolly_core.config import store_from_env
     from dolly_worker.events import job
     from dolly_worker.scene import run_apply_job
     with job(job_id, target=target) as r:
         r.result = run_apply_job(reporter=r, store=store_from_env(), target=target, inputs=inputs, edits=edits,
-                                 base_sheet=base_sheet)
+                                 base_sheet=base_sheet, voices=voices)
 
 
 @app.function(image=blender, secrets=[AWS], gpu=["L4", "A10G", "L40S"], timeout=3600)

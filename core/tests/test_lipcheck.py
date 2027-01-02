@@ -104,8 +104,18 @@ def test_short_closures_and_relaxing_arent_named():
 def test_the_voice_lines_up_with_its_start_frame():
     voice = lc.from_words(WORDS)
     db = lc.per_frame(voice, FPS, 80, offset=10)
-    assert db[:10] == [lc.SILENT_DB] * 10               # before the take starts
-    assert db[10 + int(0.4 * FPS)] == -20.0 and db[10 + int(1.9 * FPS)] == lc.SILENT_DB
+    assert db[:10] == [None] * 10                       # before the take starts: not known, not judged
+    assert db[10 + int(0.4 * FPS)] == -20.0 and db[10 + int(1.9 * FPS)] == lc.SILENT_DB and db[-1] is None
+
+
+def test_a_mouth_moving_outside_the_take_isnt_judged():
+    n, ch = lipsync_channels(WORDS, FPS)
+    rest = int(3.2 * FPS) - n                              # the take's own silence after its last word: shut
+    jaw = [0.4] * 20 + ch["jawOpen"] + [0.0] * rest + [0.4] * 20   # talking before and after: other lines, not this take
+    db = lc.per_frame(lc.wav_loudness(wav(SPANS)), FPS, len(jaw), offset=20)
+    assert db[:20] == [None] * 20 and db[-19:] == [None] * 19
+    r = lc.check(db, jaw, FPS)
+    assert r["ok"], r["issues"]
 
 
 def test_a_take_with_no_range_isnt_judged():
@@ -129,3 +139,13 @@ def test_the_motion_check_judges_the_mouth_against_the_voice():
     assert 36 <= i["frame"] <= 38 and "mouth shut on a loud sound" in r["summary"]
     assert "mouth against the voice (its words)" in mc.as_text(mc.compact(r))
     assert "mouth" not in mc.check({"fps": FPS, "first": 1, "joints": {"hips": hips}, "mouth": {"jawOpen": jaw}})
+
+
+def test_takes_combine_into_one_voice_from_the_earliest():
+    a = dict(lc.from_words([{"text": "one", "start": 0.0, "end": 0.5}]), start=11)
+    b = dict(lc.from_words([{"text": "two", "start": 0.0, "end": 0.5}]), start=35)      # a second take, 1 s later
+    v = lc.combine([b, a], FPS)
+    assert v["start"] == 11 and v["from"] == "words"
+    db = lc.per_frame(v, FPS, 60, offset=10)                # frame index 10 is the voice's t=0
+    assert db[10] == -20.0 and db[34] == -20.0 and db[22] == lc.SILENT_DB and db[9] is None
+    assert lc.combine([], FPS) is None

@@ -48,6 +48,20 @@ def test_audio_upload_transcribes_then_lipsync_is_a_reviewed_change(setup, spawn
     call = spawned[-1]
     assert call["fn"] == "perf_apply" and call["kind"] == "lipsync" and call["character"] == CHAR and call["start_frame"] == 40
     assert call["audio"] == it["files"]["source"] and call["words"][0]["text"] == "Leave" and call["fps"] == 24
+    # once the lip sync is approved, the shot's motion check judges Viktor's mouth against this take
+    from production.builders import scene as scene_builder
+    assert "voices" not in scene_builder(p, "scenes/sh010", {})       # applied but not approved: not in the file yet
+    aj = Job.objects.get(type="perf.apply")
+    p.refresh_from_db()
+    old = files_at(p)["scenes/sh010/sh010.blend"]
+    apply_event(ev(aj, 1, "proposal", summary="Lip sync", items=[{"path": "scenes/sh010/sh010.blend", "old": old,
+                                                                   "new": store.put_bytes(b"BLENDER lip synced"), "summary": "Lip sync"}]))
+    apply_event(ev(aj, 2, "done", frames=48, meshes=["face"]))
+    assert "voices" not in scene_builder(p, "scenes/sh010", {})
+    item = aj.changeset.items.get()
+    assert c.post(f"/api/changeset-items/{item.id}/approve/").status_code == 200
+    p.refresh_from_db()
+    assert scene_builder(p, "scenes/sh010", {})["voices"] == {CHAR: [{"audio": it["files"]["source"], "start_frame": 40}]}
 
 
 def test_face_take_and_reference_video(setup, spawned, store):

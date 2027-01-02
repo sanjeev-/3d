@@ -108,3 +108,31 @@ def test_face_take_keys_all_channels_and_the_head(shot, tmp_path):
     item = [d for k, d in rec.events if k == "proposal"][0]["items"][0]
     got = probe(store, inputs, item["new"], tmp_path)
     assert any(v and v > 0.2 for v in got["jaw"].values())
+
+
+def test_the_shots_motion_check_judges_the_mouth_against_its_dialogue(shot, tmp_path):
+    from dolly_worker.scene import _voices, motion_by_character
+    store, inputs = shot
+    words = [{"text": w, "start": 0.3 + i * 0.5, "end": 0.75 + i * 0.5} for i, w in enumerate("leave it on the table".split())]
+    take, late = tmp_path / "take.wav", tmp_path / "late.wav"
+    _take(take, words)
+    _take(late, [dict(w, start=w["start"] + 0.6, end=w["end"] + 0.6) for w in words], seconds=3.6)
+    audio = {"scenes/sh010/dialogue/test_take.wav": take, "scenes/sh010/dialogue/late_take.wav": late}
+    inputs = dict(inputs, **{p: store.put_file(f)[0] for p, f in audio.items()})
+    rec = Recorder()
+    run_apply(reporter=rec, store=store, target=TARGET, inputs=inputs, kind="lipsync", character="CHAR • Viktor",
+              character_name="Viktor", start_frame=40, fps=24, words=words, audio="scenes/sh010/dialogue/test_take.wav",
+              label="test_take.wav")
+    new = [d for k, d in rec.events if k == "proposal"][0]["items"][0]["new"]
+    root = tmp_path / "shot"
+    store.materialize(dict(inputs, **{TARGET: new}), root)
+    sheet = {"frame_range": [30, 120], "characters": [{"collection": "CHAR • Viktor", "name": "Viktor"}]}
+    for path, clean in (("scenes/sh010/dialogue/test_take.wav", True), ("scenes/sh010/dialogue/late_take.wav", False)):
+        voices = _voices(root, {"CHAR • Viktor": [{"audio": path, "start_frame": 40}]})
+        m = motion_by_character(Recorder(), root / TARGET, tmp_path / f"m_{clean}", sheet, voices)["CHAR • Viktor"]
+        assert m["mouth"] and m["mouth"]["from"] == "audio" and m["mouth"]["ok"] == clean, (path, m["mouth"], m["issues"])
+        if not clean:
+            assert any(i["kind"] in ("mouth_shut_loud", "mouth_open_silent") for i in m["issues"])
+    # no voice: the mouth isn't judged
+    m = motion_by_character(Recorder(), root / TARGET, tmp_path / "m_none", sheet)["CHAR • Viktor"]
+    assert not m.get("mouth")

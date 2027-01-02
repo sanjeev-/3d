@@ -1,4 +1,6 @@
 """Spawn arguments for agent and preview jobs (see jobs.services.BUILDERS)."""
+import json
+
 from dolly_core.config import store_from_env
 from projects.revisions import files_at
 from .services import catalog, inputs_for, style_guide
@@ -60,6 +62,31 @@ def preview(project, target, params):
     return {"target": entry["blend"], "inputs": inputs, "kind": kind}
 
 
+def shot_voices(project, files: dict, slug: str, inputs: dict) -> dict:
+    """Each character's dialogue in the shot, for the motion check's mouth against the voice: {CHAR collection:
+    [{"audio": path, "start_frame": n}]}, from the shot's performance.json: the audio takes whose last lip sync was
+    approved (so it's in the file), each at the frame it was applied at. Only takes whose audio the job has."""
+    from changes.models import ChangesetItem
+    from .performance import spec_path
+    h = files.get(spec_path(slug))
+    if not h:
+        return {}
+    try:
+        items = json.loads(store_from_env().get_bytes(h)).get("items") or []
+    except Exception:                              # unreadable: measure without voices rather than fail the job
+        return {}
+    last = {i["id"]: (i.get("applied") or [None])[-1] for i in items if i.get("kind") == "audio"}
+    jobs = [a["job"] for a in last.values() if a and a.get("job")]
+    approved = set(ChangesetItem.objects.filter(changeset__job_id__in=jobs, state=ChangesetItem.State.APPROVED)
+                   .values_list("changeset__job_id", flat=True)) if jobs else set()
+    out: dict = {}
+    for i in items:
+        a, src = last.get(i["id"]), (i.get("files") or {}).get("source")
+        if a and a.get("job") in approved and src in inputs and i.get("character"):
+            out.setdefault(i["character"], []).append({"audio": src, "start_frame": int(a.get("start_frame") or 1)})
+    return out
+
+
 def scene(project, target, params):
     from .services import catalog, scene_inputs, scene_source
     area, _, slug = target.partition("/")
@@ -71,7 +98,11 @@ def scene(project, target, params):
         raise ValueError(f"{target} has no .blend file")
     inputs = scene_inputs(files, slug)
     params["source"] = scene_source(inputs)
-    return {"target": entry["blend"], "inputs": inputs, "source": params["source"]}
+    out = {"target": entry["blend"], "inputs": inputs, "source": params["source"]}
+    voices = shot_voices(project, files, slug, inputs)
+    if voices:                                     # only when there are any, so a worker without them still runs
+        out["voices"] = voices
+    return out
 
 
 def _scene_base(project, target, params):
@@ -98,7 +129,11 @@ def apply_edits(project, target, params):
     if not isinstance(edits, list) or not edits:
         raise ValueError("No edits to apply.")
     entry, inputs, sheet = _scene_base(project, target, params)
-    return {"target": entry["blend"], "inputs": inputs, "edits": edits, "base_sheet": sheet}
+    out = {"target": entry["blend"], "inputs": inputs, "edits": edits, "base_sheet": sheet}
+    voices = shot_voices(project, files_at(project), target.partition("/")[2], inputs)
+    if voices:                                     # the re-prepared sheet judges the mouths too
+        out["voices"] = voices
+    return out
 
 
 def look(project, target, params):

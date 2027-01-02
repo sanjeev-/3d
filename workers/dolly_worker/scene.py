@@ -34,25 +34,47 @@ def apply_edits(blend: Path, edits: list, base_sheet: dict, scratch: Path, save:
     return json.loads(line.split(" ", 1)[1])
 
 
-def run_scene_job(*, reporter, store, target: str, inputs: dict, source: str, frame_step: int = 2) -> dict:
+def run_scene_job(*, reporter, store, target: str, inputs: dict, source: str, frame_step: int = 2,
+                  voices: dict | None = None) -> dict:
+    """The Scene sheet, Draft and thumbnail of a shot, with each character's motion check; ``voices`` ({CHAR
+    collection: [{"audio", "start_frame"}]}, its approved dialogue takes): each mouth is judged against them too."""
     with tempfile.TemporaryDirectory() as td:
         root = Path(td) / "project"
         reporter.heartbeat("Downloading the scene and what it links", progress=0.05)
         store.materialize(inputs, root)
         ws = _workspace(store, inputs, target, root)
         try:
-            return _prepare(reporter, store, ws, Path(td), source, frame_step)
+            return _prepare(reporter, store, ws, Path(td), source, frame_step, _voices(root, voices))
         finally:
             ws.cleanup()
 
 
-def _prepare(reporter, store, ws: Workspace, td: Path, source: str, frame_step: int) -> dict:
+def _voices(root: Path, voices: dict | None) -> dict:
+    """{CHAR collection: one lipcheck voice (its takes combined, from the first take's start frame)}: each take's
+    loudness from its audio in the checkout. A take that can't be read is left out (the rest still count)."""
+    from dolly_core import lipcheck
+    from .performance import voice_loudness
+    out = {}
+    for coll, takes in (voices or {}).items():
+        got = []
+        for t in takes:
+            try:
+                got.append(dict(voice_loudness(root / t["audio"]), start=int(t["start_frame"]), **{"from": "audio"}))
+            except Exception:
+                continue
+        v = lipcheck.combine(got, 24.0)              # the delivery frame rate (VISION.md): only spaces the takes
+        if v:
+            out[coll] = v
+    return out
+
+
+def _prepare(reporter, store, ws: Workspace, td: Path, source: str, frame_step: int, voices: dict | None = None) -> dict:
     blend = ws.blend
     reporter.heartbeat("Reading the scene", progress=0.15)
     sheet_path = Path(td) / "sheet.json"
     run(blend, SCRIPTS / "scene_sheet.py", str(sheet_path))
     sheet = json.loads(sheet_path.read_text())
-    sheet["motion"] = motion_by_character(reporter, blend, td, sheet)
+    sheet["motion"] = motion_by_character(reporter, blend, td, sheet, voices)
     reporter.heartbeat("Exporting the Draft (3D preview)", progress=0.3)
     glb = Path(td) / "draft.glb"
     run(blend, SCRIPTS / "export_draft.py", str(glb), str(frame_step), timeout=1800)
@@ -69,20 +91,23 @@ def _prepare(reporter, store, ws: Workspace, td: Path, source: str, frame_step: 
             "motion_issues": {c: m.get("issue_count", 0) for c, m in sheet["motion"].items() if not m.get("skipped")}}
 
 
-def motion_by_character(reporter, blend: Path, td: Path, sheet: dict) -> dict:
-    """The motion check (foot slide, pops, flipped knees, a dead stare) of every character in the shot, over the
-    shot's frame range: {CHAR collection: dolly_core.motioncheck.compact, or {"skipped": why}}. Report only."""
+def motion_by_character(reporter, blend: Path, td: Path, sheet: dict, voices: dict | None = None) -> dict:
+    """The motion check (foot slide, pops, flipped knees, a dead stare, and the mouth against the character's voice
+    when ``voices`` has one) of every character in the shot, over the shot's frame range: {CHAR collection:
+    dolly_core.motioncheck.compact, or {"skipped": why}}. Report only."""
     from .motion import motion_check
     out = {}
     first, last = (sheet.get("frame_range") or [0, 0])[:2]
     chars = sheet.get("characters", [])
     for i, ch in enumerate(chars):
         reporter.heartbeat(f"Measuring {ch['name']}'s motion", progress=0.15 + 0.12 * (i + 1) / max(1, len(chars)))
-        out[ch["collection"]] = motion_check(blend, td / f"motion_{i}", character=ch["collection"], first=int(first), last=int(last))
+        out[ch["collection"]] = motion_check(blend, td / f"motion_{i}", character=ch["collection"], first=int(first), last=int(last),
+                                             voice=(voices or {}).get(ch["collection"]))
     return out
 
 
-def run_apply_job(*, reporter, store, target: str, inputs: dict, edits: list, base_sheet: str, frame_step: int = 2) -> dict:
+def run_apply_job(*, reporter, store, target: str, inputs: dict, edits: list, base_sheet: str, frame_step: int = 2,
+                  voices: dict | None = None) -> dict:
     """Apply your Scene-workspace edits, then re-prepare the scene (sheet, Draft, thumbnail) for its new version, so
     the workspace refreshes at once. Django commits the new .blend as a revision."""
     with tempfile.TemporaryDirectory() as td:
@@ -99,7 +124,7 @@ def run_apply_job(*, reporter, store, target: str, inputs: dict, edits: list, ba
         reporter.heartbeat(f"Applied {len(res['applied'])} edit(s); refreshing the scene", progress=0.2)
         ws = _workspace(store, new_inputs, target, root)
         try:
-            prepared = _prepare(reporter, store, ws, Path(td), scene_source(new_inputs), frame_step)
+            prepared = _prepare(reporter, store, ws, Path(td), scene_source(new_inputs), frame_step, _voices(root, voices))
         finally:
             ws.cleanup()
         return {"applied": True, "path": target, "old": old, "new": new, "edits": len(res["applied"]), **prepared}
