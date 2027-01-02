@@ -436,3 +436,33 @@ def test_compact_counts_every_issue_by_kind():
     c = mc.compact(r, limit=1)
     assert len(c["issues"]) == 1 and c["issue_count"] == len(r["issues"]) == sum(c["issue_kinds"].values())
     assert c["issue_kinds"].get("toe_drag") == 1
+
+
+def _arms_by_legs(with_leg=("L",)):
+    """The clean walk with each arm's forward swing tied to its own leg's, as a walk's are: against it, or (for the
+    sides in ``with_leg``) with it."""
+    s = walk()
+    J = s["joints"]
+    for side in "LR":
+        sh = np.asarray(J[f"{side} shoulder"])
+        leg = (np.asarray(J[f"{side} ankle"]) - np.asarray(J[f"{side} hip"]))[:, 1]
+        sw = 0.5 * (leg - leg.mean()) * (1 if side in with_leg else -1)
+        J[f"{side} elbow"] = (sh + np.stack([np.zeros_like(sw), sw * 0.5, np.full_like(sw, -0.28)], axis=1)).tolist()
+        J[f"{side} wrist"] = (sh + np.stack([np.zeros_like(sw), sw + 0.08, np.full_like(sw, -0.52)], axis=1)).tolist()
+    return s
+
+
+def test_an_arm_swinging_with_its_own_leg_is_named():
+    r = mc.check(_arms_by_legs(("L",)))
+    same = [i for i in r["issues"] if i["kind"] == "arm_with_leg"]
+    assert [i["joint"] for i in same] == ["L shoulder"] and r["arm_with_leg"][0]["side"] == "L", r["issues"]
+    a, b = same[0]["frames"]
+    assert b - a >= 24 and same[0]["value"] > 0.3
+    assert same[0]["text"].startswith(f"left arm swings with the left leg, frames {a}–{b}")
+
+
+def test_a_walks_arms_swinging_against_their_legs_are_clean():
+    assert mc.check(_arms_by_legs(()))["arm_with_leg"] == []
+    for speed in (1.0, 1.4):                              # the plain synthetic walk's loosely tied arms too
+        r = mc.check(walk(speed=speed))
+        assert r["arm_with_leg"] == [], r["arm_with_leg"]

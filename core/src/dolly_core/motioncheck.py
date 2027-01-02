@@ -16,6 +16,8 @@ World units are metres, Z up. ``check(samples)`` measures:
 - foot slide: how far a planted point moves along the ground while it's planted (mm);
 - toe drags: a swinging foot's ball within 6 mm of the floor (touching it) while it moves faster than 0.4 m/s, outside its
   plants, for two frames or more (it scuffs instead of clearing the floor);
+- an arm with its leg: while the body travels, an arm whose forward swing moves with its own side's leg (not against
+  it) for longer than about a stride (robotic; a walk's arms swing against their own side's legs);
 - foot slaps: a forefoot (the ball) that lands still dropping fast, not slowing into the floor (it slaps down
   instead of being lowered after the heel strikes);
 - joint pops: a knee or elbow angle, or a joint's position, that jumps between frames far more than the frames
@@ -55,6 +57,9 @@ DEFAULTS = {
     "drag_m": 0.006,              # a swinging foot's ball this close to its floor (touching: real gait clears ~1.5 cm) ...
     "drag_speed": 0.4,            # ... while moving faster than this (m/s) along the ground ...
     "drag_frames": 2,             # ... for this many frames in a row, outside its plants: the toe drags
+    "swing_window_s": 1.2,        # an arm's swing is compared with its own leg's over about a stride ...
+    "same_side_corr": 0.3,        # ... and moving with it (correlation over this) for longer than that is robotic
+    "swing_min_m": 0.03,          # both must swing at least this far forward and back to be judged
     "angle_pop_deg": 30.0,        # |fourth difference| of a knee or elbow angle: a one-frame spike of 5°, a 10° step
     "position_pop_m": 0.06,       # |fourth difference| of a joint's position: a one-frame spike of 1 cm, a 2 cm step
     "flip_m": 0.01,               # a knee this far behind the hip-ankle line (and bent) is flipped
@@ -308,6 +313,41 @@ def drags(point: np.ndarray, planted: np.ndarray, fps: float, o: dict) -> list[l
     return [[a, b] for a, b in _runs(low) if b - a + 1 >= o["drag_frames"]]
 
 
+def arm_with_leg(J: dict, fps: float, o: dict) -> list[dict] | None:
+    """While the body travels, an arm whose forward swing (wrist against shoulder, along the travel) moves with its
+    own side's leg (ankle against hip) rather than against it, for longer than about a stride: [{"side", "frames"
+    (clip indices), "corr"}], or None when it can't be measured."""
+    need = ["hips"] + [f"{s} {j}" for s in SIDES for j in ("shoulder", "wrist", "hip", "ankle")]
+    if not all(k in J for k in need):
+        return None
+    n = len(J["hips"])
+    w = max(4, int(round(o["swing_window_s"] * fps)))
+    if n < w + 2:
+        return None
+    h = J["hips"][:, :2]
+    out = []
+    for s in SIDES:
+        arm_v, leg_v = J[f"{s} wrist"] - J[f"{s} shoulder"], J[f"{s} ankle"] - J[f"{s} hip"]
+        bad = np.zeros(n, bool)
+        corr_at = np.zeros(n)
+        for c in range(n):
+            a, b = max(0, c - w // 2), min(n, c + w // 2 + 1)
+            d = h[b - 1] - h[a]
+            if np.linalg.norm(d) / max((b - 1 - a) / fps, 1e-9) < o["moving_speed"]:
+                continue                                  # not travelling: not judged
+            fwd = d / np.linalg.norm(d)
+            arm, leg = arm_v[a:b, :2] @ fwd, leg_v[a:b, :2] @ fwd
+            if np.ptp(arm) < o["swing_min_m"] or np.ptp(leg) < o["swing_min_m"]:
+                continue                                  # an arm that doesn't swing is a stiff joint, not this
+            r = float(np.corrcoef(arm, leg)[0, 1])
+            corr_at[c] = r
+            bad[c] = r > o["same_side_corr"]
+        for a, b in _runs(bad):
+            if b - a + 1 >= w:
+                out.append({"side": s, "frames": [a, b], "corr": round(float(corr_at[a:b + 1].mean()), 2)})
+    return out
+
+
 def _slide(point: np.ndarray, run: list[int]) -> tuple[float, int]:
     """The furthest a planted point gets from where it was planted (m, along the ground) and the frame (index)."""
     seg = point[run[0]:run[1] + 1, :2]
@@ -512,6 +552,18 @@ def check(samples: dict, **options) -> dict:
                            "text": f"{STIFF_WORD[st['what']](st['side'])}, frames {st['frames'][0]}–{st['frames'][1]} "
                                    f"(moves {st['range_deg']:.1f}° while the body {st['while']})"})
 
+    # --- an arm swinging with its own leg (robotic: a walk's arms swing against their own side's legs) ---
+    same = arm_with_leg(J, fps, o)
+    if same is not None:
+        res["arm_with_leg"] = []
+        for x in same:
+            fr = [frame(x["frames"][0]), frame(x["frames"][1])]
+            res["arm_with_leg"].append({"side": x["side"], "frames": fr, "corr": x["corr"]})
+            issues.append({"kind": "arm_with_leg", "joint": f"{x['side']} shoulder", "frame": fr[0], "frames": fr,
+                           "value": x["corr"], "unit": "corr", "severity": "medium",
+                           "text": f"{SIDE_WORD[x['side']]} arm swings with the {SIDE_WORD[x['side']]} leg, frames {fr[0]}–{fr[1]} "
+                                   f"(a walk's arms swing against their own side's legs)"})
+
     # --- hips travel ---
     h = J.get("hips")
     if h is not None:
@@ -542,7 +594,7 @@ def summary(res: dict) -> str:
         kinds[i["kind"]] = kinds.get(i["kind"], 0) + 1
     words = {"foot_slide": "foot slide", "joint_pop": "joint pop", "ik_flip": "flipped knee", "position_pop": "position pop",
              "dead_stare": "dead stare", "fixed_eyes": "fixed gaze", "hand_in_body": "hand inside the body",
-             "stiff_joint": "stiff joint", "foot_slap": "foot slap", "toe_drag": "toe drag", "mouth_shut_loud": "mouth shut on a loud sound",
+             "stiff_joint": "stiff joint", "foot_slap": "foot slap", "toe_drag": "toe drag", "arm_with_leg": "arm swinging with its leg", "mouth_shut_loud": "mouth shut on a loud sound",
              "mouth_open_silent": "mouth open in silence"}
     parts = [f"{c} {words[k]}{'s' if c > 1 else ''}" for k, c in kinds.items()]
     return f"{', '.join(parts)}: {res['issues'][0]['text']}."
@@ -551,7 +603,7 @@ def summary(res: dict) -> str:
 def compact(res: dict, limit: int = 8) -> dict:
     """The parts worth storing with a review or a change card (contacts and per-joint numbers, the top issues)."""
     keep = {k: res.get(k) for k in ("fps", "frames", "feet", "joints", "ik_flips", "hips", "eyes", "mouth", "hands_in_body", "stiff",
-                                    "ok", "summary", "skipped")}
+                                    "arm_with_leg", "ok", "summary", "skipped")}
     keep["issues"] = res.get("issues", [])[:limit]
     keep["issue_count"] = len(res.get("issues", []))
     kinds: dict[str, int] = {}

@@ -132,6 +132,7 @@ const MOTION_KIND: Record<string, [string, string]> = {
   foot_slide: ["foot slide", "foot slides"], foot_slap: ["foot slap", "foot slaps"], toe_drag: ["toe drag", "toe drags"],
   joint_pop: ["joint pop", "joint pops"], position_pop: ["position pop", "position pops"], ik_flip: ["flipped knee", "flipped knees"],
   hand_in_body: ["hand in the body", "hands in the body"], stiff_joint: ["stiff joint", "stiff joints"],
+  arm_with_leg: ["arm swinging with its leg", "arms swinging with their legs"],
   dead_stare: ["dead stare", "dead stares"], fixed_eyes: ["fixed gaze", "fixed gazes"],
   mouth_shut_loud: ["mouth shut on a loud sound", "mouth shut on loud sounds"], mouth_open_silent: ["mouth open in silence", "mouth open in silences"],
 };
