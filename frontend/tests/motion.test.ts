@@ -1,7 +1,7 @@
 // The motion check's labels and rows (src/motion.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkRange, footRows, frameTime, issueMarkers, jointLabel, jointRows, motionChanges, motionHeadline, motionSeries, motionSince, roundsBriefLine, runMotionSummary, timeFrame, voiceHeadline, type MotionCheck, type MotionIssue, type RoundsBrief, type VoiceCheck } from "../src/motion.ts";
+import { checkRange, footRows, frameTime, issueMarkers, jointLabel, jointRows, motionChanges, motionHeadline, motionSeries, motionShotSinceLine, motionSince, roundsBriefLine, runMotionSummary, timeFrame, voiceHeadline, type MotionCheck, type MotionIssue, type RoundsBrief, type VoiceCheck } from "../src/motion.ts";
 
 const m: MotionCheck = {
   frames: [1, 109], ok: false, summary: "",
@@ -183,4 +183,14 @@ test("the lip sync's voice check reads in one line", () => {
   assert.equal(voiceHeadline({ ...v, ok: true, issues: [] }), "Against its audio: the mouth moves with the voice");
   assert.equal(voiceHeadline({ ...v, from: "words", ok: true, issues: [], skipped: "the take has too little range" }),
                "Against the words (no audio): not judged (the take has too little range)");
+});
+
+test("a shot's motion issues new and gone read in one line", () => {
+  const slap: MotionIssue = { kind: "foot_slap", joint: "R foot", frame: 22, value: 26, unit: "mm", severity: "low", text: "right foot slaps down at frame 22" };
+  assert.deepEqual(motionShotSinceLine({ shot: "sh010", order: 0, new: [{ ...slap, character: "Viktor" }], gone: [] }),
+                   { main: "sh010", sub: "1 new", worse: true });
+  assert.deepEqual(motionShotSinceLine({ shot: "sh020", order: 1, new: [], gone: [{ ...slap, character: "Viktor" }, { ...slap, character: "Mira" }] }),
+                   { main: "sh020", sub: "2 gone", worse: false });
+  assert.deepEqual(motionShotSinceLine({ shot: "sh030", order: 2, new: [{ ...slap, character: "Viktor", first_check: true }], gone: [] }),
+                   { main: "sh030", sub: "1 new · measured for the first time", worse: false });
 });

@@ -240,3 +240,15 @@ export function voiceHeadline(v: VoiceCheck): string {
   if (v.ok) return `${src}: the mouth moves with the voice`;
   return `${src}: ${v.issues.length} to look at`;
 }
+
+/** What changed: one shot's motion issues new and gone over the window (backend production.motion_since). */
+export type MotionShotSince = { shot: string; order: number;
+  new: (MotionIssue & { character: string; first_check?: boolean })[]; gone: (MotionIssue & { character: string })[] };
+
+/** "sh010" and "1 new · 2 gone" (+ "· measured for the first time"); ``worse`` when something new came in on a shot
+ *  that was measured before. */
+export function motionShotSinceLine(s: MotionShotSince): { main: string; sub: string; worse: boolean } {
+  const first = s.new.length > 0 && s.new.every((i) => i.first_check);
+  const parts = [s.new.length && `${s.new.length} new`, s.gone.length && `${s.gone.length} gone`].filter(Boolean);
+  return { main: s.shot, sub: parts.join(" · ") + (first ? " · measured for the first time" : ""), worse: s.new.length > 0 && !first };
+}
