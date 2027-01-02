@@ -40,11 +40,13 @@ this way is invisible to the owner.
    whose forward swing (wrist against shoulder, along the travel) moves with its own leg's (ankle against hip) for more
    than a stride (`arm_with_leg`, "left arm swings with the left leg, frames 20–68"). Verify: core tests (a synthetic
    walk with one arm's phase flipped is named, the clean one isn't); on Modal the base walks and motion tests clean.
-3. **Dialogue panel: lip sync a take again to follow its audio.** *(Suggested 2027-01-02; Modal mocked.)* VISION.md's
-   voices, gap 3. Lip syncs made before tonight's deploy weren't made to follow their audio, and some will show "Mouth
-   shut on a loud sound…". Next to such a take, offer "Lip sync again" (one `perf.apply` at the same start frame,
-   after saying what it costs, through the budget check), landing as a change to approve like the first. Backend and
-   Node tests (Modal mocked); checked in the browser.
+3. **A shot's mouth check includes its face takes.** *(Suggested 2027-01-02; needs Modal.)* VISION.md's voices and
+   mocap, gaps 1 and 3. The Scene sheet's motion check judges each character's jaw against their approved lip-synced
+   audio takes (`production.builders.shot_voices`), but a character whose face is a Live Link Face take (with its
+   prepared `files.audio`) isn't judged. Include approved face takes with audio in `shot_voices`, at the frame they
+   were applied, so the shot's check (and What changed's Motion section, the Board's kinds) cover them too. Verify:
+   backend test for the voices; on Modal, sh010 with the real `take_3` applied with an audio loud where its jaw opens:
+   the shot's check runs against it, clean in step and named 0.6 s off.
 
 ## Not overnight (needs the Mac or a decision)
 
@@ -63,6 +65,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2027-01-02 · `b40c614` · **Dialogue panel: lip sync a take again to follow its audio** (suggested and built the same night). Next to a take whose lip sync (approved or waiting) doesn't follow its voice, "Lip sync again": it says what it starts and roughly what it costs, goes through the budget check, and starts one `perf.apply` at the take's start frame (`dialogue/lipsync/` with `again: true`; takes that follow their voice, have no lip sync or no transcript are skipped with why); the new one follows the audio and lands as a change to approve. Backend (Modal mocked) and Node tests; checked in the browser (a harness with the real panel). No deploy needed for the button; the redone lip sync follows the audio once the workers are deployed.
 - 2027-01-02 · `b3aedbb` · **Lip sync: the jaw follows the take's audio** (suggested and built the same night). Before keying, a lip sync from words is checked against the take's audio; where the jaw stays shut through a loud stretch (a word the transcript missed, or timed off) it opens in proportion to the loudness (up to 80% of the take's widest jaw), and where it hangs open in a silence it relaxes, eased over a couple of frames, never faster than a shape may move, the M/B/P closures kept (`lipcheck.follow`). The card lists each stretch it made follow ("followed") next to the check after, and the steps say so. Core tests; Modal: on sh010 a transcript 0.6 s late is made to follow its audio (the check after is clean; the stretch from frame ~47 listed), an in-step one is left alone (5 passed); the card checked in the browser. Needs `modal deploy`.
 - 2027-01-02 · `e84685c` · **Face takes checked against their own audio** (suggested and built the same night). A Live Link Face take applied with its audio gets the voice check too: its keyed jaw against the take's audio from its start frame, on the change card (LIP SYNC · VOICE) and in its steps. Modal: sh010's real `take_3` with an audio loud where its jaw opens is clean in step and named 0.6 s late (2 passed). Needs `modal deploy`.
 - 2027-01-02 · `1b71015` · **Board: motion issues by kind** (suggested and built the same night). Each card's motion tag says what they are ("2 foot slaps · 1 mouth shut on a loud sound", three kinds at most, then "+ N more"; every kind in its tooltip), the header gives the total with its kinds. From the Scene sheet job's new `motion_kinds` (`motioncheck.compact` counts every issue by kind as `issue_kinds`); sheets made before the deploy show the total only. Core, worker (Modal, 11 passed), backend and Node tests; checked in the browser (a harness with the real Board). Needs `modal deploy` for the kinds (the Board works without it).
