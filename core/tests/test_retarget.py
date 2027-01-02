@@ -158,7 +158,7 @@ def test_no_torso_is_an_error(sk):
 # ---------- tuning before Apply ----------
 def test_default_plan_records_its_settings_and_a_preview(walk):
     _, _, plan = walk
-    assert plan["options"] == {"trim": None, "smoothing": 1.0, "foot_lock": True, "hands_off_body": True}
+    assert plan["options"] == {"trim": None, "smoothing": 1.0, "foot_lock": True, "hands_off_body": True, "toes_clear": True}
     pv = plan["preview"]
     assert set(pv["points"]) >= {"head", "neck", "hips", "L knee", "R ankle", "L wrist"}
     assert all(len(v) == plan["frames"] for v in pv["points"].values())
@@ -393,3 +393,45 @@ def test_the_body_can_be_given_as_measured_from_the_mesh(sk):
     est = rt.retarget(cap, sk, fps=30)
     assert est["report"]["body_from"] == "skeleton" and "(the body estimated from the skeleton)" in rt.summary(est)
     assert rt.retarget(cap, sk, fps=30, hands_off_body=False)["report"]["body_from"] is None
+
+
+def _scuffing(sk):
+    """A shuffle: the ankles rise only 3 mm mid-swing, so on the rig the toes drag along the floor."""
+    return rt.synthetic_capture(sk, "walk", seconds=4, fps=30, step_height=0.003)[0]
+
+
+def _ball_low_fast(plan, fps):
+    """Frames where a swinging foot's ball is within 6 mm of the floor and moving fast: motioncheck's toe drag."""
+    from dolly_core import motioncheck as mc
+    out = {}
+    for s in "LR":
+        ball = np.asarray(plan["targets"][f"{s} ball"])
+        planted = np.zeros(len(ball), bool)
+        for a, b in plan["contacts"][s]:
+            planted[a:b + 1] = True
+        out[s] = mc.drags(ball, planted, fps, mc.DEFAULTS)
+    return out
+
+
+def test_a_scuffing_toe_is_lifted_clear_of_the_floor(sk):
+    cap = _scuffing(sk)
+    off = rt.retarget(cap, sk, fps=24, toes_clear=False)
+    on = rt.retarget(cap, sk, fps=24)
+    assert all(_ball_low_fast(off, 24).values()), "the shuffle should drag without the lift"
+    assert _ball_low_fast(on, 24) == {"L": [], "R": []}
+    assert all(on["report"]["toes_lifted_frames"][s] > 0 for s in "LR") and off["report"]["toes_lifted_frames"] == {"L": 0, "R": 0}
+    assert on["options"]["toes_clear"] and off["options"]["toes_clear"] is False
+    assert "left foot and right foot lifted clear of the floor mid-swing" in rt.summary(on)
+    assert "toes not kept off the floor" in rt.summary(off)
+    for s in "LR":          # planted frames and the two next to them untouched, the lift smooth and never down
+        a, b = np.asarray(on["targets"][f"{s} foot"]), np.asarray(off["targets"][f"{s} foot"])
+        for s0, s1 in on["contacts"][s]:
+            assert np.allclose(a[max(0, s0 - 2):s1 + 3], b[max(0, s0 - 2):s1 + 3])
+        lift = a[:, 2] - b[:, 2]
+        assert lift.min() >= -1e-9 and lift.max() < 0.03 and np.abs(np.diff(lift, 2)).max() < 0.006
+    assert on["report"]["max_planted_slide_m"] == 0
+
+
+def test_a_clean_walk_isnt_lifted(walk):
+    _, _, plan = walk
+    assert plan["report"]["toes_lifted_frames"] == {"L": 0, "R": 0}

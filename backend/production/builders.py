@@ -253,7 +253,7 @@ def _shot_fps(project, shot, files):
 
 def perf_retarget(project, target, params):
     """Make keyframes: a body reference's capture -> per-frame values for the rig's controls (dolly_core.retarget), at
-    the shot's frame rate, tuned by params.options (trim, smoothing, foot_lock, hands_off_body). The rig skeleton
+    the shot's frame rate, tuned by params.options (trim, smoothing, foot_lock, hands_off_body, toes_clear). The rig skeleton
     travels with the job (workers ship code only), and the shot file with what it links, so the worker can measure the
     character's body from its mesh."""
     from dolly_core.retarget import rig_skeleton

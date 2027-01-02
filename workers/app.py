@@ -292,7 +292,7 @@ def shot_camera(job_id: str, target: str, inputs: dict, mark: dict, resolution: 
 def perf_retarget(job_id: str, capture: str, inputs: dict, fps: float, rig: dict, options: dict | None = None,
                   blend: str = "", character: str = ""):
     """Make keyframes: a body capture -> the rig controls' values per frame (keys.json). ``options``: the filmmaker's
-    tuning (trim, smoothing, foot_lock, hands_off_body; dolly_core.retarget.tuning). ``blend`` and ``character``: the
+    tuning (trim, smoothing, foot_lock, hands_off_body, toes_clear; dolly_core.retarget.tuning). ``blend`` and ``character``: the
     shot file and the character's collection, whose mesh Blender measures (CPU) to keep the hands off the body."""
     from dolly_core.config import store_from_env
     from dolly_worker.events import job

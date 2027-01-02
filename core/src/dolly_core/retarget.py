@@ -99,6 +99,10 @@ DEFAULTS = {
     "hand_clearance": 0.02,     # m: a wrist is kept this far above the body's surface (the hand's own thickness) ...
     "knuckle_clearance": 0.01,  # ... and the knuckles this far
     "hand_band": 0.03,          # m: a hand coming within this of the clearance slows into it (no stopping dead)
+    "toe_low": 0.006,           # m: a swinging foot's ball or heel that would pass lower than this above its floor ...
+    "toe_speed": 0.4,           # ... while moving faster than this (m/s) along the ground, for two frames or more
+                                #     (motioncheck's toe drag) ...
+    "toe_clearance": 0.012,     # ... is lifted to this
 }
 
 # the body as capsules for keeping the hands out of it, from the skeleton (the Blender sampler measures them from the
@@ -495,7 +499,7 @@ def _contacts(heel_h, ball_h, ankle_z, fps, o, ankle=None):
 
 
 # ---------- the whole clip ----------
-TUNING = {"trim": None, "smoothing": 1.0, "foot_lock": True, "hands_off_body": True}
+TUNING = {"trim": None, "smoothing": 1.0, "foot_lock": True, "hands_off_body": True, "toes_clear": True}
 SMOOTHING_RANGE = (0.0, 3.0)
 
 
@@ -503,7 +507,8 @@ def tuning(options: dict | None) -> dict:
     """The filmmaker's technical settings for a transfer, checked: trim [first, last] (captured frames, 1-based,
     inclusive; None = all), smoothing (a multiplier on the smoothing strength, 0 = none, 1 = the default) and
     foot_lock (planted feet stay where they land) and hands_off_body (a hand the rig's proportions would put inside its
-    torso or a thigh is kept just above it). Raises ValueError for values that can't be used."""
+    torso or a thigh is kept just above it) and toes_clear (a swinging foot the rig's proportions would scuff along the
+    floor is lifted just clear of it). Raises ValueError for values that can't be used."""
     o = dict(TUNING, **{k: v for k, v in (options or {}).items() if k in TUNING and v is not None})
     if o["trim"] is not None:
         try:
@@ -522,6 +527,7 @@ def tuning(options: dict | None) -> dict:
         raise ValueError(f"Smoothing goes from {lo:g} (none) to {hi:g} (heavy); 1 is the default.")
     o["foot_lock"] = bool(o["foot_lock"])
     o["hands_off_body"] = bool(o["hands_off_body"])
+    o["toes_clear"] = bool(o["toes_clear"])
     return o
 
 
@@ -834,6 +840,39 @@ def retarget(capture: dict, skeleton: dict, fps: float = 24.0, body: list | None
                         frot[s][i] = _slerp_m(frot[s][i], lock_r, smoother(j / w))
         tgt[s] = free_p + corr
 
+    # toes clear of the floor: where a swinging foot's ball or heel would skim the floor while moving fast along it
+    # (a toe drag, motioncheck's toe_drag), the foot is lifted just enough, the lift spread over a few frames and eased
+    # in and out, fading to nothing before the frames next to a plant
+    lifted = {s: 0 for s in SIDES}
+    if tune["toes_clear"] and legs and n > 2:
+        r = max(1, int(round(2 * fps / 24)))
+        for s in SIDES:
+            # next to a plant the foot is landing or lifting off: left as captured, and the lift fades out before it
+            dist = np.full(n, float(n))
+            for i in np.flatnonzero(planted[s]):
+                dist = np.minimum(dist, np.abs(np.arange(n) - i))
+            near = dist <= r
+            need = np.zeros(n)
+            for bone in ("Toe 1", "Foot End"):
+                sole = np.array([*rig.head[f"{s} {bone}"][:2], 0.0]) - rig.head[f"{s} Foot 1"]
+                pt = np.array([tgt[s][i] + frot[s][i] @ sole for i in range(n)])
+                floor = float(np.median(pt[planted[s], 2])) if planted[s].any() else 0.0
+                d = np.linalg.norm(np.diff(pt[:, :2], axis=0), axis=1) * fps
+                speed = np.minimum(np.r_[d[0], d], np.r_[d, d[-1]])
+                z = pt[:, 2] - floor
+                low = ~near & (speed > o["toe_speed"]) & (z < o["toe_low"])
+                for a, b in _runs(low):
+                    if b > a:                                   # two frames or more: it drags, not a graze
+                        need[a:b + 1] = np.maximum(need[a:b + 1], o["toe_clearance"] - z[a:b + 1])
+            if not need.any():
+                continue
+            spread = np.array([need[max(0, i - r):i + r + 1].max() for i in range(n)])
+            lift = np.maximum(_gauss(spread, 1.0 * fps / 24), need)
+            fade = np.clip((dist - r) / (r + 1), 0.0, 1.0)              # 0 at a plant's edge, 1 a few frames out
+            lift *= fade * fade * (3 - 2 * fade)
+            tgt[s][:, 2] += lift
+            lifted[s] = int((need > 0).sum())
+
     # the hips drop where a leg would overreach (no straight-leg pops). The limit is soft: past reach_soft of its
     # length a leg straightens ever more slowly towards reach, never reaching it, so the knee eases into its
     # straightest instead of stopping there in one frame (a hard ceiling snaps the knee angle near straight, where a
@@ -978,6 +1017,7 @@ def retarget(capture: dict, skeleton: dict, fps: float = 24.0, body: list | None
         "airborne_frames": int((~any_c).sum()), "hips_lowered_frames": clamped,
         "travel_m": round(float(np.linalg.norm(travel)), 3), "max_planted_slide_m": round(slide, 5),
         "hands_kept_off_body_frames": pushed,
+        "toes_lifted_frames": lifted,
         # what the hands were kept off: the character's mesh (measured in Blender) or the skeleton's estimate
         "body_from": ("mesh" if body else "skeleton") if tune["hands_off_body"] else None,
     }
@@ -1091,11 +1131,16 @@ def summary(plan: dict) -> str:
         out += "; " + " and ".join(f"{_SIDE[s_]} hand" for s_ in sorted(kept)) + " kept off the body (" \
             + ", ".join(f"{c_} frames" for _, c_ in sorted(kept.items())) + ")" \
             + (" (the body estimated from the skeleton)" if r.get("body_from") == "skeleton" else "")
+    toes = {s_: c_ for s_, c_ in (r.get("toes_lifted_frames") or {}).items() if c_}
+    if toes:
+        out += "; " + " and ".join(f"{_SIDE[s_]} foot" for s_ in sorted(toes)) + " lifted clear of the floor mid-swing (" \
+            + ", ".join(f"{c_} frames" for _, c_ in sorted(toes.items())) + ")"
     t = plan.get("options") or {}
     tuned = ([f"captured frames {t['trim'][0]}–{t['trim'][1]}"] if t.get("trim") else []) \
         + ([f"smoothing ×{t['smoothing']:g}"] if t.get("smoothing", 1.0) != 1.0 else []) \
         + (["feet not locked"] if t.get("foot_lock") is False else []) \
-        + (["hands not kept off the body"] if t.get("hands_off_body") is False else [])
+        + (["hands not kept off the body"] if t.get("hands_off_body") is False else []) \
+        + (["toes not kept off the floor"] if t.get("toes_clear") is False else [])
     if tuned:
         out += "; tuned: " + ", ".join(tuned)
     return out
@@ -1104,7 +1149,7 @@ def summary(plan: dict) -> str:
 # ---------- synthetic captures (tests and checks) ----------
 def synthetic_capture(skeleton: dict, kind: str = "walk", seconds: float = 4.0, fps: float = 30.0, noise: float = 0.0,
                       scale: dict | None = None, seed: int = 0, hide: dict | None = None,
-                      heel_strike: bool = True) -> tuple[dict, dict]:
+                      heel_strike: bool = True, step_height: float = 0.09) -> tuple[dict, dict]:
     """A capture.json made by forward kinematics from known motion on this skeleton, and the truth it came from
     (armature space, per captured frame: ankles, wrists, hips, planted flags (the foot flat on the ground) and swing
     flags (off the ground; between the two, the foot rolls: onto the flat from the heel as it lands, the toes up, and
@@ -1112,6 +1157,7 @@ def synthetic_capture(skeleton: dict, kind: str = "walk", seconds: float = 4.0, 
 
     kind: "tpose" (the rest pose, still) or "walk" (forward along -Y, planted feet, arm swing, a little head turn).
     scale: the performer's proportions relative to the rig {"leg", "arm", "torso", "all"} (directions are kept).
+    step_height: how high (m) the ankle rises mid-swing (a shuffle when it's a centimetre or less).
     hide: {landmark: (first, last)} frames reported with low visibility (and garbage positions).
     heel_strike: the walk lands on the heel, toes up 12°, flat after 12% of the stance (False: lands flat)."""
     rig = _Rig(skeleton)
@@ -1123,7 +1169,7 @@ def synthetic_capture(skeleton: dict, kind: str = "walk", seconds: float = 4.0, 
                          "knee": {s: [] for s in SIDES}, "hip": {s: [] for s in SIDES},
                          "planted": {s: [] for s in SIDES}, "swing": {s: [] for s in SIDES}, "fps": fps}
     R = rig.rest
-    T, stance, v, step_h = 1.1, 0.62, 0.7, 0.09
+    T, stance, v, step_h = 1.1, 0.62, 0.7, step_height
     heel_off, roll = 0.6, math.radians(28)         # the heel lifts after 60% of the stance, the foot rolls to 28°
     # heel strike: the foot lands on its heel with the toes up and lowers them flat over the first part of the stance
     # (heel_strike=False lands flat-footed, as some captures do)

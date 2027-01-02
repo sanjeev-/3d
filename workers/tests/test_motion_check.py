@@ -203,6 +203,22 @@ def test_a_hand_on_the_belly_is_kept_out_of_the_rigs_body(tmp_path, hands_off_bo
 
 
 @staged
+@pytest.mark.parametrize("toes_clear", [True, False], ids=["kept off the floor", "not kept off"])
+def test_a_shuffle_keyed_onto_the_rig_is_lifted_off_the_floor(tmp_path, toes_clear):
+    """A performer who shuffles (the ankles rise 3 mm mid-swing): keyed as captured, the rig's toes drag along the
+    floor (the motion check names it); kept off the floor, they clear it, and the planted feet still don't slide."""
+    cap = rt.synthetic_capture(rt.rig_skeleton(), "walk", seconds=4, fps=24, step_height=0.003)[0]
+    plan, r = _keyed_walk(tmp_path, hold_object=True, cap=cap, toes_clear=toes_clear)
+    drags = [i for i in r["issues"] if i["kind"] == "toe_drag"]
+    if toes_clear:
+        assert min(plan["report"]["toes_lifted_frames"].values()) > 0
+        assert not drags and all(f["drags"] == [] for f in r["feet"].values()), r["issues"]
+        assert all(f["max_slide_mm"] <= 10 for f in r["feet"].values())
+    else:
+        assert drags and {i["joint"] for i in drags} <= {"L foot", "R foot"}, r["issues"]
+
+
+@staged
 def test_the_rigs_body_is_measured_at_rest_in_armature_space(tmp_path):
     """The base male's torso and thighs, for the retarget: in its armature space (the skeleton's units), slimmer than
     the skeleton's estimate; and Viktor's, linked into sh010, by his collection."""

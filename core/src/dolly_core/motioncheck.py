@@ -294,10 +294,13 @@ def slaps(point: np.ndarray, fps: float, o: dict) -> list[dict]:
 
 def drags(point: np.ndarray, planted: np.ndarray, fps: float, o: dict) -> list[list[int]]:
     """Runs of frames (clip indices, inclusive) where a foot point skims the floor while it swings: within ``drag_m``
-    of its floor, moving faster than ``drag_speed`` along the ground, outside the foot's plants (a planted point
-    that moves is a slide), for ``drag_frames`` or more."""
+    of its floor, moving faster than ``drag_speed`` along the ground, outside the foot's plants and the two frames
+    (at 24 fps) either side of them (a planted point that moves is a slide; next to a plant it's landing or lifting
+    off), for ``drag_frames`` or more."""
     if len(point) < 2:
         return []
+    near = max(1, int(round(2 * fps / 24)))
+    planted = np.array([planted[max(0, i - near):i + near + 1].any() for i in range(len(planted))])
     z = point[:, 2] - float(np.percentile(point[:, 2], 5))
     d = np.linalg.norm(np.diff(point[:, :2], axis=0), axis=1) * fps
     speed = np.minimum(np.r_[d[0], d], np.r_[d, d[-1]])       # moving into and out of the frame

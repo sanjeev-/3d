@@ -89,7 +89,7 @@ def run_capture(*, reporter, store, video: str, inputs: dict, models: str) -> di
 def run_retarget(*, reporter, store, capture: str, inputs: dict, fps: float, rig: dict, options: dict | None = None,
                  blend: str = "", character: str = "") -> dict:
     """Make keyframes: the capture's landmarks -> the rig controls' values per frame (dolly_core.retarget), stored as
-    a blob (keys.json), tuned by ``options`` (trim, smoothing, foot_lock, hands_off_body). ``blend`` (with the files it
+    a blob (keys.json), tuned by ``options`` (trim, smoothing, foot_lock, hands_off_body, toes_clear). ``blend`` (with the files it
     links in ``inputs``) and ``character`` (its CHAR collection): where the character's mesh is, so the hands are kept
     off its real body (measured at the rest pose) rather than the skeleton's estimate. Nothing touches the shot until
     those keys are applied (run_apply kind="body")."""

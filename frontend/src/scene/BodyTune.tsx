@@ -28,6 +28,8 @@ export function TuneControls({ t, set, frames, disabled }: { t: Tuning; set: (t:
         onChange={(e) => set({ ...t, foot_lock: e.target.checked })} />Lock planted feet where they land</label>
       <label className="body-tune-check"><input type="checkbox" checked={t.hands_off_body !== false} disabled={disabled}
         onChange={(e) => set({ ...t, hands_off_body: e.target.checked })} />Keep the hands off the body</label>
+      <label className="body-tune-check"><input type="checkbox" checked={t.toes_clear !== false} disabled={disabled}
+        onChange={(e) => set({ ...t, toes_clear: e.target.checked })} />Keep the swinging feet off the floor</label>
     </div>
   );
 }
