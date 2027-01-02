@@ -71,7 +71,20 @@ export function dialogueLine(c: DialogueCounts): { text: string; off: boolean } 
 }
 
 /** A take's lip sync, from its last application (backend production.dialogue._lip_sync). */
-export type LipSync = { state: "none" | "applying" | "pending" | "approved" | "rejected" | "conflict"; start_frame: number | null };
+export type LipSync = { state: "none" | "applying" | "pending" | "approved" | "rejected" | "conflict"; start_frame: number | null;
+  /** How its mouth reads against the take's voice (dolly_core.lipcheck), when that lip sync was checked. */
+  voice?: LipVoice };
+export type LipVoice = { ok: boolean; from: "audio" | "words"; issues: number; first: string; skipped?: string | null };
+
+/** "In sync with the voice" / "Mouth shut on a loud sound, frames 1030–1040 (0.46 s)" / "… and 2 more"; ``off``: the
+ *  mouth doesn't follow the voice somewhere. Null when it wasn't checked or couldn't be judged. */
+export function lipVoiceLine(v: LipVoice | undefined): { text: string; off: boolean } | null {
+  if (!v || v.skipped) return null;
+  const against = v.from === "words" ? " (against the words; no audio)" : "";
+  if (v.ok) return { text: `In sync with the voice${against}`, off: false };
+  const more = v.issues > 1 ? ` and ${v.issues - 1} more` : "";
+  return { text: `${v.first.charAt(0).toUpperCase()}${v.first.slice(1)}${more}${against}`, off: true };
+}
 export const LIP_SYNC_TODO: LipSync["state"][] = ["none", "rejected", "conflict"];
 
 /** The takes "Lip sync N takes" would start: transcribed, with no lip sync approved or on its way. */

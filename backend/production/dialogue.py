@@ -222,15 +222,17 @@ LIP_SYNC_TODO = ("none", "rejected", "conflict")       # a take with nothing app
 def _lip_sync(project, takes: list[dict]) -> None:
     """Each take's lip sync (``take["lip_sync"]``, replacing its ``applied`` list): {"state": "none" | "applying" (a
     perf.apply job queued or running) | "pending" (applied, its change waiting for you) | "approved" | "rejected" |
-    "conflict", "start_frame": where it was last applied}, from its last application. One query for the changes, one
+    "conflict", "start_frame": where it was last applied, "voice": how its mouth reads against the take's voice, when
+    that application was checked ({"ok", "from", "issues", "first", "skipped"})}, from its last application. One query for the changes, one
     for the jobs, whatever the number of takes."""
     from changes.models import ChangesetItem
     from jobs.models import Job
     if not takes:
         return
     jobs = [a["job"] for t in takes for a in t["applied"] if a.get("job")]
-    states = {ci.changeset.job_id: ci.state for ci in
-              ChangesetItem.objects.filter(changeset__job_id__in=jobs).select_related("changeset")} if jobs else {}
+    items = {ci.changeset.job_id: ci for ci in
+             ChangesetItem.objects.filter(changeset__job_id__in=jobs).select_related("changeset")} if jobs else {}
+    states = {j: ci.state for j, ci in items.items()}
     running = {((j.params or {}).get("shot"), (j.params or {}).get("item")) for j in
                Job.objects.filter(project=project, type="perf.apply").exclude(status__in=list(Job.FINISHED))}
     for t in takes:
@@ -238,6 +240,12 @@ def _lip_sync(project, takes: list[dict]) -> None:
         a = last[0]
         state = "applying" if (t["shot"], t["item"]) in running else (states.get(a["job"], "pending") if a else "none")
         t["lip_sync"] = {"state": state, "start_frame": a.get("start_frame") if a else None}
+        voice = (((items[a["job"]].checks or {}).get("lipsync") or {}).get("voice")
+                 if a and a.get("job") in items and state != "applying" else None)
+        if voice:                                  # how its mouth reads against the take's voice (dolly_core.lipcheck)
+            issues = voice.get("issues") or []
+            t["lip_sync"]["voice"] = {"ok": bool(voice.get("ok")), "from": voice.get("from", "audio"), "issues": len(issues),
+                                      "first": issues[0]["text"] if issues else "", "skipped": voice.get("skipped")}
 
 
 def dialogue_since(project, start, end) -> list[dict]:

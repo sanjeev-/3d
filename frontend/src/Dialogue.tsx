@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "./api";
-import { LIP_SYNC_TODO, lipSyncAllText, lipSyncLine, recorded, recordingSheet, toLipSync, type LipSync } from "./recording";
+import { LIP_SYNC_TODO, lipSyncAllText, lipSyncLine, recorded, recordingSheet, toLipSync, lipVoiceLine, type LipSync } from "./recording";
 import { okToSpend, useBudget } from "./budget";
 import { StartProposal, TakeFit, type PerfItem } from "./scene/Performance";
 
@@ -144,6 +144,11 @@ function Takes({ slug, item, takes, each }: { slug: string; item: string; takes:
               <span className={`dot${l.todo ? "" : t.lip_sync.state === "approved" ? " ink" : " pencil"}`} aria-hidden />{l.text}
               {l.todo && (t.transcribed ?? true) && <>{" · "}<Link to={`../../scenes/${t.shot}`} relative="path">Lip sync it in {t.shot}</Link></>}
               {t.lip_sync.state === "pending" && <>{" · "}<Link to={`../../scenes/${t.shot}`} relative="path">Decide in {t.shot}</Link></>}</p>;
+          })()}
+          {(() => {
+            const v = lipVoiceLine(t.lip_sync?.voice);
+            return v && <p className={`dialogue-lipsync${v.off ? " todo" : ""}`} title="The keyed jaw against the take's loudness: report only">
+              <span className={`dot${v.off ? "" : " hollow"}`} aria-hidden />{v.text}</p>;
           })()}
           {t.start_proposal && <StartProposal slug={slug} shot={t.shot} i={{ id: t.item }} p={t.start_proposal} refresh={[["dialogue", slug, item]]} />}
           {t.reapply && <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>

@@ -1,7 +1,7 @@
 // The recording sheet (src/recording.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dialogueLine, dialogueSinceLine, lipSyncAllText, lipSyncLine, recordingSheet, toLipSync, voiceLine, type SheetLine } from "../src/recording.ts";
+import { dialogueLine, dialogueSinceLine, lipSyncAllText, lipSyncLine, recordingSheet, toLipSync, voiceLine, lipVoiceLine, type SheetLine } from "../src/recording.ts";
 
 const line = (o: Partial<SheetLine>): SheetLine => ({ scene_number: 1, heading: "INT. LOUNGE - NIGHT", element: 0, cue: "VIKTOR",
   extension: "", parenthetical: "", text: "", before: null, shot: null, takes: [], ...o });
@@ -106,4 +106,13 @@ test("lip sync every take that has none: which takes, and what it says before it
     "Lip sync 3 takes at their start frames? On Modal, about $0.04 in all ($0.01 each, from recent lip syncs). Each comes back as a change to its shot for you to approve; nothing is applied until you do.");
   assert.equal(lipSyncAllText(1, null),
     "Lip sync 1 take at its start frame? On Modal (CPU), a few cents each. Each comes back as a change to its shot for you to approve; nothing is applied until you do.");
+});
+
+test("a take's lip sync against its voice reads in one line", () => {
+  assert.equal(lipVoiceLine(undefined), null);
+  assert.deepEqual(lipVoiceLine({ ok: true, from: "audio", issues: 0, first: "" }), { text: "In sync with the voice", off: false });
+  assert.deepEqual(lipVoiceLine({ ok: false, from: "audio", issues: 3, first: "mouth shut on a loud sound, frames 1030–1040 (0.46 s)" }),
+                   { text: "Mouth shut on a loud sound, frames 1030–1040 (0.46 s) and 2 more", off: true });
+  assert.equal(lipVoiceLine({ ok: true, from: "words", issues: 0, first: "" })!.text, "In sync with the voice (against the words; no audio)");
+  assert.equal(lipVoiceLine({ ok: true, from: "audio", issues: 0, first: "", skipped: "too little range" }), null);
 });

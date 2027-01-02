@@ -313,6 +313,15 @@ def test_each_takes_lip_sync_on_the_dialogue_panel_and_the_list(setup, store):
                    "t5": {"state": "applying", "start_frame": 1010}}
     v = next(i for i in c.get("/api/projects/poc/characters/").json()["items"] if i["slug"] == "viktor")
     assert v["dialogue"]["takes"] == 5 and v["dialogue"]["no_lip_sync"] == 2           # none and rejected
+    # a lip sync checked against the take's voice says how it reads
+    shut = {"kind": "mouth_shut_loud", "text": "mouth shut on a loud sound, frames 1030–1040 (0.46 s)"}
+    ChangesetItem.objects.filter(changeset__job_id=takes["pending"]["applied"][0]["job"]).update(
+        checks={"lipsync": {"voice": {"from": "audio", "ok": False, "issues": [shut], "summary": shut["text"]}}})
+    ChangesetItem.objects.filter(changeset__job_id=approved["job"]).update(
+        checks={"lipsync": {"voice": {"from": "words", "ok": True, "issues": [], "summary": "in sync"}}})
+    got = {t["item"]: t["lip_sync"] for t in c.get("/api/projects/poc/characters/viktor/dialogue/").json()["takes"]}
+    assert got["t4"]["voice"] == {"ok": False, "from": "audio", "issues": 1, "first": shut["text"], "skipped": None}
+    assert got["t2"]["voice"]["ok"] and "voice" not in got["t5"] and "voice" not in got["t1"]   # t5 is being redone
 
 
 def test_lip_sync_every_take_that_has_none(setup, spawned, store):
