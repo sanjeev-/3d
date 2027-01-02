@@ -68,7 +68,8 @@ def versions(project, target: str) -> dict:
 
     "latest" is the best-reviewed proposal that still applies to the file now (highest lowest score, then highest mean;
     the newest breaks ties), so a run of fix rounds shows its best round, not its last. With no reviewed proposal it's
-    the newest one that applies, else the newest. "picked" says which: "best", "newest"."""
+    the newest one that applies. "picked" says which: "best", "newest". Proposals made from an older file can't be
+    applied, so they're never offered; "out_of_date" counts them."""
     path = blend_of(target)
     project.refresh_from_db(fields=["head_revision"])
     files = files_at(project) if project.head_revision else {}
@@ -82,8 +83,8 @@ def versions(project, target: str) -> dict:
     items = list(ChangesetItem.objects.filter(changeset__project=project, path=path, state=ChangesetItem.State.PENDING)
                  .select_related("changeset", "changeset__job").order_by("-id"))
     latest = None
-    if items:
-        applies = [i for i in items if not current or i.old_hash == current] or items
+    applies = [i for i in items if not current or i.old_hash == current]   # made from an older file: can't apply
+    if applies:
         reviewed = [(i, _review_of(target, project, i.new_hash, i)) for i in applies]
         reviewed = [(i, r) for i, r in reviewed if r and (r.ai or {}).get("scores")]
         rank = lambda ir: (min(ir[1].ai["scores"].values()), sum(ir[1].ai["scores"].values()) / len(ir[1].ai["scores"]), ir[0].id)
@@ -95,7 +96,7 @@ def versions(project, target: str) -> dict:
                   "summary": it.summary or it.changeset.summary, "upgrade": up, "stale": bool(current) and it.old_hash != current,
                   "preview_after": it.preview_after, "motion_after": it.motion_after, "motion_tests": it.motion_tests,
                   "review": _brief(_review_of(target, project, it.new_hash, it)), "picked": picked}
-    return {"approved": approved, "latest": latest, "pending": len(items)}
+    return {"approved": approved, "latest": latest, "pending": len(applies), "out_of_date": len(items) - len(applies)}
 
 
 def _already(project, target: str, upgrade) -> bool:
