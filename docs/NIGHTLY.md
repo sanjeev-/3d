@@ -33,15 +33,7 @@ this way is invisible to the owner.
    and show the Latest version there. Verify: backend tests for the refresh over a character, and on Modal
    `run_contact_ease` on Viktor (`characters/viktor`): his walk's strikes and slaps found (or "nothing to ease", said
    plainly), no knee pops or slaps after, feet ≤ 10 mm, side renders of a strike looked at.
-2. **A shot's motion check judges each character's mouth against its dialogue.** *(Suggested 2027-01-02; needs Modal.)*
-   VISION.md's voices ("lip sync that looks natural"), gap 3. Tonight the motion check's face section judges the jaw
-   against a voice, but only for the talk test; in a shot (`workers/dolly_worker/scene.py::motion_by_character`, run by
-   `derive.scene`) nothing passes one. From the shot's `performance.json` (each lip-synced audio item's character and
-   start frame) and its audio (make sure the builder's inputs carry it), give each character its voice, so the Scene
-   sheet's motion lists "mouth shut on a loud sound, frames …". Verify: core/worker tests; on Modal, sh010 with Viktor's
-   real take: the check runs against the audio and its result is reported (issues or clean), with a synthetic take
-   shifted 0.6 s named.
-3. **Body capture: keep the swinging foot off the floor.** *(Suggested 2027-01-02; needs Modal.)* VISION.md's
+2. **Body capture: keep the swinging foot off the floor.** *(Suggested 2027-01-02; needs Modal.)* VISION.md's
    realism bar and "body mocap must become keyframes on the rig", gap 1. Tonight the motion check names a toe that
    drags along the floor mid-swing (`toe_drag`: the ball within 6 mm while moving faster than 0.4 m/s, outside its
    plants). A capture retargeted onto a rig with other proportions can scuff like that. In the body-capture plan
@@ -49,6 +41,13 @@ this way is invisible to the owner.
    clear the floor, eased in and out, with a Tune-before-Apply switch (default on) and its count in the plan's report.
    Verify: core test (a synthetic capture that scuffs is cleared, a clean one unchanged); on Modal, a capture keyed
    onto the base male with a dragging toe is named without it and clear with it, feet still planted ≤ 10 mm.
+3. **Lip sync: open the jaw where the voice is loud and the mouth shut.** *(Suggested 2027-01-02; needs Modal.)*
+   VISION.md's voices ("lip sync that looks natural"), gap 3. Tonight the lip sync card and the shot's motion check name
+   "mouth shut on a loud sound, frames …" but nothing offers a fix. On such a stretch, propose a correction on the lip
+   sync's own keys: the jaw opened in proportion to the loudness (no wider than the take's own widest), eased in and out,
+   the lips' closures on M/B/P kept; a change to approve like any other, the card showing the check before and after.
+   Verify: core test (a mimed-shut loud word opens, a clean take is left alone); on Modal, sh010 with a synthetic take
+   whose middle word was keyed shut: named before, clean after, the closures still closed.
 
 ## Not overnight (needs the Mac or a decision)
 
@@ -67,6 +66,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2027-01-02 · `b771346` · **A shot's motion check judges each character's mouth against its dialogue** (suggested and built the same night). `derive.scene` and `scene.apply_edits` get the shot's approved lip-synced takes (`production.builders.shot_voices`: audio items in `performance.json` whose last lip sync was approved, at the frame it was applied); each character's takes are combined into one voice, so the Scene sheet's motion lists "mouth shut on a loud sound, frames …". Only a take's own span is judged now (before or after it nothing is known; this also applies to the lip sync card and the talk test). Core and backend tests; Modal: sh010 with a synthetic take lip synced onto Viktor is clean in sync and named 0.6 s late, and not judged without a voice (8 passed with the talk tests). Needs `modal deploy` **before** restarting the backend (`derive_scene` and `apply_scene` take a new `voices` argument, passed only when a shot has an approved lip sync).
 - 2027-01-02 · `f75537d` · **Motion check: toe drags** (added and built the same night; VISION.md's realism bar, for body captures). A swinging foot's ball within 6 mm of its floor while moving faster than 0.4 m/s along the ground, outside its plants, for two frames or more, is a `toe_drag` issue ("left toe drags along the floor, frames 41–43"); 6 mm because real gait's lowest toe clearance is about 1.5 cm. Core tests (a scuffing swing named, clean swings at two speeds not); the base male's walk clears by ≥ 46 mm; the whole worker suite on Modal passes (84). Needs `modal deploy`.
 - 2027-01-02 · `deccab5` · **Board: lip syncs off the voice** (added and built the same night). Each shot card's dialogue tag says how many recorded lines have a lip sync (approved or waiting) whose mouth doesn't follow the take's voice ("· 1 off the voice"), the header totals them and Needs you lists "1 lip sync off the voice" (`dialogue_by_shot` → `off_voice`, `counts.lines_off_voice`). Backend and Node tests; checked in the browser (a harness with the real Board). No deploy needed (restart the backend).
 - 2027-01-02 · `5ffba50` · **Foot slaps: named, and the forefoot lowered into its landing** (added and built the same night; VISION.md's realism bar). Measured on the base walk: after each heel strike the forefoot drops 19 then 26 mm a frame and stops dead (frames 4, 22, 40, 58, 76, 94). The motion check now names it (`foot_slap`: the ball still dropping ≥ 0.3 m/s into the frame it stops, at ≥ 70% of its fastest drop), wherever the check shows. The `contact_ease` upgrade (new version, so the refresh proposes it) also lowers each slapping forefoot from the heel strike before it. Modal, base male: no slaps or knee pops after; the forefoot's last-frame drop 26 → 11 mm; the knee's little wobble after contact gone too (−5, −2, +1.5 → −3.6, −0.8, −1.1); feet ≤ 5 mm; side renders of frames 19–23 checked; the whole worker suite passes (84), so the turn and talk tests don't slap. Needs `modal deploy`.
