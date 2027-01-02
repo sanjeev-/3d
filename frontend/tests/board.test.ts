@@ -1,7 +1,7 @@
 // The review board's per-shot rollups (src/board.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boardCharacters, continuityByShot, continuityLabel, continuitySinceLine, dialogueTag, forCharacter, inShot, needsYou,
+import { motionKindsTag, boardCharacters, continuityByShot, continuityLabel, continuitySinceLine, dialogueTag, forCharacter, inShot, needsYou,
          newContinuityLabel, type ContinuityIssue } from "../src/board.ts";
 
 const issue = (severity: "warning" | "note", shots: string[], kind: ContinuityIssue["kind"] = "position"): ContinuityIssue =>
@@ -116,4 +116,15 @@ test("lip syncs off the voice show on the card and in Needs you", () => {
   assert.deepEqual(needsYou({ ...shot, dialogue: d }), ["1 lip sync off the voice"]);
   assert.deepEqual(needsYou({ ...shot, dialogue: { ...d, off_voice: 2 } }), ["2 lip syncs off the voice"]);
   assert.deepEqual(needsYou({ ...shot, has_file: false, approved: true, dialogue: d }), []);
+});
+
+test("a shot's motion issues read by kind on its card", () => {
+  assert.deepEqual(motionKindsTag(3, null), { text: "3 motion issues", all: "3 motion issues" });
+  assert.deepEqual(motionKindsTag(0, {}), { text: "", all: "" });
+  assert.deepEqual(motionKindsTag(3, { foot_slap: 2, mouth_shut_loud: 1 }),
+                   { text: "2 foot slaps · 1 mouth shut on a loud sound", all: "2 foot slaps, 1 mouth shut on a loud sound" });
+  const many = motionKindsTag(7, { foot_slap: 2, toe_drag: 1, joint_pop: 1, stiff_joint: 3 });
+  assert.equal(many.text, "3 stiff joints · 2 foot slaps · 1 joint pop · + 1 more");
+  assert.equal(many.all, "3 stiff joints, 2 foot slaps, 1 joint pop, 1 toe drag");
+  assert.deepEqual(motionKindsTag(5, { foot_slap: 2 }), { text: "2 foot slaps · + 3 more", all: "2 foot slaps, 3 others" });   // older sheets
 });

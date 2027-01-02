@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { blobUrl, api } from "../api";
 import { TakeCircle } from "../doodles";
 import { useJobStream } from "../useJobStream";
-import { boardCharacters, continuityByShot, continuityLabel, dialogueTag, forCharacter, inShot, needsYou, newContinuityLabel, type ContinuityIssue, type ShotContinuity, type ShotDialogue } from "../board";
+import { boardCharacters, continuityByShot, continuityLabel, dialogueTag, forCharacter, inShot, needsYou, motionKindsTag, newContinuityLabel, type ContinuityIssue, type ShotContinuity, type ShotDialogue } from "../board";
 
 type Status = "no_file" | "needs_review" | "ready" | "rendered";
 type BoardShot = {
@@ -11,13 +11,14 @@ type BoardShot = {
   approved: boolean; has_file: boolean; script_changed: boolean; thumb: string | null; rendering: boolean; pending: number; status: Status;
   notes_open: number; signed_off: { by: string | null; at: string } | null;
   motion_issues: number | null;      // the motion check of the shot's characters (null: not measured yet)
+  motion_kinds?: Record<string, number> | null;   // the same by kind (null: a sheet from before the kinds)
   dialogue?: ShotDialogue | null;    // its lines and how many have a recorded take (null: no dialogue)
   render: { id: number; quality: "preview" | "final"; poster: string | null; mp4: string | null; stale: boolean; created: string } | null;
 };
 type Issue = ContinuityIssue;
 type Continuity = { scenes: { id: string; issues: Issue[]; unchecked: { shot: string; why: string }[] }[]; issues: number; new?: number; new_warnings?: number };
 type BoardData = { script_imported: boolean; scenes: { id: string; order: number; heading: string; shots: number }[]; shots: BoardShot[];
-  counts: Record<Status, number> & { notes_open?: number; signed_off?: number; motion_issues?: number; lines?: number; lines_recorded?: number; lines_lip_synced?: number; lines_off_voice?: number } };
+  counts: Record<Status, number> & { notes_open?: number; signed_off?: number; motion_issues?: number; motion_kinds?: Record<string, number>; lines?: number; lines_recorded?: number; lines_lip_synced?: number; lines_off_voice?: number } };
 type Filter = Status | "all" | "needs_you";
 const STATUS: [Filter, string][] = [["all", "All"], ["needs_you", "Needs you"], ["needs_review", "Needs review"], ["ready", "Ready to render"], ["rendered", "Rendered"], ["no_file", "No file"]];
 const LABEL: Record<Status, string> = { no_file: "No file", needs_review: "Needs review", ready: "Ready", rendered: "Rendered" };
@@ -55,7 +56,7 @@ export default function Board() {
       <div className="section-head">
         <h2>Review board</h2>
         <span className="mono">{d.shots.length} shots · {d.counts.rendered} rendered · {d.counts.needs_review} need review
-          {d.counts.signed_off ? ` · ${d.counts.signed_off} approved` : ""}{d.counts.lines ? ` · ${d.counts.lines_recorded ?? 0} of ${d.counts.lines} lines recorded` : ""}{d.counts.lines_recorded ? ` · ${d.counts.lines_lip_synced ?? 0} lip synced` : ""}{d.counts.lines_off_voice ? ` · ${d.counts.lines_off_voice} off the voice` : ""}{d.counts.notes_open ? ` · ${d.counts.notes_open} open note${d.counts.notes_open === 1 ? "" : "s"}` : ""}
+          {d.counts.signed_off ? ` · ${d.counts.signed_off} approved` : ""}{d.counts.lines ? ` · ${d.counts.lines_recorded ?? 0} of ${d.counts.lines} lines recorded` : ""}{d.counts.lines_recorded ? ` · ${d.counts.lines_lip_synced ?? 0} lip synced` : ""}{d.counts.lines_off_voice ? ` · ${d.counts.lines_off_voice} off the voice` : ""}{d.counts.notes_open ? ` · ${d.counts.notes_open} open note${d.counts.notes_open === 1 ? "" : "s"}` : ""}{d.counts.motion_issues ? ` · ${d.counts.motion_issues} motion issue${d.counts.motion_issues === 1 ? "" : "s"}${Object.keys(d.counts.motion_kinds ?? {}).length ? ` (${motionKindsTag(d.counts.motion_issues, d.counts.motion_kinds).all})` : ""}` : ""}
           {cont.data ? ` · ${cont.data.issues} continuity note${cont.data.issues === 1 ? "" : "s"}` : ""}
           {cont.data?.new_warnings ? ` (${cont.data.new_warnings} new warning${cont.data.new_warnings === 1 ? "" : "s"} since yesterday)` : ""}</span>
       </div>
@@ -116,8 +117,11 @@ function ShotCard({ slug, s, c, needs }: { slug: string; s: BoardShot; c?: ShotC
       {(s.signed_off || s.notes_open > 0 || !!s.motion_issues || !!fresh.text || !!cl || !!dl.text) && <span className="board-flags">
         {s.signed_off && <span className="issue-tag still" title={`Approved by ${s.signed_off.by ?? "someone"}, ${new Date(s.signed_off.at).toLocaleString()}`}>approved</span>}
         {s.notes_open > 0 && <span className="issue-tag">{s.notes_open} open note{s.notes_open === 1 ? "" : "s"}</span>}
-        {!!s.motion_issues && <span className="issue-tag" title="Motion check of the shot's characters (foot slide, pops, flipped knees, a dead stare): marked on their timeline lanes">
-          {s.motion_issues} motion issue{s.motion_issues === 1 ? "" : "s"}</span>}
+        {!!s.motion_issues && (() => {
+          const m = motionKindsTag(s.motion_issues, s.motion_kinds);
+          return <span className="issue-tag" title={`Motion check of the shot's characters: ${m.all}. Marked on their timeline lanes in the shot.`}>
+            {m.text}</span>;
+        })()}
         {dl.text && <span className={`issue-tag${dl.done ? " still" : ""}`} title="Lines in the shot with a recorded take (the character's Dialogue panel has each line)">
           {dl.text}</span>}
         {fresh.text && <span className="issue-tag fresh" title={fresh.title}><span className="dot" aria-label="new warning" />{fresh.text}</span>}

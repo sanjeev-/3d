@@ -554,6 +554,10 @@ def compact(res: dict, limit: int = 8) -> dict:
                                     "ok", "summary", "skipped")}
     keep["issues"] = res.get("issues", [])[:limit]
     keep["issue_count"] = len(res.get("issues", []))
+    kinds: dict[str, int] = {}
+    for i in res.get("issues", []):
+        kinds[i["kind"]] = kinds.get(i["kind"], 0) + 1
+    keep["issue_kinds"] = kinds                  # all of them by kind, though only the top issues are kept
     return keep
 
 

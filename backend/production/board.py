@@ -33,8 +33,12 @@ def board(p) -> dict:
     sources = {sh.slug: scene_source(scene_inputs(files, sh.slug)) for sh in shots if file_of(sh.slug) in files}
     thumbs = {d.source_hash: d.blob for d in DerivedFile.objects.filter(project=p, kind="thumb", source_hash__in=list(sources.values()))}
     # the motion check of each shot's characters, measured when its Scene sheet was made (the job's result)
+    sheets = list(DerivedFile.objects.filter(project=p, kind="sheet", source_hash__in=list(sources.values())).select_related("job"))
     motion = {d.source_hash: sum((d.job.result or {}).get("motion_issues", {}).values()) if d.job and "motion_issues" in (d.job.result or {}) else None
-              for d in DerivedFile.objects.filter(project=p, kind="sheet", source_hash__in=list(sources.values())).select_related("job")}
+              for d in sheets}
+    # and by kind (foot slides, slaps, toe drags, the mouth against the voice...), from sheets made since the workers
+    # report them (older ones give the total only)
+    kinds = {d.source_hash: (d.job.result or {}).get("motion_kinds") for d in sheets if d.job}
     pending: dict[str, int] = {}
     for it in ChangesetItem.objects.filter(changeset__project=p, state="pending", changeset__target__startswith="scenes/").select_related("changeset"):
         pending[it.changeset.target] = pending.get(it.changeset.target, 0) + 1
@@ -76,6 +80,7 @@ def board(p) -> dict:
                 "pending": n, "status": _status(has_file, n, render),
                 "notes_open": notes.get(sh.slug, 0),
                 "motion_issues": motion.get(src) if src else None,
+                "motion_kinds": (kinds.get(src) or None) if src else None,
                 # its lines in the script, how many have a recorded take and how many of those are lip synced or
                 # still to lip sync (None: the shot has no dialogue)
                 "dialogue": {"lines": lines, "by_character": spoken.get(sh.slug, {}),
@@ -88,6 +93,11 @@ def board(p) -> dict:
     counts["notes_open"] = sum(r["notes_open"] for r in rows)
     counts["signed_off"] = sum(1 for r in rows if r["signed_off"])
     counts["motion_issues"] = sum(r["motion_issues"] or 0 for r in rows)
+    by_kind: dict[str, int] = {}
+    for r in rows:
+        for k, n in (r["motion_kinds"] or {}).items():
+            by_kind[k] = by_kind.get(k, 0) + n
+    counts["motion_kinds"] = by_kind
     counts["lines"] = sum(r["dialogue"]["lines"] for r in rows if r["dialogue"])
     counts["lines_recorded"] = sum(r["dialogue"]["recorded"] for r in rows if r["dialogue"])
     counts["lines_lip_synced"] = sum(r["dialogue"]["lip_synced"] for r in rows if r["dialogue"])

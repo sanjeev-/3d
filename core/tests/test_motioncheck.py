@@ -422,3 +422,17 @@ def test_a_clean_swing_clears_the_floor():
     for speed in (1.0, 1.4):
         r = mc.check(walk(speed=speed))
         assert all(f["drags"] == [] for f in r["feet"].values()), r["issues"]
+
+
+def test_compact_counts_every_issue_by_kind():
+    s = walk()
+    J = s["joints"]
+    toe = np.asarray(J["L toe"])
+    swing = np.flatnonzero(np.asarray(J["L ankle"])[:, 2] > 0.081)
+    mid = swing[(swing > 30) & (swing < 50)]
+    toe[mid[1:-1], 2] = toe[:, 2].min() + 0.003
+    J["L toe"] = toe.tolist()
+    r = mc.check(s)
+    c = mc.compact(r, limit=1)
+    assert len(c["issues"]) == 1 and c["issue_count"] == len(r["issues"]) == sum(c["issue_kinds"].values())
+    assert c["issue_kinds"].get("toe_drag") == 1

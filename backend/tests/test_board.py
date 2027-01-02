@@ -49,6 +49,13 @@ def test_board_lists_every_shot_with_status_and_renders(scene1, store):
     DerivedFile.objects.update_or_create(project=p, source_hash=src, kind="sheet", defaults={"blob": "s", "job": job})
     b = c.get("/api/projects/poc/board/").json()
     assert next(x for x in b["shots"] if x["slug"] == "sh010")["motion_issues"] == 3 and b["counts"]["motion_issues"] == 3
+    assert next(x for x in b["shots"] if x["slug"] == "sh010")["motion_kinds"] is None      # a sheet from before the kinds
+    # by kind, from sheets made since the workers report them
+    job.result = dict(job.result, motion_kinds={"foot_slap": 2, "mouth_shut_loud": 1})
+    job.save(update_fields=["result"])
+    b = c.get("/api/projects/poc/board/").json()
+    assert next(x for x in b["shots"] if x["slug"] == "sh010")["motion_kinds"] == {"foot_slap": 2, "mouth_shut_loud": 1}
+    assert b["counts"]["motion_kinds"] == {"foot_slap": 2, "mouth_shut_loud": 1}
 
 
 def test_board_without_a_script(setup):

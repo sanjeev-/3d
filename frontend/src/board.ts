@@ -126,3 +126,26 @@ export function continuitySinceLine(s: ContinuitySince): { main: string; sub: st
   return { main: `${s.order + 1}. ${s.heading || "Untitled scene"}`,
            sub: parts.join(" · ") + (first ? ` · ${first} in shots checked for the first time` : ""), worse: warn > 0 };
 }
+
+/** The motion check's issue kinds in words: [one, many]. */
+const MOTION_KIND: Record<string, [string, string]> = {
+  foot_slide: ["foot slide", "foot slides"], foot_slap: ["foot slap", "foot slaps"], toe_drag: ["toe drag", "toe drags"],
+  joint_pop: ["joint pop", "joint pops"], position_pop: ["position pop", "position pops"], ik_flip: ["flipped knee", "flipped knees"],
+  hand_in_body: ["hand in the body", "hands in the body"], stiff_joint: ["stiff joint", "stiff joints"],
+  dead_stare: ["dead stare", "dead stares"], fixed_eyes: ["fixed gaze", "fixed gazes"],
+  mouth_shut_loud: ["mouth shut on a loud sound", "mouth shut on loud sounds"], mouth_open_silent: ["mouth open in silence", "mouth open in silences"],
+};
+
+/** A shot's motion issues for its card: by kind, most first ("2 foot slaps · 1 toe drag", three kinds at most, then
+ *  "+ N more"), or the total when the sheet predates the kinds ("3 motion issues"); ``all`` lists every kind. */
+export function motionKindsTag(total: number | null | undefined, kinds?: Record<string, number> | null): { text: string; all: string } {
+  const n = total ?? 0;
+  const plain = `${n} motion issue${n === 1 ? "" : "s"}`;
+  const rows = Object.entries(kinds ?? {}).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  if (!rows.length) return { text: n ? plain : "", all: n ? plain : "" };
+  const word = ([k, c]: [string, number]) => `${c} ${(MOTION_KIND[k] ?? [k.replace(/_/g, " "), k.replace(/_/g, " ")])[c === 1 ? 0 : 1]}`;
+  const other = Math.max(0, n - rows.reduce((s, [, c]) => s + c, 0));     // from sheets made before the kinds
+  const rest = rows.slice(3).reduce((s, [, c]) => s + c, 0) + other;
+  const tail = other ? [`${other} other${other === 1 ? "" : "s"}`] : [];
+  return { text: rows.slice(0, 3).map(word).join(" · ") + (rest ? ` · + ${rest} more` : ""), all: [...rows.map(word), ...tail].join(", ") };
+}

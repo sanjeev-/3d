@@ -88,7 +88,19 @@ def _prepare(reporter, store, ws: Workspace, td: Path, source: str, frame_step: 
     return {"source": source, "sheet": store.put_bytes(json.dumps(sheet).encode()),
             "glb": store.put_file(glb)[0], "thumb": store.put_file(thumb)[0] if thumb else None,
             "cameras": len(sheet.get("cameras", [])), "characters": [c["name"] for c in sheet.get("characters", [])],
-            "motion_issues": {c: m.get("issue_count", 0) for c, m in sheet["motion"].items() if not m.get("skipped")}}
+            "motion_issues": {c: m.get("issue_count", 0) for c, m in sheet["motion"].items() if not m.get("skipped")},
+            "motion_kinds": _kinds(sheet["motion"])}
+
+
+def _kinds(motion: dict) -> dict:
+    """The shot's motion issues by kind, over all its characters (for the Board)."""
+    out: dict[str, int] = {}
+    for m in motion.values():
+        if m.get("skipped"):
+            continue
+        for k, n in (m.get("issue_kinds") or {}).items():
+            out[k] = out.get(k, 0) + n
+    return out
 
 
 def motion_by_character(reporter, blend: Path, td: Path, sheet: dict, voices: dict | None = None) -> dict:
