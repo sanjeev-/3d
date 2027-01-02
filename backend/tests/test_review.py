@@ -516,3 +516,31 @@ def test_how_long_each_issue_has_been_there(setup, spawned, store):
     assert age(r2) == [(r1, 2), (r2, 1)]
     assert age(r3) == [(r2, 2), (r1, 3), (r3, 1)]                    # the knee: three reviews in a row
     assert rows[r3]["issue_age"][1]["since"].startswith(created[r1][:19])
+
+
+def test_fix_rounds_stopped_by_modals_spend_limit_keep_their_rounds(setup, spawned, store):
+    from dolly_core.rounds import STOP_TEXT
+    c, p, _ = setup
+    rid = _reviewed_base(c, store, spawned, {"motion": 3, "feet_contact": 4, "face": 6})
+    assert c.post(f"/api/projects/poc/reviews/{rid}/rounds/", {"focus": ["motion"], "rounds": 3}, format="json").status_code == 201
+    job = Job.objects.get(type="character.rounds")
+    p.refresh_from_db()
+    old, new = files_at(p)["style/base/adult.blend"], store.put_bytes(b"BLENDER base round 1")
+    rv = {"verdict": "close", "summary": "Better.", "scores": {"motion": 5}, "issues": [], "strengths": []}
+    apply_event(ev(job, 1, "proposal", summary="Round 1: straighter knees", message="Round 1 of 3: ready for review",
+                   items=[{"path": "style/base/adult.blend", "old": old, "new": new, "summary": "Round 1: straighter knees"}],
+                   round={"n": 1, "fixes": [], "focus_score": 5, "renders": {"stills": {}}, "review": rv}))
+    apply_event(ev(job, 2, "heartbeat", message="Stopped: Modal's spend limit is reached (round 2 wasn't reviewed; round 1 kept for approval)"))
+    apply_event(ev(job, 3, "done", rounds=[{"round": 1}], stopped="spend_limit", stopped_text=STOP_TEXT["spend_limit"],
+                   cut_round=2, gpu_seconds=300, cost_usd=1.0))
+    job.refresh_from_db()
+    assert job.status == "waiting_approval"                       # not failed: its round waits for you
+    rd = c.get("/api/projects/poc/reviews/?target=style/base/adult").json()["rounds"][0]
+    assert rd["stopped"] == "spend_limit" and rd["stopped_text"] == "Modal's spend limit is reached"
+    assert len(rd["rounds"]) == 1 and rd["rounds"][0]["state"] == "pending"
+    assert rd["message"].startswith("Stopped: Modal's spend limit is reached")
+
+
+def test_a_campaign_ends_at_modals_spend_limit():
+    from production.campaign import CONTINUE_ON
+    assert "spend_limit" not in CONTINUE_ON                       # the next run would be refused too

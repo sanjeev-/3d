@@ -138,4 +138,4 @@ def _should_stop_at_target(history, focus, cap, spent):
 STOP_TEXT = {"target_met": "every score reached the target", "approved": "the reviewer says it reads as human", "rounds": "all the rounds ran",
              "gpu_cap": "the GPU-minutes cap was reached", "usage_cap": "the plan-usage cap was reached",
              "no_improvement": "the focus scores stopped improving", "no_issues": "no issues left in the focus",
-             "no_change": "the agent changed nothing"}
+             "no_change": "the agent changed nothing", "spend_limit": "Modal's spend limit is reached"}

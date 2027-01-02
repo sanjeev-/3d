@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import datetime as dt
 import math
-import re
 from decimal import Decimal
 
 from django.utils import timezone
+from dolly_core.spendlimit import SPEND_LIMIT  # Modal's refusal at its spend limit (shared with the workers' rounds)
 
 from .models import Job
 
@@ -93,11 +93,6 @@ def pace(compute: float, start: dt.datetime, now: dt.datetime, budget: float) ->
     projected = round(compute / gone * days, 2) if gone >= 1 else None
     return {"projected_usd": projected, "days_gone": round(gone, 1), "days": days, "month_end": last.isoformat(),
             "over": bool(budget) and projected is not None and projected > budget}
-
-
-# Modal's refusal when the workspace has reached its spend limit, as start_job records it ("could not start: ...").
-# The wording isn't documented, so any mention of a spend, spending, billing or budget limit counts.
-SPEND_LIMIT = re.compile(r"\b(spend|spending|billing|budget)\W+(limit|cap)", re.I)
 
 
 def modal_refusing(project) -> dict | None:

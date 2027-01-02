@@ -5,12 +5,15 @@ Every round's file is a proposal: the job emits one ``proposal`` event per round
 file as it was when the rounds started, so the filmmaker approves at most one round (approving one makes the others
 conflict). Each round fixes the issues the previous round's review found in the focus aspects. Stopping rules:
 dolly_core.rounds.should_stop (the verdict reads as human, the focus scores stop improving, no issues left, or a cap).
+When Modal refuses a round's renders (or the agent's) because its workspace is over its spend limit, the run stops
+there ("spend_limit") instead of failing: the rounds it finished stay proposals, the one cut short is dropped.
 """
 from __future__ import annotations
 
 import time
 
 from dolly_core import rounds as R
+from dolly_core.spendlimit import is_spend_limit
 
 
 class _RoundReporter:
@@ -87,6 +90,7 @@ def run_rounds(*, reporter, store, target: str, inputs: dict, start_review: dict
     spent = {"gpu_minutes": 0.0, "usage_usd": 0.0}
     ins = dict(inputs)
     done, stopped = [], R.should_stop(history, focus, cap, spent)
+    cut = None                                      # the round Modal's spend limit cut short, if it did
     total = cap["rounds"]
     while stopped is None:
         n = len(history)
@@ -98,7 +102,13 @@ def run_rounds(*, reporter, store, target: str, inputs: dict, start_review: dict
         issues = R.in_focus(history[base]["review"], focus)
         reporter.heartbeat(f"{label}: fixing {len(issues)} issue{'s' if len(issues) != 1 else ''}", progress=(n - 1) / total)
         rep = _RoundReporter(reporter, label)
-        out = agent(rep, ins, R.fix_text(kind_label, issues)) or {}
+        try:
+            out = agent(rep, ins, R.fix_text(kind_label, issues)) or {}
+        except Exception as err:                    # the agent's preview renders refused: stop, keep what's done
+            if not is_spend_limit(err):
+                raise
+            stopped, cut = "spend_limit", n
+            break
         spent["usage_usd"] += float(out.get("cost_usd") or 0)
         item = (rep.proposal or {}).get("items", [None])[0]
         if not item:
@@ -107,7 +117,14 @@ def run_rounds(*, reporter, store, target: str, inputs: dict, start_review: dict
         ins = dict(ins, **{target: item["new"]})
         reporter.heartbeat(f"{label}: rendering", progress=(n - 0.6) / total)
         t0 = clock()
-        rendered = renders(target, ins, lambda: reporter.heartbeat(f"{label}: rendering"))
+        try:
+            rendered = renders(target, ins, lambda: reporter.heartbeat(f"{label}: rendering"))
+        except Exception as err:                    # Modal refused the review renders: this round can't be reviewed
+            if not is_spend_limit(err):
+                raise
+            spent["gpu_minutes"] += (clock() - t0) / 60
+            stopped, cut = "spend_limit", n
+            break
         spent["gpu_minutes"] += (clock() - t0) / 60
         reporter.heartbeat(f"{label}: reviewing", progress=(n - 0.3) / total)
         review = ai_review(images_of(rendered), refs or [], name, R.review_notes(issues), motion=motion_of(rendered),
@@ -122,7 +139,11 @@ def run_rounds(*, reporter, store, target: str, inputs: dict, start_review: dict
         done.append({"round": n, "new": item["new"], "verdict": review.get("verdict"), "scores": review.get("scores") or {},
                      "focus_score": score, "agent_cost_usd": round(float(out.get("cost_usd") or 0), 4)})
         stopped = R.should_stop(history, focus, cap, spent)
+    if stopped == "spend_limit":
+        kept = f"round{'s' if len(done) != 1 else ''} {', '.join(str(d['round']) for d in done)} kept for approval" if done else "no round finished"
+        reporter.heartbeat(f"Stopped: Modal's spend limit is reached (round {cut} wasn't reviewed; {kept})")
     return {"control": control, "rounds": done, "stopped": stopped, "stopped_text": R.STOP_TEXT.get(stopped, stopped), "focus": focus,
+            "cut_round": cut,
             "start_score": R.focus_score(start_review["ai"], focus), "cap": cap,
             "best_round": R.best_index(history, focus) if cap.get("target") is not None else None,
             "gpu_seconds": round(spent["gpu_minutes"] * 60, 1), "cost_usd": round(spent["usage_usd"], 4)}

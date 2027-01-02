@@ -159,3 +159,44 @@ def test_each_round_hands_the_reviewer_the_motion_check_and_the_stills_frames():
     assert motion == {"walk": {"ok": False, "summary": "a pop", "issues": []}, "test_turn": {"ok": True, "issues": []},
                       "test_talk": {"skipped": "no rig"}}
     assert frames == {"walk": [26]}
+
+
+class Refused(Exception):
+    pass
+
+
+def test_stops_cleanly_when_modal_refuses_the_renders_for_its_spend_limit():
+    f = Fakes([review(motion=5, feet=5), review(motion=6, feet=6)])
+    real = f.renders
+
+    def renders(t, ins, beat):
+        if len(f.rendered) == 1:                  # round 2's renders: the workspace is over its limit
+            raise Refused("Function call failed: workspace billing limit reached")
+        return real(t, ins, beat)
+    f.renders = renders
+    out, props, beats = go(f)
+    assert out["stopped"] == "spend_limit" and out["stopped_text"] == "Modal's spend limit is reached"
+    assert [r["round"] for r in out["rounds"]] == [1] and len(props) == 1 and out["cut_round"] == 2
+    assert props[0]["items"][0]["new"] == "v1"                    # the finished round is kept for approval
+    assert beats[-1] == "Stopped: Modal's spend limit is reached (round 2 wasn't reviewed; round 1 kept for approval)"
+
+
+def test_stops_when_the_agent_is_refused_for_the_spend_limit_too():
+    f = Fakes([review(motion=5, feet=5)])
+
+    def agent(rep, ins, text):
+        raise RuntimeError("could not start: spend limit reached")
+    f.agent = agent
+    out, props, beats = go(f)
+    assert out["stopped"] == "spend_limit" and out["rounds"] == [] and not props and out["cut_round"] == 1
+    assert "no round finished" in beats[-1]
+
+
+def test_other_render_errors_still_fail_the_run():
+    f = Fakes([review(motion=5, feet=5)])
+
+    def renders(t, ins, beat):
+        raise RuntimeError("Blender crashed")
+    f.renders = renders
+    with pytest.raises(RuntimeError, match="Blender crashed"):
+        go(f)

@@ -58,3 +58,11 @@ def test_target_mode_goes_on_until_every_score_reaches_it():
     with pytest.raises(ValueError):
         R.normalise_cap({"target": 11}, None)
     assert R.normalise_cap({"target": 8}, 99)["rounds"] == R.MAX_TARGET_ROUNDS
+
+
+def test_modals_spend_limit_is_a_stop_reason():
+    from dolly_core.rounds import STOP_TEXT
+    from dolly_core.spendlimit import is_spend_limit
+    assert STOP_TEXT["spend_limit"] == "Modal's spend limit is reached"
+    assert is_spend_limit(RuntimeError("Workspace spending limit exceeded")) and is_spend_limit("billing-limit reached")
+    assert not is_spend_limit(RuntimeError("rate limit exceeded")) and not is_spend_limit(None) and not is_spend_limit("")
