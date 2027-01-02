@@ -46,8 +46,8 @@ this way is invisible to the owner.
    the take's jaw and, when prepared, its audio (`files.audio`), but nothing compares them, so a take applied at the
    wrong start frame, or with its audio drifting, goes unnoticed. Run `voice_check` on face takes too (the keyed
    `jawOpen` against the take's audio, from its start frame), shown on the card as LIP SYNC · VOICE. Verify: core and
-   worker tests; on Modal, sh010's real face take (`take_3`) applied with a synthetic take's audio in step is clean and
-   0.6 s off is named.
+   worker tests; on Modal, sh010's real face take (`take_3`) applied with a synthetic audio that is loud where the
+   take's jaw opens: clean in step, named when the audio is shifted 0.6 s.
 
 ## Not overnight (needs the Mac or a decision)
 
