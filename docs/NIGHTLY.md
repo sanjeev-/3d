@@ -33,13 +33,13 @@ this way is invisible to the owner.
    and show the Latest version there. Verify: backend tests for the refresh over a character, and on Modal
    `run_contact_ease` on Viktor (`characters/viktor`): his walk's strikes and slaps found (or "nothing to ease", said
    plainly), no knee pops or slaps after, feet ≤ 10 mm, side renders of a strike looked at.
-2. **Motion check: an arm swinging with its own leg.** *(Suggested 2027-01-02; needs Modal.)* VISION.md's realism bar
-   (lifelike motion, "nothing that looks like a default rig"), gap 1. In a natural walk each arm swings opposite its
-   own side's leg (measured tonight on the base male: arm against same-side leg, correlation −0.82 left and right). A
-   capture or an agent pass that swings an arm with its own leg reads as robotic. While the body travels, name an arm
-   whose forward swing (wrist against shoulder, along the travel) moves with its own leg's (ankle against hip) for more
-   than a stride (`arm_with_leg`, "left arm swings with the left leg, frames 20–68"). Verify: core tests (a synthetic
-   walk with one arm's phase flipped is named, the clean one isn't); on Modal the base walks and motion tests clean.
+2. **Body capture: no foot slaps in the keyed walk.** *(Suggested 2027-01-02; needs Modal.)* VISION.md's realism bar
+   and body mocap onto the rig, gap 1. Tonight's `foot_slap` rule found the base walk slapping at every landing; body
+   captures keyed by `dolly_core.retarget` ease each landing with a quintic, but nobody has measured their forefoot's
+   drop into its plant against the new rule. On Modal, key the synthetic walk captures (24 and 30 fps, with and without
+   heel strike) onto the base male and read `foot_slap`; if they slap, lower the forefoot into its plant in the plan
+   (as `contactease` does for the walk), then verify no slaps, no pops, feet ≤ 3 mm. Core test on the plan's ball
+   heights.
 3. **A shot's mouth check includes its face takes.** *(Suggested 2027-01-02; needs Modal.)* VISION.md's voices and
    mocap, gaps 1 and 3. The Scene sheet's motion check judges each character's jaw against their approved lip-synced
    audio takes (`production.builders.shot_voices`), but a character whose face is a Live Link Face take (with its
@@ -65,6 +65,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2027-01-02 · `d817745` · **Motion check: an arm swinging with its own leg** (suggested and built the same night; VISION.md's realism bar). While the body travels, an arm whose forward swing moves with its own side's leg (correlation over 0.3 across about a stride, both swinging 3 cm or more) is an `arm_with_leg` issue ("left arm swings with the left leg, frames 20–68"); an arm that doesn't swing stays a stiff joint. Core tests (an arm tied with its leg named, against it clean, the plain synthetic walks clean); the base male's walk measures clean (it swings against, −0.82); on Modal the motion-check, motion-test, contact-ease and body suites pass with it (29). Not measured directly on the base female's walk. Needs `modal deploy`.
 - 2027-01-02 · `b40c614` · **Dialogue panel: lip sync a take again to follow its audio** (suggested and built the same night). Next to a take whose lip sync (approved or waiting) doesn't follow its voice, "Lip sync again": it says what it starts and roughly what it costs, goes through the budget check, and starts one `perf.apply` at the take's start frame (`dialogue/lipsync/` with `again: true`; takes that follow their voice, have no lip sync or no transcript are skipped with why); the new one follows the audio and lands as a change to approve. Backend (Modal mocked) and Node tests; checked in the browser (a harness with the real panel). No deploy needed for the button; the redone lip sync follows the audio once the workers are deployed.
 - 2027-01-02 · `b3aedbb` · **Lip sync: the jaw follows the take's audio** (suggested and built the same night). Before keying, a lip sync from words is checked against the take's audio; where the jaw stays shut through a loud stretch (a word the transcript missed, or timed off) it opens in proportion to the loudness (up to 80% of the take's widest jaw), and where it hangs open in a silence it relaxes, eased over a couple of frames, never faster than a shape may move, the M/B/P closures kept (`lipcheck.follow`). The card lists each stretch it made follow ("followed") next to the check after, and the steps say so. Core tests; Modal: on sh010 a transcript 0.6 s late is made to follow its audio (the check after is clean; the stretch from frame ~47 listed), an in-step one is left alone (5 passed); the card checked in the browser. Needs `modal deploy`.
 - 2027-01-02 · `e84685c` · **Face takes checked against their own audio** (suggested and built the same night). A Live Link Face take applied with its audio gets the voice check too: its keyed jaw against the take's audio from its start frame, on the change card (LIP SYNC · VOICE) and in its steps. Modal: sh010's real `take_3` with an audio loud where its jaw opens is clean in step and named 0.6 s late (2 passed). Needs `modal deploy`.
