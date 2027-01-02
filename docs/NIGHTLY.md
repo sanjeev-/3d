@@ -26,6 +26,29 @@ this way is invisible to the owner.
 
 ## Ready (top first)
 
+1. **Characters get the walk's contact ease too.** *(Suggested 2027-01-02; needs Modal.)* VISION.md's realism bar ("no
+   popping"), gap 1. Tonight's `contact_ease` upgrade (knee pops at heel strike, forefoot slaps) reaches only the base
+   models: `production.latest.REFRESH_TARGETS` is `("style/base/",)`. Let the refresh propose upgrades to character files
+   too (`characters/<slug>/<slug>.blend`, the Characters page's Approved/Latest), one at a time per file as the bases do,
+   and show the Latest version there. Verify: backend tests for the refresh over a character, and on Modal
+   `run_contact_ease` on Viktor (`characters/viktor`): his walk's strikes and slaps found (or "nothing to ease", said
+   plainly), no knee pops or slaps after, feet ≤ 10 mm, side renders of a strike looked at.
+2. **A shot's motion check judges each character's mouth against its dialogue.** *(Suggested 2027-01-02; needs Modal.)*
+   VISION.md's voices ("lip sync that looks natural"), gap 3. Tonight the motion check's face section judges the jaw
+   against a voice, but only for the talk test; in a shot (`workers/dolly_worker/scene.py::motion_by_character`, run by
+   `derive.scene`) nothing passes one. From the shot's `performance.json` (each lip-synced audio item's character and
+   start frame) and its audio (make sure the builder's inputs carry it), give each character its voice, so the Scene
+   sheet's motion lists "mouth shut on a loud sound, frames …". Verify: core/worker tests; on Modal, sh010 with Viktor's
+   real take: the check runs against the audio and its result is reported (issues or clean), with a synthetic take
+   shifted 0.6 s named.
+3. **Body capture: keep the swinging foot off the floor.** *(Suggested 2027-01-02; needs Modal.)* VISION.md's
+   realism bar and "body mocap must become keyframes on the rig", gap 1. Tonight the motion check names a toe that
+   drags along the floor mid-swing (`toe_drag`: the ball within 6 mm while moving faster than 0.4 m/s, outside its
+   plants). A capture retargeted onto a rig with other proportions can scuff like that. In the body-capture plan
+   (`dolly_core.retarget`, as "keep the hands off the body" does), lift a swinging foot's controller just enough to
+   clear the floor, eased in and out, with a Tune-before-Apply switch (default on) and its count in the plan's report.
+   Verify: core test (a synthetic capture that scuffs is cleared, a clean one unchanged); on Modal, a capture keyed
+   onto the base male with a dragging toe is named without it and clear with it, feet still planted ≤ 10 mm.
 
 ## Not overnight (needs the Mac or a decision)
 
@@ -44,6 +67,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2027-01-02 · `deccab5` · **Board: lip syncs off the voice** (added and built the same night). Each shot card's dialogue tag says how many recorded lines have a lip sync (approved or waiting) whose mouth doesn't follow the take's voice ("· 1 off the voice"), the header totals them and Needs you lists "1 lip sync off the voice" (`dialogue_by_shot` → `off_voice`, `counts.lines_off_voice`). Backend and Node tests; checked in the browser (a harness with the real Board). No deploy needed (restart the backend).
 - 2027-01-02 · `5ffba50` · **Foot slaps: named, and the forefoot lowered into its landing** (added and built the same night; VISION.md's realism bar). Measured on the base walk: after each heel strike the forefoot drops 19 then 26 mm a frame and stops dead (frames 4, 22, 40, 58, 76, 94). The motion check now names it (`foot_slap`: the ball still dropping ≥ 0.3 m/s into the frame it stops, at ≥ 70% of its fastest drop), wherever the check shows. The `contact_ease` upgrade (new version, so the refresh proposes it) also lowers each slapping forefoot from the heel strike before it. Modal, base male: no slaps or knee pops after; the forefoot's last-frame drop 26 → 11 mm; the knee's little wobble after contact gone too (−5, −2, +1.5 → −3.6, −0.8, −1.1); feet ≤ 5 mm; side renders of frames 19–23 checked; the whole worker suite passes (84), so the turn and talk tests don't slap. Needs `modal deploy`.
 - 2027-01-02 · `38fd9a7` · **Dialogue panel: each take's lip sync against its voice** (added and built the same night). Under each take's lip sync: "In sync with the voice", or the first mismatch ("Mouth shut on a loud sound, frames 1030–1040 (0.46 s) and 1 more", marigold), from its last application's `checks.lipsync.voice`; nothing while it's being redone. Backend and Node tests; checked in the browser (a harness with the real panel). No deploy needed (restart the backend); lip syncs made before tonight's deploy have no check, so they show nothing.
 - 2027-01-02 · `74d32f7` · **Fix rounds stop cleanly at Modal's spend limit.** When a round's review renders (`rounds_renders`), or the agent's preview renders, are refused because the workspace is over its spend limit, the run stops there instead of failing: result `stopped: spend_limit` ("Stopped: Modal's spend limit is reached" on the Review page's run row, with the last heartbeat saying which round was cut and which are kept), the finished rounds stay proposals for approval, and a campaign ends there. `SPEND_LIMIT` moved to `dolly_core.spendlimit` (jobs.budget imports it). Core, worker (`tests/test_rounds.py` on Modal, renders mocked to raise the limit error: 10 passed) and backend tests. Not checked in the browser: the row shows `stopped_text` through the existing chip. Needs `modal deploy`.
