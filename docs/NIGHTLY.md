@@ -40,15 +40,6 @@ this way is invisible to the owner.
    the lips' closures on M/B/P kept; a change to approve like any other, the card showing the check before and after.
    Verify: core test (a mimed-shut loud word opens, a clean take is left alone); on Modal, sh010 with a synthetic take
    whose middle word was keyed shut: named before, clean after, the closures still closed.
-3. **Face takes checked against their own audio.** *(Suggested 2027-01-02; needs Modal.)* VISION.md's voices and
-   mocap ("lip sync that looks natural"; the filmmaker performs the face with Live Link Face), gaps 1 and 3. Tonight's
-   voice check runs on lip syncs made from words; a Live Link Face take's change card (`run_apply` kind "face") has
-   the take's jaw and, when prepared, its audio (`files.audio`), but nothing compares them, so a take applied at the
-   wrong start frame, or with its audio drifting, goes unnoticed. Run `voice_check` on face takes too (the keyed
-   `jawOpen` against the take's audio, from its start frame), shown on the card as LIP SYNC · VOICE. Verify: core and
-   worker tests; on Modal, sh010's real face take (`take_3`) applied with a synthetic audio that is loud where the
-   take's jaw opens: clean in step, named when the audio is shifted 0.6 s.
-
 ## Not overnight (needs the Mac or a decision)
 
 - Content work that should land in the project as proposals (agent fix passes, realism reviews of real renders,
@@ -66,6 +57,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2027-01-02 · `e84685c` · **Face takes checked against their own audio** (suggested and built the same night). A Live Link Face take applied with its audio gets the voice check too: its keyed jaw against the take's audio from its start frame, on the change card (LIP SYNC · VOICE) and in its steps. Modal: sh010's real `take_3` with an audio loud where its jaw opens is clean in step and named 0.6 s late (2 passed). Needs `modal deploy`.
 - 2027-01-02 · `1b71015` · **Board: motion issues by kind** (suggested and built the same night). Each card's motion tag says what they are ("2 foot slaps · 1 mouth shut on a loud sound", three kinds at most, then "+ N more"; every kind in its tooltip), the header gives the total with its kinds. From the Scene sheet job's new `motion_kinds` (`motioncheck.compact` counts every issue by kind as `issue_kinds`); sheets made before the deploy show the total only. Core, worker (Modal, 11 passed), backend and Node tests; checked in the browser (a harness with the real Board). Needs `modal deploy` for the kinds (the Board works without it).
 - 2027-01-02 · `2dfe6c9` · **What changed: motion issues new or gone, by shot** (suggested and built the same night). A Motion section: by shot, the motion check's issues new over the window (NEW, with the character) and the ones gone (GONE), from the Scene sheets of the shot's file at the window's start and end, matched by kind, character and joint; a shot measured for the first time says so and isn't marked (`production.motion_since`, cached five minutes; `counts.motion`). Backend and Node tests; checked in the browser (a harness with the real page). No deploy needed (restart the backend); sheets made before tonight's deploy have no slaps, drags or mouth checks, so the first sheets after it will show those as new.
 - 2027-01-02 · `cd13a3e` · **Body capture: keep the swinging feet off the floor** (suggested and built the same night). Where the rig's proportions would make a swinging foot's ball or heel drag (under 6 mm above its floor, faster than 0.4 m/s, two frames or more, away from its plants), the foot target is lifted to 12 mm, spread over a few frames and faded out before the two frames next to each plant; "Keep the swinging feet off the floor" in Tune before Apply (default on), counted in the plan's report and summary. The toe-drag check leaves the two frames next to a plant alone too (landing or lifting off, not a drag). Core tests (a shuffle cleared, a clean walk untouched, planted frames untouched, the lift smooth); Modal: a shuffle keyed onto the base male drags without it and is clear with it, feet ≤ 10 mm (23 passed). Not checked in the browser (one more checkbox in the existing panel; Node test for its body and label). Needs `modal deploy`.
