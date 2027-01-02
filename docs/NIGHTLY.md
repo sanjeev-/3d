@@ -26,22 +26,14 @@ this way is invisible to the owner.
 
 ## Ready (top first)
 
-1. **The base walk's knee pops at each heel strike.** *(Suggested 2027-01-01; needs Modal.)* VISION.md's realism bar
-   ("no popping"). Measured tonight: the base male's own walk (`Zen • forward walk — three cycles`) has a 9–10° knee
-   jump at frames 19, 37, 55, 73 and 91 (`joint_pop`, +10° then −5°, one per heel strike). Find out whether it is in the
-   file's keys (render frames 17–21 from the side with `::render`, sample the knee with a `::script`) or the detector
-   misreading a fast heel-strike flex. If it is the detector, tune `motioncheck`'s pop rule with those numbers and a core
-   test. If it is the keys, build an upgrade that eases the knee through contact (registered in `upgrades.py`, so Dolly
-   proposes it as a Latest version for approval; nothing is applied). Verify on Modal: the walk's check before and
-   after, feet still ≤ 10 mm, and the side renders.
-2. **Lip sync check: a mouth that stays shut while the voice is loud.** *(Suggested 2027-01-01; Modal for the last
+1. **Lip sync check: a mouth that stays shut while the voice is loud.** *(Suggested 2027-01-01; Modal for the last
    step.)* VISION.md's voices ("lip sync that looks natural"). In `dolly_core`, from a take's audio loudness (the WAV,
    about 10 ms windows) and the face's jaw and mouth channels as they evaluate, flag a stretch longer than ~0.25 s
    where the voice is loud and the jaw stays closed, or the mouth hangs open in silence ("mouth shut on a loud word,
    frames 40–47"). Report only, on the lip sync change card and in the motion check's face section. Verify: core tests on
    a synthetic take (a loud word with the jaw held shut is named, a clean take isn't); on Modal, the base male's talk
    test (its own line and lip sync) is clean.
-3. **Fix rounds stop cleanly when Modal refuses for its spend limit.** *(Suggested 2027-01-01; Modal for the worker
+2. **Fix rounds stop cleanly when Modal refuses for its spend limit.** *(Suggested 2027-01-01; Modal for the worker
    test.)* VISION.md's overnight content work "within the budget". The rounds run in one Modal call
    (`character_rounds`); when a round's review renders (`rounds_renders`) are refused because the workspace is over its
    spend limit (move `jobs.budget.SPEND_LIMIT` to `dolly_core` so both sides share it), the run stops there instead of
@@ -66,6 +58,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2027-01-02 · `688bf18` · **The base walk's knees eased through each heel strike** (an upgrade). The pops were in the keys, not the detector: the foot controller is still at full swing speed on the frame before the heel lands, so the knee straightens +10° a frame and bends −5° the next. `dolly_core.contactease` finds each strike (a heel landing where the knee's speed changes by more than 10° a frame) and re-keys the foot controller over the three frames before it (a Hermite curve arriving at the planted foot's speed); the strike and the plant keep their keys. Registered as the `contact_ease` upgrade (job `character.contact_ease`), so after a deploy the refresh proposes it as a Latest version for approval; upgrades are now proposed one at a time per file (the next waits until the last is decided) and one that conflicted is proposed again. Modal, base male: the five strikes (19, 37, 55, 73, 91) found, the knee's jolt 14.7 → 8.8°/frame², no pops, feet ≤ 5 mm, side renders of frames 16–20 checked; the base female's walk passes too; proposing again eases nothing. Core, worker (Modal, 23 passed) and backend tests. Needs `modal deploy` (then the refresh proposes it).
 - 2027-01-01 · `3519750` · **Budget: say when Modal refuses jobs for its spend limit.** A job that couldn't start because the workspace is over its spend limit (the spawn error mentions a spend/spending/billing/budget limit) makes the top bar say "Modal is refusing jobs" and Meta say so with when it last happened; starting a job through `okToSpend` asks first; it clears once a job starts (`jobs.budget.modal_refusing`, derived from the jobs). Backend and Node tests; checked in the browser. No deploy needed (restart the backend). Check the wording against a real refusal in your Jobs list.
 - 2027-01-01 · `893b8b8` · **Board: continuity issues new since yesterday on the shot cards.** `/continuity/` tags each issue `new` when it came in over the last day (`production.continuity.mark_new`, from the cached `since`); each shot card has a "1 new continuity warning" tag, the scene's list marks them new, the header counts them, and Needs you lists a new warning first. Backend and Node tests; checked in the browser. No deploy needed (restart the backend).
 - 2027-01-01 · `5b7f0b8` · **Head turn sampled on every rig.** `motion_check.py` samples the head's yaw whether or not the character has ARKit eye keys, so the locked-head check runs everywhere. Modal (base male with its eye keys removed): the turn test's yaw is about 180° with no stiff joints; keyed with the spine, neck and head at rest on the hips, "the head is locked to the body" is named. (The base male does have eye keys today, so this matters for characters without them.) Needs `modal deploy`.
