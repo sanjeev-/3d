@@ -40,12 +40,14 @@ this way is invisible to the owner.
    the lips' closures on M/B/P kept; a change to approve like any other, the card showing the check before and after.
    Verify: core test (a mimed-shut loud word opens, a clean take is left alone); on Modal, sh010 with a synthetic take
    whose middle word was keyed shut: named before, clean after, the closures still closed.
-3. **Foot slaps and toe drags on the Board.** *(Suggested 2027-01-02; no Modal.)* VISION.md's realism bar and
-   feature scale (gap 1, gap 5). The Board's cards count a shot's motion issues as one number; tonight's new kinds
-   (foot slaps, toe drags, the mouth against the voice) are worth seeing by kind. On each card, the motion issues by
-   kind in a short tag ("2 foot slaps · 1 mouth off the voice"), from the Scene sheet's motion (the job result's
-   `motion_issues` counts become counts by kind), the header totals by kind, and a click opens the shot's motion
-   check. Backend and Node tests; checked in the browser.
+3. **The walk's contact ease checked on the female base's turn and talk too.** *(Suggested 2027-01-02; needs
+   Modal.)* VISION.md's realism bar, gap 1. Tonight's foot-slap and knee-jolt rules were measured on the base male's
+   walk and the motion tests pass the check, but the turn test's own footwork (its small steps in place) was never looked
+   at against the new `foot_slap` and `toe_drag` rules frame by frame. On Modal, sample both base models' turn tests,
+   report their strikes' knee jolts and forefoot drops next to the walk's, and if any step slaps or jolts, extend
+   `motiontests`' turn so its steps land softly (the motion tests upgrade re-proposes itself when its code changes).
+   Verify: core test on the turn plan; on Modal the turn tests with no `foot_slap`, no knee pops, feet ≤ 3 mm, side
+   renders of a step.
 
 ## Not overnight (needs the Mac or a decision)
 
@@ -64,6 +66,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2027-01-02 · `1b71015` · **Board: motion issues by kind** (suggested and built the same night). Each card's motion tag says what they are ("2 foot slaps · 1 mouth shut on a loud sound", three kinds at most, then "+ N more"; every kind in its tooltip), the header gives the total with its kinds. From the Scene sheet job's new `motion_kinds` (`motioncheck.compact` counts every issue by kind as `issue_kinds`); sheets made before the deploy show the total only. Core, worker (Modal, 11 passed), backend and Node tests; checked in the browser (a harness with the real Board). Needs `modal deploy` for the kinds (the Board works without it).
 - 2027-01-02 · `2dfe6c9` · **What changed: motion issues new or gone, by shot** (suggested and built the same night). A Motion section: by shot, the motion check's issues new over the window (NEW, with the character) and the ones gone (GONE), from the Scene sheets of the shot's file at the window's start and end, matched by kind, character and joint; a shot measured for the first time says so and isn't marked (`production.motion_since`, cached five minutes; `counts.motion`). Backend and Node tests; checked in the browser (a harness with the real page). No deploy needed (restart the backend); sheets made before tonight's deploy have no slaps, drags or mouth checks, so the first sheets after it will show those as new.
 - 2027-01-02 · `cd13a3e` · **Body capture: keep the swinging feet off the floor** (suggested and built the same night). Where the rig's proportions would make a swinging foot's ball or heel drag (under 6 mm above its floor, faster than 0.4 m/s, two frames or more, away from its plants), the foot target is lifted to 12 mm, spread over a few frames and faded out before the two frames next to each plant; "Keep the swinging feet off the floor" in Tune before Apply (default on), counted in the plan's report and summary. The toe-drag check leaves the two frames next to a plant alone too (landing or lifting off, not a drag). Core tests (a shuffle cleared, a clean walk untouched, planted frames untouched, the lift smooth); Modal: a shuffle keyed onto the base male drags without it and is clear with it, feet ≤ 10 mm (23 passed). Not checked in the browser (one more checkbox in the existing panel; Node test for its body and label). Needs `modal deploy`.
 - 2027-01-02 · `b771346` · **A shot's motion check judges each character's mouth against its dialogue** (suggested and built the same night). `derive.scene` and `scene.apply_edits` get the shot's approved lip-synced takes (`production.builders.shot_voices`: audio items in `performance.json` whose last lip sync was approved, at the frame it was applied); each character's takes are combined into one voice, so the Scene sheet's motion lists "mouth shut on a loud sound, frames …". Only a take's own span is judged now (before or after it nothing is known; this also applies to the lip sync card and the talk test). Core and backend tests; Modal: sh010 with a synthetic take lip synced onto Viktor is clean in sync and named 0.6 s late, and not judged without a voice (8 passed with the talk tests). Needs `modal deploy` **before** restarting the backend (`derive_scene` and `apply_scene` take a new `voices` argument, passed only when a shot has an approved lip sync).
