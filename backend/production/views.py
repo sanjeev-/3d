@@ -278,7 +278,9 @@ def dialogue_lipsync(request, slug, item):
     """Lip sync the character's takes that have none: POST {"takes": [{"shot", "item"}]}, the ones the Dialogue panel
     offered. Starts one perf.apply per take (lip sync at the take's start frame), each landing as its own change to the
     shot for you to approve; a take that's no longer without lip sync (approved, waiting for you, applying) or has no
-    transcript is skipped, with why. Nothing is applied without approval."""
+    transcript is skipped, with why. With "again": true, takes whose lip sync (approved or waiting) doesn't follow its
+    voice are lip synced again instead (the new one follows the audio); the others are skipped. Nothing is applied
+    without approval."""
     from .dialogue import LIP_SYNC_TODO, character_dialogue
     p = project_for(request, slug)
     d = character_dialogue(p, item)
@@ -288,11 +290,15 @@ def dialogue_lipsync(request, slug, item):
     if not asked:
         return Response({"detail": "takes is required"}, status=status.HTTP_400_BAD_REQUEST)
     takes = {(t["shot"], t["item"]): t for t in d["takes"]}
+    again = request.data.get("again") is True
     started, skipped = [], []
     for shot, it in asked:
         t = takes.get((shot, it))
+        off = t is not None and t["lip_sync"]["state"] in ("approved", "pending") and (t["lip_sync"].get("voice") or {}).get("ok") is False
         why = ("not one of this character's takes" if t is None
                else "no transcript yet" if not t["transcribed"]
+               else (None if off else "its lip sync follows the voice" if t["lip_sync"]["state"] in ("approved", "pending")
+                     else {"applying": "already lip syncing"}.get(t["lip_sync"]["state"], "it has no lip sync to redo")) if again
                else {"approved": "already lip synced", "pending": "its lip sync is waiting for you",
                      "applying": "already lip syncing"}.get(t["lip_sync"]["state"]) if t["lip_sync"]["state"] not in LIP_SYNC_TODO
                else None)

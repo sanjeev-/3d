@@ -388,3 +388,15 @@ def test_lip_sync_every_take_that_has_none(setup, spawned, store):
     from projects import settings as ps
     each = c.get("/api/projects/poc/characters/viktor/dialogue/").json()["lip_sync_each_usd"]
     assert each == round(2 / 60 * 4 * ps.get(p, "cpu_usd_per_core_hour"), 4)
+    # "Lip sync again": only a take whose lip sync doesn't follow its voice is redone
+    t3 = ChangesetItem.objects.get(changeset__job_id=items[2]["applied"][0]["job"])
+    again = lambda: c.post(url, {"takes": [{"shot": "sh010", "item": "t3"}], "again": True}, format="json")
+    r = again()
+    assert r.status_code == 200 and r.json()["skipped"] == [{"shot": "sh010", "item": "t3", "why": "its lip sync follows the voice"}]
+    t3.checks = {"lipsync": {"voice": {"from": "audio", "ok": False, "issues": [{"kind": "mouth_shut_loud", "text": "mouth shut on a loud sound, frames 40–52 (0.54 s)"}]}}}
+    t3.save(update_fields=["checks"])
+    r = again()
+    assert r.status_code == 201 and [x["item"] for x in r.json()["started"]] == ["t3"], r.json()
+    assert [x["start_frame"] for x in spawned if x["fn"] == "perf_apply"][-1] == 30           # at its start frame
+    r = c.post(url, {"takes": [{"shot": "sh010", "item": "t2"}], "again": True}, format="json")
+    assert r.json()["skipped"][0]["why"] == "no transcript yet"

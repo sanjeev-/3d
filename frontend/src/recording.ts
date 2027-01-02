@@ -138,3 +138,10 @@ export function dialogueSinceLine(d: DialogueSince): { main: string; sub: string
   const to = d.character.slug ? `../characters/${d.character.slug}#dialogue` : d.shots[0] ? `../scenes/${d.shots[0]}` : "";
   return { main, sub, to };
 }
+
+/** What "Lip sync again" says before it starts: which take, where it lands, roughly what it costs. */
+export function lipSyncAgainText(name: string, shot: string, each: number | null | undefined): string {
+  const cost = each != null ? ` On Modal, about ${dollars(each)} (from recent lip syncs).` : " On Modal (CPU), a few cents.";
+  return `Lip sync ${name} in ${shot} again, at its start frame? The new one follows the take's audio where the words alone didn't.${cost}`
+    + " It comes back as a change to the shot for you to approve; the current one stays until you do.";
+}

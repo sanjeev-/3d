@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "./api";
-import { LIP_SYNC_TODO, lipSyncAllText, lipSyncLine, recorded, recordingSheet, toLipSync, lipVoiceLine, type LipSync } from "./recording";
+import { LIP_SYNC_TODO, lipSyncAllText, lipSyncLine, recorded, recordingSheet, toLipSync, lipVoiceLine, lipSyncAgainText, type LipSync } from "./recording";
 import { okToSpend, useBudget } from "./budget";
 import { StartProposal, TakeFit, type PerfItem } from "./scene/Performance";
 
@@ -117,6 +117,13 @@ function Takes({ slug, item, takes, each }: { slug: string; item: string; takes:
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["dialogue", slug, item] }); qc.invalidateQueries({ queryKey: ["jobs", slug] }); },
   });
   const start = () => window.confirm(lipSyncAllText(todo.length, each)) && okToSpend(budget, `${todo.length} lip sync${todo.length === 1 ? "" : "s"}`) && all.mutate();
+  // a take whose lip sync doesn't follow its voice, lip synced again (the new one follows the audio); a change to approve
+  const again = useMutation({
+    mutationFn: (t: TakeTiming) => api<{ started: { shot: string; item: string; job: string }[]; skipped: { shot: string; item: string; why: string }[] }>(
+      `/projects/${slug}/characters/${item}/dialogue/lipsync/`, { json: { takes: [{ shot: t.shot, item: t.item }], again: true } }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["dialogue", slug, item] }); qc.invalidateQueries({ queryKey: ["jobs", slug] }); },
+  });
+  const redo = (t: TakeTiming) => window.confirm(lipSyncAgainText(t.name, t.shot, each)) && okToSpend(budget, "a lip sync") && again.mutate(t);
   return (
     <div className="dialogue-takes">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
@@ -129,6 +136,10 @@ function Takes({ slug, item, takes, each }: { slug: string; item: string; takes:
         {all.data.started.length ? `Started ${all.data.started.length} lip sync${all.data.started.length === 1 ? "" : "s"}: each lands as a change to its shot for you to approve.` : "Nothing started."}
         {all.data.skipped.length > 0 && ` Skipped ${all.data.skipped.map((x) => `${takes.find((t) => t.shot === x.shot && t.item === x.item)?.name ?? x.item} in ${x.shot} (${x.why})`).join(", ")}.`}</p>}
       {(all.error as Error | null) && <p className="error" style={{ fontSize: 13 }}>{(all.error as Error).message}</p>}
+      {again.data && <p className="muted" style={{ fontSize: 13, margin: "4px 0 8px" }}>
+        {again.data.started.length ? "Lip syncing it again: the new one lands as a change to its shot for you to approve."
+          : `Not started: ${again.data.skipped.map((x) => x.why).join(", ")}.`}</p>}
+      {(again.error as Error | null) && <p className="error" style={{ fontSize: 13 }}>{(again.error as Error).message}</p>}
       {takes.map((t) => (
         <div key={`${t.shot}/${t.item}`} className="dialogue-take">
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
@@ -148,7 +159,10 @@ function Takes({ slug, item, takes, each }: { slug: string; item: string; takes:
           {(() => {
             const v = lipVoiceLine(t.lip_sync?.voice);
             return v && <p className={`dialogue-lipsync${v.off ? " todo" : ""}`} title="The keyed jaw against the take's loudness: report only">
-              <span className={`dot${v.off ? "" : " hollow"}`} aria-hidden />{v.text}</p>;
+              <span className={`dot${v.off ? "" : " hollow"}`} aria-hidden />{v.text}
+              {v.off && <>{" · "}<button className="btn btn-text" style={{ padding: 0, fontSize: "inherit" }} disabled={again.isPending}
+                onClick={() => redo(t)} title="Lip sync it again at its start frame: the new one follows the take's audio, as a change to approve">
+                Lip sync again</button></>}</p>;
           })()}
           {t.start_proposal && <StartProposal slug={slug} shot={t.shot} i={{ id: t.item }} p={t.start_proposal} refresh={[["dialogue", slug, item]]} />}
           {t.reapply && <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>

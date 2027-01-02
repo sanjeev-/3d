@@ -1,7 +1,7 @@
 // The recording sheet (src/recording.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dialogueLine, dialogueSinceLine, lipSyncAllText, lipSyncLine, recordingSheet, toLipSync, voiceLine, lipVoiceLine, type SheetLine } from "../src/recording.ts";
+import { dialogueLine, dialogueSinceLine, lipSyncAllText, lipSyncLine, recordingSheet, toLipSync, voiceLine, lipVoiceLine, lipSyncAgainText, type SheetLine } from "../src/recording.ts";
 
 const line = (o: Partial<SheetLine>): SheetLine => ({ scene_number: 1, heading: "INT. LOUNGE - NIGHT", element: 0, cue: "VIKTOR",
   extension: "", parenthetical: "", text: "", before: null, shot: null, takes: [], ...o });
@@ -115,4 +115,11 @@ test("a take's lip sync against its voice reads in one line", () => {
                    { text: "Mouth shut on a loud sound, frames 1030–1040 (0.46 s) and 2 more", off: true });
   assert.equal(lipVoiceLine({ ok: true, from: "words", issues: 0, first: "" })!.text, "In sync with the voice (against the words; no audio)");
   assert.equal(lipVoiceLine({ ok: true, from: "audio", issues: 0, first: "", skipped: "too little range" }), null);
+});
+
+test("Lip sync again says what it starts and what it costs", () => {
+  assert.equal(lipSyncAgainText("take_1.wav", "sh010", 0.012),
+    "Lip sync take_1.wav in sh010 again, at its start frame? The new one follows the take's audio where the words alone didn't. On Modal, about $0.01 (from recent lip syncs)."
+    + " It comes back as a change to the shot for you to approve; the current one stays until you do.");
+  assert.match(lipSyncAgainText("a.wav", "sh020", null), /On Modal \(CPU\), a few cents\./);
 });
