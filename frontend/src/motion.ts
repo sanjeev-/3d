@@ -1,9 +1,9 @@
 /** The motion check (dolly_core.motioncheck): foot slide, pops and flipped knees measured on the rig. Report only. */
 export type MotionIssue = {
   kind: "foot_slide" | "joint_pop" | "ik_flip" | "position_pop" | "dead_stare" | "fixed_eyes" | "hand_in_body"
-    | "stiff_joint" | "foot_slap" | "mouth_shut_loud" | "mouth_open_silent";
+    | "stiff_joint" | "foot_slap" | "toe_drag" | "mouth_shut_loud" | "mouth_open_silent";
   joint: string; frame: number; value: number; frames?: [number, number];
-  unit: "mm" | "deg" | "s";
+  unit: "mm" | "deg" | "s" | "frames";
   severity: "high" | "medium" | "low"; text: string;
 };
 export type MotionFoot = { contacts: [number, number][]; planted_frames: number; max_slide_mm: number; slide_frame: number | null };

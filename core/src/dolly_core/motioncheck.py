@@ -14,6 +14,8 @@ World units are metres, Z up. ``check(samples)`` measures:
 
 - foot contacts: frames where the heel or the ball of the foot is down and not landing or lifting off, per foot;
 - foot slide: how far a planted point moves along the ground while it's planted (mm);
+- toe drags: a swinging foot's ball within 6 mm of the floor (touching it) while it moves faster than 0.4 m/s, outside its
+  plants, for two frames or more (it scuffs instead of clearing the floor);
 - foot slaps: a forefoot (the ball) that lands still dropping fast, not slowing into the floor (it slaps down
   instead of being lowered after the heel strikes);
 - joint pops: a knee or elbow angle, or a joint's position, that jumps between frames far more than the frames
@@ -50,6 +52,9 @@ DEFAULTS = {
     "slide_high_mm": 30.0,
     "slap_speed": 0.3,            # m/s: the forefoot still dropping this fast on the frame it lands ...
     "slap_share": 0.7,            # ... and at this share or more of its fastest drop on the way down: it slaps
+    "drag_m": 0.006,              # a swinging foot's ball this close to its floor (touching: real gait clears ~1.5 cm) ...
+    "drag_speed": 0.4,            # ... while moving faster than this (m/s) along the ground ...
+    "drag_frames": 2,             # ... for this many frames in a row, outside its plants: the toe drags
     "angle_pop_deg": 30.0,        # |fourth difference| of a knee or elbow angle: a one-frame spike of 5°, a 10° step
     "position_pop_m": 0.06,       # |fourth difference| of a joint's position: a one-frame spike of 1 cm, a 2 cm step
     "flip_m": 0.01,               # a knee this far behind the hip-ankle line (and bent) is flipped
@@ -287,6 +292,19 @@ def slaps(point: np.ndarray, fps: float, o: dict) -> list[dict]:
     return out
 
 
+def drags(point: np.ndarray, planted: np.ndarray, fps: float, o: dict) -> list[list[int]]:
+    """Runs of frames (clip indices, inclusive) where a foot point skims the floor while it swings: within ``drag_m``
+    of its floor, moving faster than ``drag_speed`` along the ground, outside the foot's plants (a planted point
+    that moves is a slide), for ``drag_frames`` or more."""
+    if len(point) < 2:
+        return []
+    z = point[:, 2] - float(np.percentile(point[:, 2], 5))
+    d = np.linalg.norm(np.diff(point[:, :2], axis=0), axis=1) * fps
+    speed = np.minimum(np.r_[d[0], d], np.r_[d, d[-1]])       # moving into and out of the frame
+    low = (z < o["drag_m"]) & (speed > o["drag_speed"]) & ~planted
+    return [[a, b] for a, b in _runs(low) if b - a + 1 >= o["drag_frames"]]
+
+
 def _slide(point: np.ndarray, run: list[int]) -> tuple[float, int]:
     """The furthest a planted point gets from where it was planted (m, along the ground) and the frame (index)."""
     seg = point[run[0]:run[1] + 1, :2]
@@ -342,6 +360,11 @@ def check(samples: dict, **options) -> dict:
                 worst[k] = sl
         ball = J.get(f"{s} ball", J.get(f"{s} toe"))
         if ball is not None:
+            foot["drags"] = [[frame(a), frame(b)] for a, b in drags(ball, planted, fps, o)]
+            for a, b in foot["drags"][:3]:
+                issues.append({"kind": "toe_drag", "joint": f"{s} foot", "frame": a, "frames": [a, b], "value": b - a + 1,
+                               "unit": "frames", "severity": "medium",
+                               "text": f"{SIDE_WORD[s]} toe drags along the floor, frames {a}–{b} (it skims the floor as it swings)"})
             foot["slaps"] = []
             for sp in slaps(ball, fps, o):
                 foot["slaps"].append(frame(sp["index"]))
@@ -516,7 +539,7 @@ def summary(res: dict) -> str:
         kinds[i["kind"]] = kinds.get(i["kind"], 0) + 1
     words = {"foot_slide": "foot slide", "joint_pop": "joint pop", "ik_flip": "flipped knee", "position_pop": "position pop",
              "dead_stare": "dead stare", "fixed_eyes": "fixed gaze", "hand_in_body": "hand inside the body",
-             "stiff_joint": "stiff joint", "foot_slap": "foot slap", "mouth_shut_loud": "mouth shut on a loud sound",
+             "stiff_joint": "stiff joint", "foot_slap": "foot slap", "toe_drag": "toe drag", "mouth_shut_loud": "mouth shut on a loud sound",
              "mouth_open_silent": "mouth open in silence"}
     parts = [f"{c} {words[k]}{'s' if c > 1 else ''}" for k, c in kinds.items()]
     return f"{', '.join(parts)}: {res['issues'][0]['text']}."

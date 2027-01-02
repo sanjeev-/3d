@@ -398,3 +398,27 @@ def test_without_the_hip_joints_stiffness_isnt_measured():
     s = walk()
     del s["joints"]["L hip"]
     assert "stiff" not in mc.check(s)
+
+
+def test_a_toe_that_skims_the_floor_as_it_swings_drags():
+    s = walk()
+    J = s["joints"]
+    toe = np.asarray(J["L toe"])
+    ankle = np.asarray(J["L ankle"])
+    swing = np.flatnonzero(ankle[:, 2] > 0.081)                   # the left foot in the air
+    mid = swing[(swing > 30) & (swing < 50)]                      # its second swing
+    toe[mid[1:-1], 2] = toe[:, 2].min() + 0.003                   # scuffing along the floor all through it
+    J["L toe"] = toe.tolist()
+    r = mc.check(s)
+    drag = [i for i in r["issues"] if i["kind"] == "toe_drag"]
+    assert len(drag) == 1 and drag[0]["joint"] == "L foot" and r["feet"]["L"]["drags"], r["issues"]
+    a, b = drag[0]["frames"]
+    assert mid[1] + 1 <= a and b <= mid[-2] + 1 and b - a >= 2
+    assert drag[0]["text"].startswith(f"left toe drags along the floor, frames {a}–{b}")
+    assert r["feet"]["R"]["drags"] == [] and "toe drag" in r["summary"]
+
+
+def test_a_clean_swing_clears_the_floor():
+    for speed in (1.0, 1.4):
+        r = mc.check(walk(speed=speed))
+        assert all(f["drags"] == [] for f in r["feet"].values()), r["issues"]
