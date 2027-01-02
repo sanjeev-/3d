@@ -40,14 +40,14 @@ this way is invisible to the owner.
    the lips' closures on M/B/P kept; a change to approve like any other, the card showing the check before and after.
    Verify: core test (a mimed-shut loud word opens, a clean take is left alone); on Modal, sh010 with a synthetic take
    whose middle word was keyed shut: named before, clean after, the closures still closed.
-3. **The walk's contact ease checked on the female base's turn and talk too.** *(Suggested 2027-01-02; needs
-   Modal.)* VISION.md's realism bar, gap 1. Tonight's foot-slap and knee-jolt rules were measured on the base male's
-   walk and the motion tests pass the check, but the turn test's own footwork (its small steps in place) was never looked
-   at against the new `foot_slap` and `toe_drag` rules frame by frame. On Modal, sample both base models' turn tests,
-   report their strikes' knee jolts and forefoot drops next to the walk's, and if any step slaps or jolts, extend
-   `motiontests`' turn so its steps land softly (the motion tests upgrade re-proposes itself when its code changes).
-   Verify: core test on the turn plan; on Modal the turn tests with no `foot_slap`, no knee pops, feet ≤ 3 mm, side
-   renders of a step.
+3. **Face takes checked against their own audio.** *(Suggested 2027-01-02; needs Modal.)* VISION.md's voices and
+   mocap ("lip sync that looks natural"; the filmmaker performs the face with Live Link Face), gaps 1 and 3. Tonight's
+   voice check runs on lip syncs made from words; a Live Link Face take's change card (`run_apply` kind "face") has
+   the take's jaw and, when prepared, its audio (`files.audio`), but nothing compares them, so a take applied at the
+   wrong start frame, or with its audio drifting, goes unnoticed. Run `voice_check` on face takes too (the keyed
+   `jawOpen` against the take's audio, from its start frame), shown on the card as LIP SYNC · VOICE. Verify: core and
+   worker tests; on Modal, sh010's real face take (`take_3`) applied with a synthetic take's audio in step is clean and
+   0.6 s off is named.
 
 ## Not overnight (needs the Mac or a decision)
 
