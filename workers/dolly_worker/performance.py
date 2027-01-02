@@ -175,17 +175,35 @@ def voice_loudness(path: Path) -> dict:
             return lipcheck.wav_loudness(wav.read_bytes())
 
 
+def _voice(audio: Path | None, words: list) -> dict:
+    """The take's voice: its audio's loudness, else a stand-in from its words' timings."""
+    if audio is not None and audio.exists():
+        try:
+            return dict(voice_loudness(audio), **{"from": "audio"})
+        except (RuntimeError, OSError, ValueError):
+            pass
+    return lipcheck.from_words(words)
+
+
+def follow_voice(audio: Path | None, words: list, fps: float, channels: dict, start_frame: int = 0) -> list[dict]:
+    """Lip sync from words, made to follow the take's audio where it doesn't: the jaw opened on a loud stretch it
+    stays shut through (a word the transcript missed, or timed off) and relaxed in a silence it hangs open in; the
+    M/B/P closures kept. Changes ``channels["jawOpen"]`` in place; returns the stretches it changed. Only with audio."""
+    voice = _voice(audio, words)
+    if voice.get("from") != "audio" or "jawOpen" not in channels:
+        return []
+    jaw = channels["jawOpen"]
+    keep = sorted({k + d for s0, e0, vis in perf.phoneme_events(words) if vis == "MBP"
+                   for k in [int(round((s0 + e0) / 2 * fps))] for d in (-1, 0, 1)})
+    new, fixed = lipcheck.follow(lipcheck.per_frame(voice, fps, len(jaw)), jaw, fps, keep=keep, first=start_frame)
+    channels["jawOpen"] = new
+    return fixed
+
+
 def voice_check(audio: Path | None, words: list, fps: float, jaw: list, start_frame: int) -> dict:
     """The keyed jaw against the take's voice (its audio, else its words' timings), from ``start_frame`` (the take's
     t=0): a mouth shut on a loud sound or open in silence, named with its frames. Report only."""
-    voice = None
-    if audio is not None and audio.exists():
-        try:
-            voice = dict(voice_loudness(audio), **{"from": "audio"})
-        except (RuntimeError, OSError, ValueError):
-            voice = None
-    if voice is None:
-        voice = lipcheck.from_words(words)
+    voice = _voice(audio, words)
     r = lipcheck.check(lipcheck.per_frame(voice, fps, len(jaw)), jaw, fps, first=start_frame)
     return {"from": voice.get("from", "audio"), "ok": r["ok"], "issues": r["issues"], "levels": r["levels"],
             "skipped": r.get("skipped"), "summary": lipcheck.summary(r)}
@@ -210,6 +228,7 @@ def run_apply(*, reporter, store, target: str, inputs: dict, kind: str, characte
             frames, ch = perf.lipsync_channels(words or [], fps)
             if not frames:
                 raise BlenderError("The transcript has no words to lip sync.")
+            followed = follow_voice(root / audio if audio else None, words or [], fps, ch, start_frame)
             plan = {"face": {"channels": ch, "replace": list(perf.MOUTH_CHANNELS)}, "head": None}
             summary = f"Lip sync for {character_name} from {label} ({len(words)} words, frames {start_frame}–{start_frame + frames - 1})."
         elif kind == "face":
@@ -254,6 +273,10 @@ def run_apply(*, reporter, store, target: str, inputs: dict, kind: str, characte
                 reporter.heartbeat("Checking the mouth against the voice", progress=0.9)
                 lr["voice"] = voice_check(root / audio if audio else None, words or [], fps,
                                           plan["face"]["channels"]["jawOpen"], start_frame)
+                if followed:
+                    lr["voice"]["followed"] = followed
+                    lips.append(f"the jaw made to follow the audio on {len(followed)} stretch{'es' if len(followed) != 1 else ''} "
+                                "where the words alone missed it: " + "; ".join(i["text"] for i in followed))
                 lips.append(f"against the voice ({'its audio' if lr['voice']['from'] == 'audio' else 'the words, no audio'}): "
                             f"{lr['voice']['summary']}")
             item = {"path": target, "old": inputs[target], "new": new, "summary": summary,

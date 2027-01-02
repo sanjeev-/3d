@@ -94,6 +94,11 @@ function VoicePanel({ v }: { v: VoiceCheck }) {
           {v.issues.map((x, i) => <li key={i}>{x.severity === "high" ? <span className="dot" aria-label="high" /> : <span className="dot hollow" aria-hidden />}
             <span>{x.text.charAt(0).toUpperCase() + x.text.slice(1)}</span></li>)}
         </ul>)}
+      {(v.followed?.length ?? 0) > 0 && (
+        <ul className="motion-issues fixed" aria-label="Made to follow the audio">
+          {v.followed!.map((x, i) => <li key={i} className="muted"><span className="dot hollow" style={{ opacity: 0.4 }} aria-hidden />
+            <span><span className="issue-tag">followed</span> {x.text.charAt(0).toUpperCase() + x.text.slice(1)}: the jaw now follows the audio there</span></li>)}
+        </ul>)}
     </div>
   );
 }

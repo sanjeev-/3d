@@ -87,16 +87,23 @@ def test_lipsync_is_checked_against_the_voice(shot, tmp_path):
     _take(take, words)
     audio = "scenes/sh010/dialogue/test_take.wav"
     inputs = dict(inputs, **{audio: store.put_file(take)[0]})
-    for shift, clean in ((0.0, True), (0.6, False)):         # the words as heard, then the keys 0.6 s late
+    # the words as heard, then a transcript 0.6 s late: the jaw is made to follow the audio, and the card says where
+    for shift in (0.0, 0.6):
         late = [dict(w, start=w["start"] + shift, end=w["end"] + shift) for w in words]
         rec = Recorder()
         run_apply(reporter=rec, store=store, target=TARGET, inputs=inputs, kind="lipsync", character="CHAR • Viktor",
                   character_name="Viktor", start_frame=40, fps=24, words=late, audio=audio, label="test_take.wav")
-        voice = [d for k, d in rec.events if k == "proposal"][0]["items"][0]["checks"]["lipsync"]["voice"]
-        assert voice["from"] == "audio" and voice["ok"] == clean, (shift, voice)
-        if not clean:
-            shut = [i for i in voice["issues"] if i["kind"] == "mouth_shut_loud"]
-            assert shut and 45 <= shut[0]["frames"][0] <= 60, voice["issues"]     # the first word, from frame 40
+        item = [d for k, d in rec.events if k == "proposal"][0]["items"][0]
+        voice = item["checks"]["lipsync"]["voice"]
+        assert voice["from"] == "audio" and voice["ok"], (shift, voice)
+        if shift:
+            shut = [i for i in voice["followed"] if i["kind"] == "mouth_shut_loud"]
+            assert shut and 45 <= shut[0]["frames"][0] <= 60, voice["followed"]    # the first word, from frame 40
+            assert any(s.startswith("the jaw made to follow the audio on") for s in item["steps"])
+            got = probe(store, inputs, item["new"], tmp_path)                        # and it's what was keyed
+            assert any(v and v > 0.15 for v in got["jaw"].values())
+        else:
+            assert "followed" not in voice
 
 
 def test_face_take_keys_all_channels_and_the_head(shot, tmp_path):

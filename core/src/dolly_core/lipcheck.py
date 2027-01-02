@@ -178,3 +178,48 @@ def summary(res: dict) -> str:
     if not res["issues"]:
         return "the mouth moves with the voice (open on every loud stretch, shut in the silences)"
     return "; ".join(i["text"] for i in res["issues"][:4]) + (f"; and {len(res['issues']) - 4} more" if len(res["issues"]) > 4 else "")
+
+
+def follow(db: list[float | None], jaw: list[float], fps: float, keep: list[int] = (), first: int = 0,
+           **options) -> tuple[list[float], list[dict]]:
+    """The jaw made to follow the voice where ``check`` finds it doesn't: on a loud stretch with the mouth shut it
+    opens in proportion to the loudness (up to 80% of the take's own widest jaw), and in a silence with the mouth open
+    it relaxes shut, each eased in and out over a few frames, never faster than a mouth shape may move in a frame.
+    Frames in ``keep`` (the M/B/P closures, as indices) keep their value. Returns (the new jaw, the stretches it
+    changed: check's issues, numbered from frame ``first``). Proposes only: the caller keys it as a change to approve."""
+    o = {**DEFAULTS, **options}
+    j = np.asarray(jaw, float).copy()
+    r = check(db, list(j), fps, first=first, **options)
+    if not r["issues"] or r["levels"] is None:
+        return list(j), []
+    lv, n = r["levels"], len(j)
+    v = np.asarray([SILENT_DB if x is None else x for x in db[:n]], float)
+    widest = max(float(j.max()), o["open"] * 2)
+    want = j.copy()
+    for i in r["issues"]:
+        a, b = (f - first for f in i["frames"])
+        if i["kind"] == "mouth_shut_loud":
+            level = np.clip((v[a:b + 1] - lv["quiet_at"]) / max(lv["loud"] - lv["quiet_at"], 1e-6), 0, 1)
+            want[a:b + 1] = np.maximum(j[a:b + 1], 0.8 * widest * level)
+        else:
+            want[a:b + 1] = np.minimum(j[a:b + 1], 0.02)
+    ease = max(1, int(round(2 * fps / 24)))
+    w = np.zeros(n)                                 # how much of the correction each frame takes: 1 inside, eased out
+    for i in r["issues"]:
+        a, b = (f - first for f in i["frames"])
+        w[a:b + 1] = 1.0
+        for k in range(1, ease + 1):
+            f = 1 - k / (ease + 1)
+            for x in (a - k, b + k):
+                if 0 <= x < n:
+                    w[x] = max(w[x], f * f * (3 - 2 * f))
+                    want[x] = want[min(max(x, a), b)] if w[x] else want[x]
+    out = j + (want - j) * w
+    for k in keep:
+        if 0 <= k < n:
+            out[k] = j[k]
+    step = 0.35                                     # performance.MAX_STEP: no shape snaps
+    for k in range(1, n):
+        if k not in keep:
+            out[k] = min(max(out[k], out[k - 1] - step), out[k - 1] + step)
+    return [round(float(x), 4) for x in np.clip(out, 0, 1)], r["issues"]

@@ -149,3 +149,47 @@ def test_takes_combine_into_one_voice_from_the_earliest():
     db = lc.per_frame(v, FPS, 60, offset=10)                # frame index 10 is the voice's t=0
     assert db[10] == -20.0 and db[34] == -20.0 and db[22] == lc.SILENT_DB and db[9] is None
     assert lc.combine([], FPS) is None
+
+
+def test_a_jaw_shut_on_a_loud_word_is_opened_to_follow_the_voice():
+    n, ch = lipsync_channels(WORDS, FPS)
+    jaw = np.asarray(ch["jawOpen"])
+    a, b = int(0.66 * FPS), int(1.05 * FPS)
+    jaw[a:b + 1] = 0.0                                   # "minute" mimed shut
+    db = lc.per_frame(lc.wav_loudness(wav(SPANS)), FPS, n)
+    new, fixed = lc.follow(db, jaw.tolist(), FPS)
+    assert [i["kind"] for i in fixed] == ["mouth_shut_loud"]
+    assert lc.check(db, new, FPS)["ok"]                  # it follows the voice now
+    assert max(new[a:b + 1]) <= 0.8 * jaw.max() + 1e-3 and min(new[a + 2:b - 1]) > 0.15
+    assert np.abs(np.diff(new)).max() <= 0.35 + 1e-6      # nothing snaps
+    assert new[:a - 3] == [round(float(x), 4) for x in jaw[:a - 3]]   # the rest of the take untouched
+
+
+def test_a_mouth_agape_in_silence_relaxes_and_closures_are_kept():
+    n, ch = lipsync_channels(WORDS, FPS)
+    jaw = np.asarray(ch["jawOpen"])
+    a, b = int(1.7 * FPS), int(2.1 * FPS)
+    jaw[a:b + 1] = 0.4
+    db = lc.per_frame(lc.wav_loudness(wav(SPANS)), FPS, n)
+    keep = [a + 3]                                        # a closure frame (as if an M sat there)
+    new, fixed = lc.follow(db, jaw.tolist(), FPS, keep=keep)
+    assert [i["kind"] for i in fixed] == ["mouth_open_silent"] and lc.check(db, new, FPS)["ok"]
+    assert new[a + 3] == 0.4                              # kept as it was
+
+
+def test_a_clean_take_is_left_alone():
+    n, ch = lipsync_channels(WORDS, FPS)
+    db = lc.per_frame(lc.wav_loudness(wav(SPANS)), FPS, n)
+    new, fixed = lc.follow(db, ch["jawOpen"], FPS)
+    assert fixed == [] and new == ch["jawOpen"]
+
+
+def test_what_follow_changed_is_numbered_from_the_takes_start():
+    n, ch = lipsync_channels(WORDS, FPS)
+    jaw = np.asarray(ch["jawOpen"])
+    a, b = int(0.66 * FPS), int(1.05 * FPS)
+    jaw[a:b + 1] = 0.0
+    db = lc.per_frame(lc.wav_loudness(wav(SPANS)), FPS, n)
+    _, fixed = lc.follow(db, jaw.tolist(), FPS, first=40)
+    f0, f1 = fixed[0]["frames"]
+    assert 40 + a <= f0 <= 40 + a + 3 and fixed[0]["text"].startswith(f"mouth shut on a loud sound, frames {f0}–{f1}")

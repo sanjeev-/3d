@@ -230,6 +230,8 @@ export function roundsBriefLine(b: RoundsBrief, status: string, error = ""): { t
 /** A lip sync's jaw against the take's voice (dolly_core.lipcheck), on the lip sync change card. Report only. */
 export type VoiceCheck = {
   from: "audio" | "words"; ok: boolean; issues: MotionIssue[]; summary: string; skipped?: string | null;
+  /** Stretches where the lip sync from the words didn't follow the audio, so its jaw was made to (before keying). */
+  followed?: MotionIssue[];
   levels?: { loud: number; floor: number; loud_at: number; quiet_at: number } | null;
 };
 
