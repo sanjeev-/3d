@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { api, upload, type DiffOp, type ScreenplayImport, type ScriptScene } from "../api";
+import { api, upload, type DiffOp, type ProjectSettings, type ScreenplayImport, type ScriptScene } from "../api";
 import { TakeCircle } from "../doodles";
 import ScrivenerSync from "../ScrivenerSync";
 import { ago } from "../time";
@@ -21,6 +21,8 @@ export default function Script() {
   const [params, setParams] = useSearchParams();
   const tab = (params.get("tab") as Tab) || "screenplay";
   const sp = useScreenplay(slug);
+  const settings = useQuery({ queryKey: ["settings", slug], queryFn: () => api<ProjectSettings>(`/projects/${slug}/settings/`) });
+  const linked = settings.data?.script ?? null;
   return (
     <div>
       <div className="section-head">
@@ -36,7 +38,8 @@ export default function Script() {
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          {sp.data?.source?.endsWith(".scriv") && <ScrivenerSync slug={slug} source={sp.data.source} />}
+          {linked ? <ScrivenerSync slug={slug} path={linked.path} script={linked.id} name={linked.name} />
+            : sp.data?.source?.endsWith(".scriv") && <ScrivenerSync slug={slug} path={`screenplay/source/${sp.data.source}`} />}
           <ImportButton slug={slug} current={sp.data ?? null} />
         </div>
       </div>
@@ -200,9 +203,6 @@ function Check({ slug }: { slug: string }) {
     onSuccess: (d, g) => { set(d); setBatch({ id: d.batch, n: d.approved, label: g.label }); } });
   const undoGroup = useMutation({ mutationFn: (id: string) => api<CheckData>(`/projects/${slug}/screenplay/fixes/batch/${id}/`, { method: "DELETE" }),
     onSuccess: (d) => { set(d); setBatch(null); } });
-  const [path, setPath] = useState<string | null>(null);
-  const savePath = useMutation({ mutationFn: () => api(`/projects/${slug}/screenplay/scrivener-path/`, { method: "PUT", json: { path: path ?? "" } }),
-    onSuccess: () => { setPath(null); qc.invalidateQueries({ queryKey: ["check", slug] }); } });
   const save = useMutation({ mutationFn: () => api<{ revision: number; fixes: number; local: string | null }>(`/projects/${slug}/screenplay/save-to-scrivener/`, { json: {} }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["check", slug] }); qc.invalidateQueries({ queryKey: ["screenplay", slug] }); } });
   if (!q.data) return null;
@@ -279,17 +279,12 @@ function Check({ slug }: { slug: string }) {
         <span className="label">SAVE TO SCRIVENER</span>
         <p style={{ margin: "6px 0 14px" }}>{waiting ? `${waiting} approved fix${waiting === 1 ? "" : "es"}, not yet in Scrivener` : "No approved fixes waiting."}</p>
         {d.approved.some((a) => a.stale) && <p className="error" style={{ fontSize: 13 }}>Some approved fixes are on lines that changed since; import again.</p>}
-        <label className="mono" style={{ display: "block", marginBottom: 6 }}>Your .scriv on this Mac</label>
-        <input className="input" value={path ?? d.scrivener_path} placeholder={`/Users/…/${d.source}`} onChange={(e) => setPath(e.target.value)} aria-label="Scrivener project path" />
-        {path !== null && path !== d.scrivener_path && <button className="btn" style={{ marginTop: 8 }} onClick={() => savePath.mutate()}>Use this path</button>}
-        {err(savePath) && <p className="error" style={{ fontSize: 13 }}>{err(savePath)}</p>}
-        <p className="muted" style={{ fontSize: 13 }}>{d.scrivener_path
-          ? "Saving writes only the fixed lines into this .scriv (close it in Scrivener first). Every other byte stays as it is, and Dolly keeps the previous version."
-          : "Without a path, fixes are saved to Dolly's copy of the script only."}</p>
+        <p className="muted" style={{ fontSize: 13 }}>Saving writes only the fixed lines into Dolly's copy of the script; every other byte stays as it
+          is, and Dolly keeps the previous version. Then <em>Update local copy</em> (top right) brings them into your script in Scrivener.</p>
         <button className="btn btn-primary" style={{ width: "100%" }} disabled={!waiting || save.isPending} onClick={() => save.mutate()}>
           {save.isPending ? "Saving…" : "Save to Scrivener"}</button>
         {err(save) && <p className="error" style={{ fontSize: 13 }}>{err(save)}</p>}
-        {save.data && <p className="muted" style={{ fontSize: 13 }}>Saved {save.data.fixes} fix{save.data.fixes === 1 ? "" : "es"}{save.data.local ? " to your .scriv" : ""} (revision {save.data.revision}); the script was re-imported.</p>}
+        {save.data && <p className="muted" style={{ fontSize: 13 }}>Saved {save.data.fixes} fix{save.data.fixes === 1 ? "" : "es"} (revision {save.data.revision}); the script was re-imported.</p>}
       </aside>
     </div>
   );

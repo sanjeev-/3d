@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { api, aspectLabel, type ProjectSettings, type Revision } from "../api";
+import { helper, HelperMissing } from "../helperClient";
 import { stamp } from "../time";
 import { useProject } from "./ProjectShell";
 import { usd, useBudget } from "../budget";
@@ -62,10 +63,53 @@ function Settings({ slug }: { slug: string }) {
           <span className="muted" style={{ fontSize: 14 }}>When an agent proposes a fix from a realism review, Dolly renders and reviews the proposed
             version too, and the change shows each score before and after (a review costs about $0.15–0.25 on Modal).</span></span>
       </label>
+      <ScriptLink slug={slug} s={s} saving={save.isPending} onSave={(patch) => save.mutate(patch)} />
       <Delivery s={s} saving={save.isPending} onSave={(patch) => save.mutate(patch)} />
       <BudgetSettings slug={slug} s={s} saving={save.isPending} onSave={(patch) => save.mutate(patch)} />
       {(save.error as Error | null) && <p className="error">{(save.error as Error).message}</p>}
     </section>
+  );
+}
+
+type WritingScript = { id: string; name: string; folder: string; modified: number; open_in_scrivener: boolean };
+
+/** Which Scrivener script this project is written in. The list is the scripts in writing/ on this Mac (from the
+ *  Dolly helper). The link is the script's Scrivener ID, so renaming or moving it inside writing/ keeps it linked. */
+function ScriptLink({ slug, s, saving, onSave }: { slug: string; s: ProjectSettings; saving: boolean; onSave: (p: Partial<ProjectSettings>) => void }) {
+  const list = useQuery({ queryKey: ["writing"], retry: false, refetchInterval: 10000,
+    queryFn: () => helper<{ writing: string; exists: boolean; scripts: WritingScript[] }>("/scripts") });
+  const cur = s.script;
+  const here = cur ? list.data?.scripts.filter((x) => x.id === cur.id) ?? [] : [];
+  const screenplay = useQuery({ queryKey: ["screenplay", slug],
+    queryFn: async () => (await api<{ source: string } | undefined>(`/projects/${slug}/screenplay/`)) ?? null });
+  const link = (id: string) => {
+    if (!id) return onSave({ script: null });
+    const x = list.data?.scripts.find((y) => y.id === id);
+    if (!x) return;
+    const source = screenplay.data?.source;                 // a project that has a script keeps Dolly's copy of it
+    onSave({ script: { id: x.id, name: x.name, path: source?.endsWith(".scriv") ? `screenplay/source/${source}` : `screenplay/source/${x.name}.scriv` } });
+  };
+  let note: string;
+  if (list.isError) note = list.error instanceof HelperMissing ? "Start the Dolly helper on your Mac to see the scripts in writing/." : (list.error as Error).message;
+  else if (!list.data) note = "";
+  else if (!list.data.exists) note = `There's no writing folder at ${list.data.writing} yet.`;
+  else if (cur && !here.length) note = `${cur.name} isn't in writing/ on this Mac any more. Put it back, or pick another.`;
+  else if (here.length > 1) note = `Two copies of ${cur!.name} are in writing/ (${here.map((h) => h.folder).join(", ")}). Move one out so Dolly knows which you're writing in.`;
+  else if (cur && here[0].name !== cur.name) note = `Renamed in Scrivener to ${here[0].name}; still linked.`;
+  else note = cur ? `In writing/${here[0].folder}. Open it, and sync your changes, from the Script page.` : "Not linked. Pick the script this project is written in.";
+  return (
+    <div style={{ marginTop: 28, maxWidth: 720 }}>
+      <span style={{ color: "var(--ink)", fontWeight: 500 }}>Script</span>
+      <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
+        <select className="select" value={cur?.id ?? ""} disabled={saving || !list.data} aria-label="Script" onChange={(e) => link(e.target.value)}>
+          <option value="">Not linked</option>
+          {cur && !here.length && <option value={cur.id}>{cur.name} (not found)</option>}
+          {list.data?.scripts.filter((x, i, a) => a.findIndex((y) => y.id === x.id) === i).map((x) => (
+            <option key={x.id} value={x.id}>{x.folder.replace(/\.scriv$/, "")}</option>))}
+        </select>
+      </div>
+      <p className="muted" style={{ fontSize: 14, margin: "6px 0 0" }}>{note} Renaming the script or moving it between folders in writing/ keeps the link.</p>
+    </div>
   );
 }
 
