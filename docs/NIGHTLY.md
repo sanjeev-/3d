@@ -33,13 +33,19 @@ this way is invisible to the owner.
    and show the Latest version there. Verify: backend tests for the refresh over a character, and on Modal
    `run_contact_ease` on Viktor (`characters/viktor`): his walk's strikes and slaps found (or "nothing to ease", said
    plainly), no knee pops or slaps after, feet ≤ 10 mm, side renders of a strike looked at.
-2. **Lip sync: open the jaw where the voice is loud and the mouth shut.** *(Suggested 2027-01-02; needs Modal.)*
-   VISION.md's voices ("lip sync that looks natural"), gap 3. Tonight the lip sync card and the shot's motion check name
-   "mouth shut on a loud sound, frames …" but nothing offers a fix. On such a stretch, propose a correction on the lip
-   sync's own keys: the jaw opened in proportion to the loudness (no wider than the take's own widest), eased in and out,
-   the lips' closures on M/B/P kept; a change to approve like any other, the card showing the check before and after.
-   Verify: core test (a mimed-shut loud word opens, a clean take is left alone); on Modal, sh010 with a synthetic take
-   whose middle word was keyed shut: named before, clean after, the closures still closed.
+2. **Motion check: an arm swinging with its own leg.** *(Suggested 2027-01-02; needs Modal.)* VISION.md's realism bar
+   (lifelike motion, "nothing that looks like a default rig"), gap 1. In a natural walk each arm swings opposite its
+   own side's leg (measured tonight on the base male: arm against same-side leg, correlation −0.82 left and right). A
+   capture or an agent pass that swings an arm with its own leg reads as robotic. While the body travels, name an arm
+   whose forward swing (wrist against shoulder, along the travel) moves with its own leg's (ankle against hip) for more
+   than a stride (`arm_with_leg`, "left arm swings with the left leg, frames 20–68"). Verify: core tests (a synthetic
+   walk with one arm's phase flipped is named, the clean one isn't); on Modal the base walks and motion tests clean.
+3. **Dialogue panel: lip sync a take again to follow its audio.** *(Suggested 2027-01-02; Modal mocked.)* VISION.md's
+   voices, gap 3. Lip syncs made before tonight's deploy weren't made to follow their audio, and some will show "Mouth
+   shut on a loud sound…". Next to such a take, offer "Lip sync again" (one `perf.apply` at the same start frame,
+   after saying what it costs, through the budget check), landing as a change to approve like the first. Backend and
+   Node tests (Modal mocked); checked in the browser.
+
 ## Not overnight (needs the Mac or a decision)
 
 - Content work that should land in the project as proposals (agent fix passes, realism reviews of real renders,
@@ -57,6 +63,7 @@ this way is invisible to the owner.
 
 ## Done
 
+- 2027-01-02 · `b3aedbb` · **Lip sync: the jaw follows the take's audio** (suggested and built the same night). Before keying, a lip sync from words is checked against the take's audio; where the jaw stays shut through a loud stretch (a word the transcript missed, or timed off) it opens in proportion to the loudness (up to 80% of the take's widest jaw), and where it hangs open in a silence it relaxes, eased over a couple of frames, never faster than a shape may move, the M/B/P closures kept (`lipcheck.follow`). The card lists each stretch it made follow ("followed") next to the check after, and the steps say so. Core tests; Modal: on sh010 a transcript 0.6 s late is made to follow its audio (the check after is clean; the stretch from frame ~47 listed), an in-step one is left alone (5 passed); the card checked in the browser. Needs `modal deploy`.
 - 2027-01-02 · `e84685c` · **Face takes checked against their own audio** (suggested and built the same night). A Live Link Face take applied with its audio gets the voice check too: its keyed jaw against the take's audio from its start frame, on the change card (LIP SYNC · VOICE) and in its steps. Modal: sh010's real `take_3` with an audio loud where its jaw opens is clean in step and named 0.6 s late (2 passed). Needs `modal deploy`.
 - 2027-01-02 · `1b71015` · **Board: motion issues by kind** (suggested and built the same night). Each card's motion tag says what they are ("2 foot slaps · 1 mouth shut on a loud sound", three kinds at most, then "+ N more"; every kind in its tooltip), the header gives the total with its kinds. From the Scene sheet job's new `motion_kinds` (`motioncheck.compact` counts every issue by kind as `issue_kinds`); sheets made before the deploy show the total only. Core, worker (Modal, 11 passed), backend and Node tests; checked in the browser (a harness with the real Board). Needs `modal deploy` for the kinds (the Board works without it).
 - 2027-01-02 · `2dfe6c9` · **What changed: motion issues new or gone, by shot** (suggested and built the same night). A Motion section: by shot, the motion check's issues new over the window (NEW, with the character) and the ones gone (GONE), from the Scene sheets of the shot's file at the window's start and end, matched by kind, character and joint; a shot measured for the first time says so and isn't marked (`production.motion_since`, cached five minutes; `counts.motion`). Backend and Node tests; checked in the browser (a harness with the real page). No deploy needed (restart the backend); sheets made before tonight's deploy have no slaps, drags or mouth checks, so the first sheets after it will show those as new.
