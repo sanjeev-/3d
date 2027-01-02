@@ -6,7 +6,7 @@ type Brief = { id: number; created: string; verdict: Verdict | null; summary: st
 export type LatestData = {
   target: string; pending: number;
   approved: { blend_hash: string; revision: number | null; since: string | null; review: Brief; look_approved: boolean } | null;
-  latest: { item: number; changeset: number; created: string; blend_hash: string; summary: string; upgrade: string | null; stale: boolean;
+  latest: { item: number; changeset: number; created: string; blend_hash: string; summary: string; upgrade: string | null; stale: boolean; picked?: "best" | "newest";
     preview_after: string; review: Brief } | null;
 };
 type RefreshRow = { target: string; upgrade: string; started?: boolean; reason?: string };
@@ -53,7 +53,7 @@ export default function LatestVersions({ slug, target, onOpenReview }: { slug: s
           </>}
         </div>
         <div>
-          <span className="label">LATEST{l ? ` · ${day(l.created).toUpperCase()}` : ""}{d.pending > 1 ? ` · ${d.pending} WAITING` : ""}</span>
+          <span className="label">{l?.picked === "best" ? "BEST WAITING" : "LATEST"}{l ? ` · ITEM ${l.item} · ${day(l.created).toUpperCase()}` : ""}{d.pending > 1 ? ` · ${d.pending} WAITING` : ""}</span>
           {!l ? <>
             <p className="muted" style={{ margin: "0 0 8px" }}>Nothing newer than the approved version.</p>
             <button className="btn" disabled={refresh.isPending} onClick={() => okToSpend(budget, "new versions from Dolly's latest code (keyed on the CPU, then reviewed on a GPU)") && refresh.mutate()}>
@@ -72,7 +72,7 @@ export default function LatestVersions({ slug, target, onOpenReview }: { slug: s
             <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
               <button className="btn btn-primary" disabled={approve.isPending || l.stale} onClick={() => approve.mutate(l.item)}
                 title={l.review?.done ? "Use this version, and approve its look" : "Use this version (its review isn't finished, so its look isn't approved yet)"}>
-                Approve this version</button>
+                Approve item {l.item}</button>
               <button className="btn" disabled={reject.isPending} onClick={() => reject.mutate(l.item)}>Reject</button>
               {l.review && <button className="btn btn-text" onClick={() => onOpenReview(l.review!.id)}>Open its review</button>}
             </div>

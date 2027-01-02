@@ -125,3 +125,21 @@ def test_an_upgrade_that_conflicted_is_proposed_again(setup, spawned, store):
     ChangesetItem.objects.filter(changeset__job=job).update(state=ChangesetItem.State.CONFLICT)   # the file changed under it
     rows = c.post("/api/projects/poc/latest/refresh/", {}, format="json").json()["results"]
     assert next(x for x in rows if x["upgrade"] == UP.id)["started"]
+
+
+def test_the_panel_shows_the_best_reviewed_version_not_the_newest(setup, spawned, store):
+    """Fix rounds end on whatever round came last; the panel offers the best-reviewed one that still applies."""
+    from dolly_core.rounds import ASPECTS
+    c, p, u = setup
+    rid = _reviewed_base(c, store, spawned, {a: 3 for a in ASPECTS})
+    p.refresh_from_db()
+    old = files_at(p)["style/base/adult.blend"]
+    job = Job.objects.create(project=p, type="character.rounds", target="style/base/adult", params={"review": rid}, created_by=u)
+    news = []
+    for n, v in enumerate((5, 7, 4), 1):                          # round 2 is the best; round 3 the newest
+        new = store.put_bytes(f"BLENDER round {n}".encode()); news.append(new)
+        rv = {"verdict": "not_yet", "summary": "", "scores": {a: v for a in ASPECTS}, "issues": [], "strengths": []}
+        apply_event(ev(job, n, "proposal", summary=f"Round {n}", items=[{"path": "style/base/adult.blend", "old": old, "new": new}],
+                       round={"n": n, "fixes": [], "renders": {}, "review": rv}))
+    v = c.get("/api/projects/poc/latest/?target=style/base/adult").json()
+    assert v["latest"]["blend_hash"] == news[1] and v["latest"]["picked"] == "best" and v["pending"] == 3
